@@ -1,0 +1,63 @@
+# SOC Assistant avec RAG et MITRE ATT&CK
+
+Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Automation**.
+
+## État du projet
+
+**Sprint 1 — Phase 1 : Security Understanding / cadrage uniquement.** Ce dépôt contient la structure de collaboration et les documents de conception initiaux. Aucun pipeline RAG, service API, modèle, dépendance applicative ou jeu de données privé n'est installé ou implémenté à ce stade.
+
+## Finalité
+
+Le projet vise à concevoir un assistant pour analystes SOC de niveau 1. À partir d'alertes JSON/Sysmon, il devra à terme produire des rapports d'incident structurés en français et en anglais, fondés sur des sources vérifiables : MITRE ATT&CK Enterprise et règles Sigma pertinentes. Les recommandations restent soumises à la revue d'un analyste humain.
+
+## Flux fonctionnel cible
+
+`alerte brute → parsing/normalisation → recherche de connaissances → génération ancrée → validation déterministe → rapport structuré → revue analyste`
+
+La réalisation de ce flux est planifiée ultérieurement ; le présent Sprint documente seulement son cadrage de sécurité.
+
+## Documentation
+
+- [Note de cadrage](docs/cadrage/note-de-cadrage.md) — document de référence pour la première réunion d'encadrement.
+- [Objectifs et KPI](docs/cadrage/objectifs-et-kpi.md) — exigences, cibles et critères vérifiables.
+- [Périmètre et hypothèses](docs/cadrage/perimetre-et-hypotheses.md).
+- [Parties prenantes et rôles](docs/cadrage/parties-prenantes-et-roles.md).
+- [Risques et décisions](docs/cadrage/risques-et-decisions.md).
+- [Catalogue des scénarios](docs/scenarios/catalogue-scenarios.md).
+- [Protocole d'évaluation](docs/evaluation/protocole-evaluation.md).
+- [Sources de référence](docs/references/sources.md).
+
+## Équipe — organisation proposée à valider
+
+Les binômes imposés sont conservés ; les affectations de chantiers ci-dessous sont des propositions, pas des nominations confirmées.
+
+| Groupe | Chantier proposé |
+| --- | --- |
+| Anass + Khalid | Data/ML et base de connaissances |
+| Abahri + Chawi | SecOps, scénarios et évaluation/red team |
+| Hamza + Aziz | Intégration, interface et documentation de livraison |
+| Abdo | QA, MLOps et suivi du monitoring — confirmation de la participation à obtenir |
+
+La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/cadrage/parties-prenantes-et-roles.md).
+
+## Technologies envisagées (non installées)
+
+- Python pour les composants futurs ; FastAPI pour l'API ; Streamlit ou Gradio pour l'interface.
+- ChromaDB ou Qdrant pour l'index vectoriel — décision à valider.
+- MITRE ATT&CK Enterprise et Sigma comme corpus de référence.
+- Docker comme livrable futur obligatoire ; aucun `Dockerfile` n'est créé avant une fonctionnalité concrète.
+
+## Conventions de développement futures
+
+- Environnement cible : Ubuntu 24.04 ou WSL2 ARM64. Épingler les versions et documenter les commandes reproductibles avant toute installation.
+- Travailler sur une branche `feature/<sujet>` ; ouvrir une Pull Request vers `main` ; demander une revue par un pair avant fusion.
+- Préférer de petits commits cohérents et descriptifs ; ne jamais réécrire l'historique partagé sans accord explicite.
+- Ne jamais versionner secrets, fichiers `.env`, jetons, identifiants, télémétrie sensible ou jeux de données privés.
+- Les alertes d'exemple doivent être publiques, synthétiques et assainies.
+
+## Actions immédiates après la réunion avec l'encadrant
+
+1. Faire valider le périmètre MVP, les six noms de phases non confirmés et les responsabilités proposées.
+2. Valider le choix ChromaDB ou Qdrant, le modèle d'accès aux données et les critères d'acceptation du benchmark.
+3. Constituer et faire relire les 20 alertes représentatives avec leurs réponses de référence humaines.
+4. Planifier le Sprint suivant sans commencer l'implémentation avant ces décisions.

@@ -1,0 +1,44 @@
+# Environnements et secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+credentials*.json
+*token*
+
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Données et télémétrie sensibles
+data/private/
+data/raw/
+data/processed/
+data/**/*.jsonl
+*.log
+logs/
+artifacts/
+chroma/
+qdrant_storage/
+
+# Outils et système
+.DS_Store
+.idea/
+.vscode/
