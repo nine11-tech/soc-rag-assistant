@@ -136,18 +136,21 @@ La méthode détaillée se trouve dans le [protocole d'évaluation](../evaluatio
 
 Cette mesure doit être distinguée du taux d'échec au niveau des alertes : un échec sur 20 vaut 5 %, donc ne satisfait pas une cible « strictement inférieure à 5 % ». Les KPI incluront également validité des ID MITRE, ancrage, pertinence de récupération, complétude FR/EN, latence, traitement des alertes bénignes/ambiguës et résistance à des entrées adversariales. Aucun résultat n'est disponible avant exécution du protocole.
 
-## 14. Organisation de l'équipe — proposition à valider
+## 14. Organisation de l'équipe — répartition du sujet
 
-Les quatre catégories officielles sont : Lead Data / ML Engineer, Lead SecOps & Threat Analyst, Lead Integration & Dev, Red Teamer & Evaluator. Les intitulés Knowledge Base / Data Engineering, Project Management & Documentation et QA / MLOps & Monitoring sont des raffinements proposés, non des rôles officiels imposés.
+Le tableau ci-dessous reprend la séparation des rôles, responsabilités et livrables du document `Subject_2.1_SOC_Assistant_RAG_MITRE`. Les binômes imposés sont ajoutés uniquement aux trois rôles concernés ; les rôles 5 à 7 restent des propositions du sujet.
 
-| Binôme / membre | Workstream proposé | Rôles associés à discuter |
-| --- | --- | --- |
-| Anass + Khalid | Corpus, données, retrieval et métriques de traçabilité | Lead Data / ML Engineer ; Knowledge Base / Data Engineering |
-| Abahri + Chawi | Scénarios, qualification, jeux de vérité et tests adversariaux | Lead SecOps & Threat Analyst ; Red Teamer & Evaluator |
-| Hamza + Aziz | Interfaces, contrat de rapport, intégration et livrables | Lead Integration & Dev ; Project Management & Documentation |
-| Abdo | Qualité, reproductibilité, suivi des dérives et preuves d'évaluation | QA / MLOps & Monitoring — participation à confirmer |
+| # | Role | Main responsibilities | Deliverables |
+| --- | --- | --- | --- |
+| 1 | Lead Data/ML Engineer — Abdo | Choose the LLM (local via Ollama or API), embeddings, retrieval strategy, prompt design, tuning | RAG pipeline, model and parameter choices, metrics |
+| 2 | Lead SecOps & Threat Analyst — Khalid (pair: Anass + Khalid) | Log preprocessing, Sysmon/JSON normalization, MITRE mapping, build the 20-alert gold set with ground-truth techniques | Parsers, gold dataset, mapping tables |
+| 3 | Lead Integration & Dev — Chawi (pair: Abahri + Chawi) | FastAPI, Docker, Streamlit/Gradio UI, bilingual FR/EN interface | API, containers, SOC chat UI |
+| 4 | Red Teamer & Evaluator — Aziz (pair: Hamza + Aziz) | Hallucination benchmark, adversarial tests, false positives, explainability | Evaluation/Red Teaming report |
+| 5 | Knowledge Base / Data Engineer | Ingest and chunk MITRE and Sigma, manage the vector DB, indexing pipeline, update procedure | Populated index, ingestion scripts |
+| 6 | Project Manager & Documentation Lead | Sprint planning, Note de cadrage, risk tracking, final report, demo script, jury rehearsal | Note de cadrage, report, demo storyboard |
+| 7 | QA / MLOps & Monitoring | Git workflow, CI, unit and integration tests, citation validator, latency monitoring, drift procedure (phase 8) | CI pipeline, test suite, monitoring dashboard |
 
-La répartition est éditable dans [parties-prenantes-et-roles.md](parties-prenantes-et-roles.md). Elle ne constitue pas une affectation individuelle confirmée.
+La matrice éditable figure dans [parties-prenantes-et-roles.md](parties-prenantes-et-roles.md).
 
 ## 15. Hypothèses, risques et dépendances
 
@@ -178,7 +181,7 @@ Critères d'acceptation proposés :
 5. La mesure « < 5 % » doit-elle être acceptée uniquement au niveau affirmation, et comment traiter les cas d'abstention correcte ?
 6. Qui valide les réponses de référence du benchmark de 20 alertes et la qualité FR/EN ?
 7. Quels critères de confidentialité, d'hébergement de modèle et de conservation des logs s'appliquent au contexte académique ?
-8. La présence d'Abdo et la répartition des rôles proposées sont-elles confirmées par l'équipe ?
+8. Les trois raffinements proposés (Anass : Knowledge Base / Data Engineering, Abahri : Project Management & Documentation, Hamza : QA / MLOps & Monitoring) sont-ils validés par l'équipe ?
 
 ## 18. Références, limites et statut d'approbation
 

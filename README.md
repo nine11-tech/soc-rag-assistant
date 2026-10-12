@@ -27,16 +27,16 @@ La réalisation de ce flux est planifiée ultérieurement ; le présent Sprint d
 - [Protocole d'évaluation](docs/evaluation/protocole-evaluation.md).
 - [Sources de référence](docs/references/sources.md).
 
-## Équipe — organisation proposée à valider
+## Équipe — répartition alignée sur le sujet
 
-Les binômes imposés sont conservés ; les affectations de chantiers ci-dessous sont des propositions, pas des nominations confirmées.
+Le document `Subject_2.1_SOC_Assistant_RAG_MITRE` attribue les quatre rôles officiels suivants : Abdo (Lead Data / ML Engineer), Khalid (Lead SecOps & Threat Analyst), Chawi (Lead Integration & Dev) et Aziz (Red Teamer & Evaluator). Les rôles 5 à 7 restent des propositions à valider par l'équipe.
 
-| Groupe | Chantier proposé |
+| Groupe / membre | Rôle et chantier |
 | --- | --- |
-| Anass + Khalid | Data/ML et base de connaissances |
-| Abahri + Chawi | SecOps, scénarios et évaluation/red team |
-| Hamza + Aziz | Intégration, interface et documentation de livraison |
-| Abdo | QA, MLOps et suivi du monitoring — confirmation de la participation à obtenir |
+| Anass + Khalid | Anass : Knowledge Base / Data Engineering proposé ; Khalid : Lead SecOps & Threat Analyst officiel. Chantier commun : normalisation et base de connaissances. |
+| Abahri + Chawi | Abahri : Project Management & Documentation proposé ; Chawi : Lead Integration & Dev officiel. Chantier commun : contrat de rapport, intégration et livrables. |
+| Hamza + Aziz | Hamza : QA / MLOps & Monitoring proposé ; Aziz : Red Teamer & Evaluator officiel. Chantier commun : qualité, évaluation et robustesse. |
+| Abdo | Lead Data / ML Engineer officiel : choix modèle/embeddings, stratégie de retrieval, prompts et métriques. |
 
 La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/cadrage/parties-prenantes-et-roles.md).
 

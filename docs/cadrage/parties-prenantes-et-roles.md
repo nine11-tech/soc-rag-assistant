@@ -1,28 +1,35 @@
 # Parties prenantes et rôles
 
-## Organisation de travail proposée — à valider
+## Répartition officielle et propositions
 
-Les binômes suivants sont imposés par l'énoncé et sont préservés : Anass + Khalid, Abahri + Chawi, Hamza + Aziz. Abdo est le septième membre mentionné dans la répartition du sujet ; sa participation doit être confirmée si elle ne l'est pas déjà.
+Les binômes imposés sont préservés : Anass + Khalid, Abahri + Chawi, Hamza + Aziz. Le document de sujet désigne Abdo comme septième membre et attribue les quatre rôles officiels ci-dessous. Cette information est considérée comme la référence de la présente matrice.
 
-Les catégories officielles sont : **Lead Data / ML Engineer**, **Lead SecOps & Threat Analyst**, **Lead Integration & Dev** et **Red Teamer & Evaluator**. Les libellés Knowledge Base / Data Engineering, Project Management & Documentation et QA / MLOps & Monitoring sont des raffinements proposés.
+| Rôle officiel | Membre désigné par le sujet | Responsabilités indiquées par le sujet |
+| --- | --- | --- |
+| Lead Data / ML Engineer | Abdo | Choix LLM/embeddings, stratégie de retrieval, prompts, réglages et métriques |
+| Lead SecOps & Threat Analyst | Khalid | Prétraitement des logs, normalisation Sysmon/JSON, mappings MITRE, jeu de référence de 20 alertes |
+| Lead Integration & Dev | Chawi | FastAPI, Docker, interface Streamlit/Gradio et sortie FR/EN |
+| Red Teamer & Evaluator | Aziz | Benchmark d'hallucination, tests adversariaux, faux positifs et explicabilité |
+
+Les rôles Knowledge Base / Data Engineering, Project Management & Documentation et QA / MLOps & Monitoring sont des raffinements proposés pour couvrir les trois membres restants ; ils doivent être validés par l'équipe.
 
 | Workstream proposé | Membres | Responsabilités proposées | Statut |
 | --- | --- | --- | --- |
-| Données et connaissance | Anass + Khalid | Cadrage du corpus, qualité des métadonnées, retrieval et mesures de provenance | À valider |
-| SecOps et évaluation | Abahri + Chawi | Scénarios, annotations, revue MITRE/Sigma, red team et grille d'évaluation | À valider |
-| Intégration et livraison | Hamza + Aziz | Contrat d'entrée/sortie, expérience de démonstration, intégration future et documentation | À valider |
-| Qualité et monitoring | Abdo | Reproductibilité, QA, préparation du suivi Monitoring & Threat Drift | À valider ; présence à confirmer |
+| Normalisation et connaissance | Anass + Khalid | Anass : ingestion/chunking/indexation MITRE-Sigma ; Khalid : parsing Sysmon/JSON, mappings et jeu de référence | Anass : proposition ; Khalid : officiel |
+| Pilotage et intégration | Abahri + Chawi | Abahri : cadrage, risques, note et livrables ; Chawi : contrat API, Docker, UI et FR/EN | Abahri : proposition ; Chawi : officiel |
+| Qualité et évaluation | Hamza + Aziz | Hamza : Git/CI/tests, validateur de citations, monitoring ; Aziz : benchmark, red team et explicabilité | Hamza : proposition ; Aziz : officiel |
+| Data / ML transverse | Abdo | Choix modèle, embeddings, retrieval, prompts et métriques ; dépend des données et de l'index des binômes | Officiel |
 
 ## Tableau éditable par personne
 
-| Personne | Binôme / statut | Rôle officiel possible | Raffinement proposé | Responsabilités à confirmer |
+| Personne | Binôme / statut | Rôle officiel | Raffinement proposé | Responsabilités |
 | --- | --- | --- | --- | --- |
-| Anass | Anass + Khalid | Lead Data / ML Engineer | Knowledge Base / Data Engineering | Corpus ATT&CK/Sigma, stratégie de retrieval, traçabilité des sources |
-| Khalid | Anass + Khalid | Lead Data / ML Engineer | Knowledge Base / Data Engineering | Normalisation des données, indexation future, qualité des métadonnées |
-| Abahri | Abahri + Chawi | Lead SecOps & Threat Analyst | — | Cas d'usage, analyse de preuve, validation de mappings candidats |
-| Chawi | Abahri + Chawi | Red Teamer & Evaluator | — | Cas ambigus/adversariaux, benchmark, revue des résultats |
-| Hamza | Hamza + Aziz | Lead Integration & Dev | Project Management & Documentation | Contrat de rapport, préparation intégration, coordination documentaire |
-| Aziz | Hamza + Aziz | Lead Integration & Dev | Project Management & Documentation | Interface future, démonstration, suivi des livrables |
-| Abdo | Septième membre — à confirmer | Red Teamer & Evaluator ou autre rôle officiel à valider | QA / MLOps & Monitoring | Reproductibilité, assurance qualité, monitoring futur |
+| Anass | Anass + Khalid | — | Knowledge Base / Data Engineering (proposé) | Ingestion/chunking MITRE-Sigma, vector DB, métadonnées et procédure de mise à jour |
+| Khalid | Anass + Khalid | Lead SecOps & Threat Analyst | — | Parsing Sysmon/JSON, mapping MITRE, jeu de 20 alertes et vérité terrain |
+| Abahri | Abahri + Chawi | — | Project Management & Documentation (proposé) | Sprint planning, note de cadrage, risques, rapport final et scénario de démo |
+| Chawi | Abahri + Chawi | Lead Integration & Dev | — | FastAPI, Docker, interface Streamlit/Gradio et FR/EN futurs |
+| Hamza | Hamza + Aziz | — | QA / MLOps & Monitoring (proposé) | Git/CI, tests, validateur de citations, latence et procédure de dérive |
+| Aziz | Hamza + Aziz | Red Teamer & Evaluator | — | Benchmark d'hallucination, tests adversariaux, faux positifs et explicabilité |
+| Abdo | Septième membre | Lead Data / ML Engineer | — | LLM, embeddings, retrieval, prompts, réglages et métriques |
 
-Cette table ne confirme aucune nomination ni responsabilité individuelle. Elle est un support de décision d'équipe.
+Les quatre rôles officiels et leurs membres sont repris du document de sujet. Les trois raffinements proposés restent un support de décision d'équipe.
