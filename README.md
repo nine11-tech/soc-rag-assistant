@@ -4,7 +4,38 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 ## État du projet
 
-**Sprint 1 — Phase 1 : Security Understanding / cadrage uniquement.** Ce dépôt contient la structure de collaboration et les documents de conception initiaux. Aucun pipeline RAG, service API, modèle, dépendance applicative ou jeu de données privé n'est installé ou implémenté à ce stade.
+**Sprint 1 — Phase 1 : Security Understanding / cadrage uniquement.** Ce dépôt contient la structure de collaboration et les documents de conception initiaux. Aucun pipeline RAG, modèle, index vectoriel ou jeu de données privé n'est implémenté à ce stade.
+
+**Branche `feature/api-skeleton` :** un squelette FastAPI avec un pipeline **factice** (mock-first) est disponible dans `src/api/`. Il renvoie toujours le même rapport d'exemple (PowerShell encodé lancé par WINWORD.EXE, `T1059.001`) : ce n'est **pas** une analyse réelle.
+
+## Lancer l'API (How to run the API)
+
+Prérequis : Python 3.11+ (testé avec 3.12). Commandes Windows PowerShell, à exécuter depuis la racine du dépôt :
+
+```powershell
+# 1. Créer et activer l'environnement virtuel
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+# (si l'activation est bloquée : Set-ExecutionPolicy -Scope CurrentUser RemoteSigned)
+
+# 2. Installer les dépendances épinglées
+pip install -r requirements.txt
+
+# 3. Lancer l'API (pipeline factice par défaut : PIPELINE=fake)
+$env:PIPELINE = "fake"
+uvicorn src.api.main:app --reload
+# Documentation interactive : http://127.0.0.1:8000/docs
+
+# 4. Dans un autre terminal (venv activé) : envoyer une alerte d'exemple
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
+  -ContentType "application/json" `
+  -InFile data\samples\sysmon_suspicious_powershell.json
+
+# 5. Lancer les tests
+pytest -v
+```
+
+Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (corps : `source` = `sysmon`|`json`, `language` = `fr`|`en`|`both`, `alert` = objet JSON ≤ 64 Ko et ≤ 10 niveaux d'imbrication).
 
 ## Finalité
 
