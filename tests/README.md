@@ -1,3 +1,3 @@
-# Tests (à venir)
+# Tests
 
-Les tests seront introduits avec des fonctionnalités implémentées. Le benchmark de 20 alertes et son protocole sont décrits dans `docs/evaluation/` ; aucune exécution ni résultat n'est encore disponible.
+Les tests unitaires du normaliseur ATT&CK utilisent un petit fixture STIX explicitement synthétique : `python -m unittest discover -s tests -p 'test_knowledge_base_ingest.py' -v`. Ils ne constituent pas le benchmark de 20 alertes SOC, dont le protocole est décrit dans `docs/evaluation/` ; aucun résultat de benchmark n'est déclaré.
