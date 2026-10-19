@@ -29,7 +29,7 @@ MITRE_ID_RE = re.compile(r"^T\d{4}(\.\d{3})?$")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SAMPLES_DIR = PROJECT_ROOT / "data" / "samples"
-LOCALES_DIR = Path(__file__).resolve().parent / "locales"
+I18N_DIR = Path(__file__).resolve().parent / "i18n"
 
 
 def get_api_url() -> str:
@@ -43,10 +43,10 @@ def get_api_url() -> str:
 
 
 def load_labels(ui_language: str) -> dict[str, str]:
-    """Load the label dictionary for 'fr' or 'en' from src/ui/locales/."""
+    """Load the label dictionary for 'fr' or 'en' from src/ui/i18n/."""
     if ui_language not in ("fr", "en"):
         raise ValueError(f"Unknown UI language: {ui_language!r}")
-    path = LOCALES_DIR / f"{ui_language}.json"
+    path = I18N_DIR / f"{ui_language}.json"
     return json.loads(path.read_text(encoding="utf-8"))
 
 

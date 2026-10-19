@@ -23,7 +23,7 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
   - `chat.py`: `FakeChat` — keyword topics, answers only from the report fields.
 - `src/ui/` — Streamlit chat UI, talks to the API only over HTTP (`API_URL`, default `http://127.0.0.1:8000`)
   - `app.py` (page), `helpers.py` (API calls, formatting), `conversation.py` (request queue, session history),
-    `style.py` (PALETTE + the one static CSS block), `locales/fr.json` + `en.json` (same keys).
+    `style.py` (PALETTE + the one static CSS block), `i18n/fr.json` + `en.json` (same keys, see `i18n/README.md`).
 - `.streamlit/config.toml`: `address = "127.0.0.1"`, usage stats off, upload limit 1 MB.
 - Contract changes are logged in `README.md` ("Évolutions du contrat de rapport").
 

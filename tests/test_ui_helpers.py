@@ -200,10 +200,10 @@ def _has_emoji(text: str) -> bool:
 
 
 @pytest.mark.parametrize("path", [
-    helpers.LOCALES_DIR / "fr.json",
-    helpers.LOCALES_DIR / "en.json",
-    helpers.LOCALES_DIR.parent / "app.py",
-    helpers.LOCALES_DIR.parent / "style.py",
+    helpers.I18N_DIR / "fr.json",
+    helpers.I18N_DIR / "en.json",
+    helpers.I18N_DIR.parent / "app.py",
+    helpers.I18N_DIR.parent / "style.py",
 ], ids=lambda p: p.name)
 def test_no_emojis_in_ui_files(path):
     assert not _has_emoji(path.read_text(encoding="utf-8"))
@@ -555,7 +555,7 @@ def test_history_entry_title_uses_only_our_words():
 def test_every_label_used_in_the_app_exists_in_both_languages():
     import re
 
-    source = (helpers.LOCALES_DIR.parent / "app.py").read_text(encoding="utf-8")
+    source = (helpers.I18N_DIR.parent / "app.py").read_text(encoding="utf-8")
     used = set(re.findall(r'L\["([a-z_]+)"\]', source)) | set(re.findall(r"L\['([a-z_]+)'\]", source))
     used |= {f"verdict_{v}" for v in helpers.VERDICTS} | {f"card_{n}" for n in ("host", "process", "user", "time")}
     for lang in ("fr", "en"):
