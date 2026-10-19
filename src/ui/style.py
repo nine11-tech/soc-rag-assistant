@@ -1,15 +1,19 @@
-"""Static CSS for the SOC console look.
+"""Static CSS for the SOC console look (modern AI-security product style).
 
 Safety rule: this is the ONLY place where the UI uses unsafe_allow_html, and
 the string below is a constant written by us. Alert and report content must
 never be added to it.
 
-No external fonts or files: only system fonts, and no "@import" / "url(" /
-"http" (a test checks this), so the page never loads anything from outside.
-The background grid is drawn with CSS gradients, not an image.
+No external fonts or files: only fonts already on the machine, and no
+"@import" / "url(" / "http" (a test checks this). The dotted background is
+drawn with CSS gradients, not an image.
 
 All colours come from PALETTE below (defined once). .streamlit/config.toml
-repeats a few of them for Streamlit's own theme; a test checks they match.
+repeats some of them for Streamlit's own theme; a test checks they match.
+
+Glow (gradient border + soft shadow) is used ONLY on four key items: the
+report header card, the "+ Alert" button on hover, the focused chat bar and
+a suggestion chip on hover. Everything else stays flat.
 
 Containers created with st.container(key="xyz") get the CSS class
 "st-key-xyz", which is how we target them below.
@@ -22,53 +26,63 @@ import streamlit as st
 # ---------------------------------------------------------------------------
 
 PALETTE = {
-    "bg": "#0b1220",          # page background (near-black navy)
-    "surface": "#111a2e",     # assistant messages, panels, sidebar inputs
-    "raised": "#16213a",      # tiles, chat input
-    "sidebar": "#0e1626",     # sidebar background
-    "border": "#1f2a44",      # thin borders and dividers
-    "text": "#c9d1d9",        # main text
-    "strong": "#e6edf3",      # titles, values
-    "muted": "#8b98a9",       # labels, captions
-    "teal": "#2dd4bf",        # the ONE accent
-    "red": "#f87171",         # LIKELY MALICIOUS
-    "amber": "#f59e0b",       # NEEDS INVESTIGATION, review line
-    "green": "#34d399",       # PROBABLY LEGITIMATE
-    "grey": "#64748b",        # INSUFFICIENT EVIDENCE
+    # Neutrals
+    "bg": "#0a0a0b",          # page background (near-black)
+    "surface": "#111113",     # cards, assistant messages, report sections, sidebar
+    "raised": "#18181b",      # analyst bubble, tiles, chat bar, menu cards
+    "border": "#26262b",      # thin, subtle borders
+    "text": "#f4f4f5",        # main text and big values
+    "muted": "#8b8b93",       # small labels, captions
+    # Accent: gradient pink -> violet -> blue; violet is the solid accent
+    "pink": "#ec4899",
+    "violet": "#8b5cf6",
+    "blue": "#3b82f6",
+    # Severity
+    "critical": "#ef4444",
+    "high": "#f97316",
+    "medium": "#f59e0b",
+    "low": "#22c55e",
+    "unknown": "#71717a",
 }
 
-# Verdict key (helpers.VERDICTS) -> palette colour name.
-VERDICT_COLORS = {"malicious": "red", "investigate": "amber", "legitimate": "green", "insufficient": "grey"}
+# Verdict key (helpers.VERDICTS) -> severity colour name in PALETTE.
+VERDICT_COLORS = {"malicious": "critical", "investigate": "medium", "legitimate": "low", "insufficient": "unknown"}
 
 
 def rgba(name: str, alpha: float) -> str:
-    """A palette colour with transparency: rgba('teal', 0.1) -> 'rgba(45, 212, 191, 0.1)'."""
+    """A palette colour with transparency: rgba('violet', 0.1) -> 'rgba(139, 92, 246, 0.1)'."""
     value = PALETTE[name].lstrip("#")
     red, green, blue = (int(value[i:i + 2], 16) for i in (0, 2, 4))
     return f"rgba({red}, {green}, {blue}, {alpha})"
 
 
 P = PALETTE
-SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+# "Inter" is used only if it is already installed; nothing is downloaded.
+SANS = '"Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif'
 MONO = 'ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace'
 EASE = "150ms ease"
+GRADIENT = f"linear-gradient(90deg, {P['pink']}, {P['violet']}, {P['blue']})"
+
+
+def glow(fill: str) -> str:
+    """Gradient border (pink -> violet -> blue) + soft shadow, on a `fill` background."""
+    return (
+        "border: 1px solid transparent !important;\n"
+        f"    background: linear-gradient({P[fill]}, {P[fill]}) padding-box, {GRADIENT} border-box !important;\n"
+        f"    box-shadow: 0 0 0 1px {rgba('violet', 0.12)}, 0 10px 36px {rgba('violet', 0.20)}, "
+        f"0 0 28px {rgba('pink', 0.08)} !important;"
+    )
 
 
 def _verdict_rules() -> str:
-    """One CSS block per verdict colour (strip + filled meter segments)."""
+    """Per verdict: label colour, thin severity bar, filled meter segments."""
     rules = []
     for key, color in VERDICT_COLORS.items():
         rules.append(f"""
-[class*="st-key-verdict-{key}-"] {{
-    background: linear-gradient(90deg, {rgba(color, 0.18)}, {rgba(color, 0.04)});
-    border-left: 3px solid {P[color]};
-}}
-[class*="st-key-verdict-{key}-"] [data-testid="stText"] {{
-    color: {P[color]};
-}}
-[class*="st-key-seg-on-{key}-"] {{
-    background: {P[color]};
-}}""")
+[class*="st-key-verdict-{key}-"] [data-testid="stText"] {{ color: {P[color]}; }}
+[class*="st-key-vbar-{key}-"] {{ background: {P[color]}; box-shadow: 0 0 10px {rgba(color, 0.45)}; }}
+[class*="st-key-seg-on-{key}-"] {{ background: {P[color]}; }}
+.st-key-stat-{key} [data-testid="stText"] {{ color: {P[color]}; }}""")
     return "\n".join(rules)
 
 
@@ -82,24 +96,24 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stSidebar"],
 code, pre, [data-testid="stCode"] *, textarea {{
     font-family: {MONO} !important;
 }}
+/* Line height only: the text colour comes from the theme (textColor), so the
+   coloured labels below (verdict, stats, roles) are not overridden. */
 .stMain [data-testid="stText"], .stMain [data-testid="stMarkdownContainer"] p {{
     line-height: 1.6;
 }}
-/* Very faint grid on the main background (pure CSS gradients). */
+/* Subtle dotted grid on the main area (radial-gradient dots). */
 [data-testid="stAppViewContainer"] {{
     background-color: {P["bg"]};
-    background-image:
-        linear-gradient({rgba("teal", 0.035)} 1px, transparent 1px),
-        linear-gradient(90deg, {rgba("teal", 0.035)} 1px, transparent 1px);
-    background-size: 32px 32px;
+    background-image: radial-gradient({rgba("muted", 0.16)} 1px, transparent 1.3px);
+    background-size: 22px 22px;
 }}
 [data-testid="stHeader"] {{
     background: transparent;
 }}
-button, a, [data-testid="stChatInput"] {{
+button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     transition: background-color {EASE}, border-color {EASE}, box-shadow {EASE}, color {EASE};
 }}
-[data-testid="stCaptionContainer"] {{
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{
     color: {P["muted"]};
 }}
 
@@ -151,7 +165,7 @@ button, a, [data-testid="stChatInput"] {{
     max-width: 100%;
 }}
 
-/* ======================= 1. Top bar + review line ======================= */
+/* ======================= Top bar, review line, session stats ======================= */
 .st-key-topbar {{
     border-bottom: 1px solid {P["border"]};
     padding: 0.2rem 0 0.7rem 0;
@@ -160,70 +174,82 @@ button, a, [data-testid="stChatInput"] {{
 .st-key-topbar-name [data-testid="stText"] {{
     font-size: 1.05rem;
     font-weight: 700;
-    color: {P["strong"]};
     line-height: 1.3;
+    letter-spacing: -0.01em;
 }}
 .st-key-topbar-sub [data-testid="stText"] {{
     font-size: 0.75rem;
-    color: {P["muted"]};
+    color: {P["muted"]} !important;
     line-height: 1.3;
 }}
 .st-key-topbar-left {{
     gap: 0.1rem;
 }}
 .st-key-review-line {{
-    border-left: 2px solid {P["amber"]};
-    background: {rgba("amber", 0.06)};
+    border-left: 2px solid {P["medium"]};
+    background: {rgba("medium", 0.06)};
+    border-radius: 0 6px 6px 0;
     padding: 0.2rem 0.7rem;
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.3rem;
 }}
 .st-key-review-line [data-testid="stText"] {{
-    color: {P["amber"]};
+    color: {P["medium"]} !important;
     font-size: 0.75rem;
     line-height: 1.4;
 }}
+.st-key-stats {{
+    flex-wrap: wrap;
+    gap: 0.3rem 1.2rem;
+    padding: 0.1rem 0 0.4rem 0;
+}}
+[class*="st-key-stat-"] [data-testid="stText"] {{
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+}}
+.st-key-stat-total [data-testid="stText"] {{
+    color: {P["text"]};
+}}
 
-/* ======================= Small uppercase section headers ======================= */
+/* ======================= Small muted section labels ======================= */
 [class*="st-key-section-"] [data-testid="stText"] {{
     text-transform: uppercase;
     font-size: 0.68rem;
     font-weight: 600;
-    letter-spacing: 0.12em;
-    color: {P["muted"]};
+    letter-spacing: 0.1em;
+    color: {P["muted"]} !important;
     margin-top: 0.8rem;
 }}
 
-/* ======================= 2. Messages: fewer boxes, more space ======================= */
+/* ======================= Messages as cards ======================= */
 [data-testid="stChatMessageAvatarUser"],
 [data-testid="stChatMessageAvatarAssistant"],
 [data-testid="stChatMessageAvatarCustom"] {{
     display: none !important;
 }}
 [data-testid="stChatMessage"] {{
-    border: none;
-    padding: 0.9rem 1.1rem;
-    margin-bottom: 0.8rem;
+    padding: 1.1rem 1.25rem;
+    margin-bottom: 0.9rem;
     gap: 0;
     max-width: 100%;
     min-width: 0;
+    border-radius: 12px;
+    border: 1px solid {P["border"]};
 }}
 [data-testid="stChatMessageContent"] {{
     min-width: 0;
     max-width: 100%;
     overflow-wrap: anywhere;
 }}
-/* Assistant: subtle surface + thin teal accent line on the left. */
+/* Assistant: card on the surface colour, full column width. */
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {{
-    background: {rgba("surface", 0.85)};
-    border-left: 2px solid {P["teal"]};
-    border-radius: 0 10px 10px 0;
+    background: {P["surface"]};
     width: 100%;
 }}
-/* Analyst: soft teal-tinted rounded bubble on the right. */
+/* Analyst: raised bubble on the right. */
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {{
-    background: {rgba("teal", 0.08)};
-    border: 1px solid {rgba("teal", 0.22)};
-    border-radius: 10px;
+    background: {P["raised"]};
     width: fit-content;
     max-width: 85%;
     margin-left: auto;
@@ -235,158 +261,167 @@ button, a, [data-testid="stChatInput"] {{
     font-size: 0.66rem;
     font-weight: 700;
     letter-spacing: 0.14em;
-    color: {P["muted"]};
+    color: {P["muted"]} !important;
     white-space: nowrap;
     overflow: visible;
 }}
 [class*="st-key-role-analyst-"] [data-testid="stText"] {{
-    color: {P["teal"]};
+    color: {P["violet"]} !important;
 }}
 /* Alert card in the analyst message. */
 [class*="st-key-alert-card-"] {{
-    background: {rgba("bg", 0.35)};
-    border-radius: 8px;
-    padding: 0.5rem 0.7rem;
+    background: {P["bg"]};
+    border: 1px solid {P["border"]};
+    border-radius: 10px;
+    padding: 0.55rem 0.75rem;
     gap: 0.2rem;
 }}
 [class*="st-key-alert-card-"] [data-testid="stText"] {{
     font-family: {MONO};
     font-size: 0.82rem;
-    color: {P["strong"]};
 }}
 [class*="st-key-alert-origin-"] [data-testid="stText"],
 [class*="st-key-answer-sources-"] [data-testid="stText"] {{
     font-size: 0.75rem;
-    color: {P["muted"]};
+    color: {P["muted"]} !important;
 }}
-/* Report sections: clean rows separated by thin dividers, not boxes. */
+/* Report sections: separate cards (surface, thin border, 12px). */
 [data-testid="stChatMessage"] [data-testid="stExpander"] details {{
-    border: none;
-    border-top: 1px solid {P["border"]};
-    border-radius: 0;
-    background: transparent;
+    background: {P["surface"]};
+    border: 1px solid {P["border"]};
+    border-radius: 12px;
+    margin-top: 0.5rem;
 }}
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary {{
-    padding-left: 0.1rem;
+    padding: 0.55rem 0.9rem;
 }}
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary p {{
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: {P["muted"]};
+    color: {P["muted"]} !important;
 }}
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary:hover p {{
-    color: {P["teal"]};
+    color: {P["text"]} !important;
 }}
 
-/* ======================= 3. Report header card ======================= */
+/* ======================= Report header card (GLOW) ======================= */
+[class*="st-key-headcard-"] {{
+    border-radius: 12px;
+    padding: 0.9rem 1rem 1rem 1rem;
+    gap: 0.7rem;
+    {glow("surface")}
+}}
 [class*="st-key-verdict-"] {{
-    border-radius: 6px;
-    padding: 0.45rem 0.8rem;
+    gap: 0.35rem;
 }}
 [class*="st-key-verdict-"] [data-testid="stText"] {{
-    font-size: 0.8rem;
+    font-size: 0.82rem;
     font-weight: 700;
     letter-spacing: 0.12em;
 }}
-[class*="st-key-tiles-"] {{
-    gap: 0.5rem;
+/* Thin severity bars (verdict strip and confidence meter). */
+[class*="st-key-vbar-"] {{
+    height: 3px;
+    min-height: 3px;
+    border-radius: 2px;
+    width: 100%;
 }}
-[class*="st-key-tile-"] {{
-    background: {P["raised"]};
-    border: 1px solid {P["border"]};
-    border-radius: 8px;
-    padding: 0.5rem 0.7rem;
-    gap: 0.25rem;
-    height: 100%;
-}}
-[class*="st-key-tile-"] [data-testid="stCaptionContainer"] p {{
-    font-size: 0.66rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-}}
-[class*="st-key-tile-"] [data-testid="stText"] {{
-    font-family: {MONO};
-    font-size: 0.85rem;
-    color: {P["strong"]};
-    line-height: 1.4;
-}}
-/* 3-segment confidence meter. */
 [class*="st-key-meter-"] {{
     gap: 4px;
     flex-wrap: nowrap;
 }}
 [class*="st-key-seg-"] {{
     flex: 1 1 0;
-    height: 6px;
-    min-height: 6px;
-    border-radius: 3px;
+    height: 4px;
+    min-height: 4px;
+    border-radius: 2px;
     background: {P["border"]};
 }}
-[class*="st-key-summary-"] [data-testid="stText"] {{
-    color: {P["strong"]};
+/* KPI tiles: small muted label, big bold value. */
+[class*="st-key-tile-"] {{
+    background: {P["raised"]};
+    border: 1px solid {P["border"]};
+    border-radius: 12px;
+    padding: 0.65rem 0.8rem;
+    gap: 0.3rem;
+    height: 100%;
 }}
-/* Verdict colours: AFTER the generic rules above so they win. */
-{_verdict_rules()}
+[class*="st-key-tile-"] [data-testid="stCaptionContainer"] p {{
+    font-size: 0.64rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+}}
+[class*="st-key-tile-"] [data-testid="stText"] {{
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+}}
+[class*="st-key-summary-"] [data-testid="stText"] {{
+    color: {P["text"]};
+}}
 
-/* MITRE technique id: monospace teal tag. */
+/* MITRE technique id: monospace violet tag (flat). */
 [class*="st-key-mitre-"] a {{
     font-family: {MONO} !important;
     font-size: 0.82rem;
-    padding: 0.05rem 0.5rem;
+    padding: 0.05rem 0.55rem;
     min-height: 0;
-    border: 1px solid {rgba("teal", 0.6)};
-    border-radius: 4px;
-    color: {P["teal"]} !important;
-    background: {rgba("teal", 0.08)};
+    border: 1px solid {rgba("violet", 0.55)};
+    border-radius: 6px;
+    color: {P["violet"]} !important;
+    background: {rgba("violet", 0.10)};
 }}
 [class*="st-key-mitre-"] a:hover {{
-    box-shadow: 0 0 0 3px {rgba("teal", 0.15)};
+    border-color: {P["violet"]};
 }}
 [class*="st-key-mitre-"] a p {{
     font-family: {MONO} !important;
 }}
+[class*="st-key-mitre-tile-"] a p {{
+    font-size: 1.05rem;
+    font-weight: 700;
+}}
 
 /* Light text tables (recommendations, sources): rows that wrap. */
 [class*="st-key-tbl-head-"] [data-testid="stText"] {{
-    font-size: 0.68rem;
+    font-size: 0.66rem;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: {P["muted"]};
+    color: {P["muted"]} !important;
 }}
 [class*="st-key-tbl-"] {{
     border-bottom: 1px solid {P["border"]};
-    padding: 0.3rem 0;
+    padding: 0.35rem 0;
 }}
 
-/* ======================= 4. Welcome screen ======================= */
+/* ======================= Welcome screen and menu cards (flat) ======================= */
 .st-key-welcome {{
     text-align: center;
     padding: 2.2rem 0 0.6rem 0;
     gap: 0.3rem;
 }}
 .st-key-welcome-title [data-testid="stText"] {{
-    font-size: 1.5rem;
+    font-size: 1.6rem;
     font-weight: 700;
-    color: {P["strong"]};
+    letter-spacing: -0.02em;
 }}
 .st-key-welcome-text [data-testid="stText"] {{
-    color: {P["muted"]};
+    color: {P["muted"]} !important;
 }}
 [class*="st-key-card-"] {{
     position: relative;
     background: {P["surface"]};
     border: 1px solid {P["border"]};
-    border-radius: 10px;
-    padding: 0.8rem 0.9rem;
+    border-radius: 12px;
+    padding: 0.9rem 1rem;
     gap: 0.2rem;
     height: 100%;
-    transition: border-color {EASE}, box-shadow {EASE};
 }}
 [class*="st-key-card-"]:hover {{
-    border-color: {rgba("teal", 0.6)};
-    box-shadow: 0 0 0 3px {rgba("teal", 0.10)};
+    border-color: {rgba("violet", 0.55)};
 }}
 /* The title button covers the whole card, so the full card is clickable. */
 [class*="st-key-card-"] button {{
@@ -396,13 +431,13 @@ button, a, [data-testid="stChatInput"] {{
     padding: 0;
     min-height: 0;
     justify-content: flex-start;
-    color: {P["strong"]};
+    color: {P["text"]};
 }}
 [class*="st-key-card-"] button::after {{
     content: "";
     position: absolute;
     inset: 0;
-    border-radius: 10px;
+    border-radius: 12px;
 }}
 [class*="st-key-card-"] button p {{
     font-weight: 600;
@@ -411,7 +446,7 @@ button, a, [data-testid="stChatInput"] {{
 }}
 [class*="st-key-card-"] [data-testid="stText"] {{
     font-size: 0.8rem;
-    color: {P["muted"]};
+    color: {P["muted"]} !important;
     line-height: 1.45;
 }}
 [class*="st-key-card-"] [data-testid="stElementContainer"],
@@ -419,18 +454,18 @@ button, a, [data-testid="stChatInput"] {{
     position: static;
 }}
 
-/* ======================= 5. Suggestions: pill chips ======================= */
+/* ======================= Suggestions: pill chips (GLOW on hover) ======================= */
 [class*="st-key-suggestions-"] {{
     flex-wrap: wrap;
     gap: 0.45rem;
 }}
 [class*="st-key-suggestions-"] button {{
-    background: {rgba("teal", 0.04)};
-    border: 1px solid {rgba("teal", 0.40)};
+    background: {P["raised"]};
+    border: 1px solid {P["border"]};
     border-radius: 999px;
-    color: {P["teal"]};
+    color: {P["text"]};
     min-height: 0;
-    padding: 0.25rem 0.85rem;
+    padding: 0.25rem 0.9rem;
     max-width: 100%;
 }}
 [class*="st-key-suggestions-"] button p {{
@@ -439,15 +474,21 @@ button, a, [data-testid="stChatInput"] {{
     text-align: left;
 }}
 [class*="st-key-suggestions-"] button:hover:not(:disabled) {{
-    background: {rgba("teal", 0.10)};
-    border-color: {P["teal"]};
-    box-shadow: 0 0 0 3px {rgba("teal", 0.15)}, 0 0 12px {rgba("teal", 0.25)};
+    color: {P["text"]};
+    {glow("raised")}
 }}
 [class*="st-key-suggestions-"] button:disabled {{
     opacity: 0.4;
 }}
 
-/* ======================= Composer: "+ Alert" menu next to the chat bar ======================= */
+/* ======================= Composer: "+ Alert" (GLOW on hover) + chat bar (GLOW on focus) ======================= */
+[data-testid="stBottom"] > div {{
+    background: transparent;
+}}
+[data-testid="stBottomBlockContainer"] {{
+    background: linear-gradient(180deg, transparent, {P["bg"]} 35%);
+    padding-bottom: 1rem;
+}}
 .st-key-composer {{
     align-items: flex-end;
     flex-wrap: nowrap;
@@ -460,35 +501,34 @@ button, a, [data-testid="stChatInput"] {{
     background: {P["raised"]};
     border: 1px solid {P["border"]};
     border-radius: 999px;
-    color: {P["teal"]};
-    padding: 0.35rem 0.9rem;
+    color: {P["text"]};
+    padding: 0.35rem 0.95rem;
     min-height: 0;
     white-space: nowrap;
 }}
 .st-key-composer [data-testid="stPopover"] button:hover:not(:disabled) {{
-    border-color: {P["teal"]};
-    box-shadow: 0 0 0 3px {rgba("teal", 0.15)};
+    {glow("raised")}
 }}
 .st-key-composer [data-testid="stPopover"] button p {{
     font-weight: 600;
     font-size: 0.85rem;
 }}
-/* The chat bar takes the rest of the row. */
 .st-key-composer > [data-testid="stElementContainer"]:has([data-testid="stChatInput"]),
 .st-key-composer [data-testid="stChatInput"] {{
     flex: 1 1 auto;
     min-width: 0;
 }}
-[data-testid="stPopoverBody"] {{
-    background: {P["surface"]};
-    border: 1px solid {P["border"]};
-    border-radius: 12px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-    max-width: min(420px, 92vw);
-}}
-[data-testid="stPopoverBody"] [class*="st-key-card-"] {{
+[data-testid="stChatInput"] {{
     background: {P["raised"]};
-    padding: 0.55rem 0.75rem;
+    border: 1px solid {P["border"]};
+    border-radius: 14px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}}
+[data-testid="stChatInput"]:focus-within {{
+    {glow("raised")}
+}}
+[data-testid="stChatInput"] textarea {{
+    background: transparent;
 }}
 /* No icons: hide the popover chevron and the uploader's upload arrow
    (only the chat bar's own attach symbol is kept). */
@@ -498,21 +538,31 @@ button, a, [data-testid="stChatInput"] {{
 [data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"] [data-testid="stIconMaterial"] {{
     display: none !important;
 }}
+[data-testid="stPopoverBody"] {{
+    background: {P["surface"]};
+    border: 1px solid {P["border"]};
+    border-radius: 12px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+    max-width: min(420px, 92vw);
+}}
+[data-testid="stPopoverBody"] [class*="st-key-card-"] {{
+    background: {P["raised"]};
+    padding: 0.6rem 0.8rem;
+}}
 [data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"] {{
     background: {P["raised"]};
-    border: 1px dashed {rgba("teal", 0.35)};
-    border-radius: 10px;
+    border: 1px dashed {rgba("violet", 0.40)};
+    border-radius: 12px;
 }}
 .st-key-menu-hint [data-testid="stText"] {{
     font-size: 0.75rem;
-    color: {P["muted"]};
+    color: {P["muted"]} !important;
     line-height: 1.45;
 }}
-
 /* Attached-file chip in the analyst message. */
 [class*="st-key-chip-"] {{
-    background: {rgba("grey", 0.22)};
-    border: 1px solid {rgba("grey", 0.45)};
+    background: {rgba("unknown", 0.20)};
+    border: 1px solid {rgba("unknown", 0.45)};
     border-radius: 999px;
     padding: 0.1rem 0.7rem;
     margin-bottom: 0.3rem;
@@ -520,35 +570,12 @@ button, a, [data-testid="stChatInput"] {{
 [class*="st-key-chip-"] [data-testid="stText"] {{
     font-family: {MONO};
     font-size: 0.75rem;
-    color: {P["text"]};
     line-height: 1.5;
 }}
 
-/* ======================= 6. Chat input ======================= */
-[data-testid="stBottom"] > div {{
-    background: transparent;
-}}
-[data-testid="stBottomBlockContainer"] {{
-    background: linear-gradient(180deg, transparent, {P["bg"]} 35%);
-    padding-bottom: 1rem;
-}}
-[data-testid="stChatInput"] {{
-    background: {P["raised"]};
-    border: 1px solid {P["border"]};
-    border-radius: 14px;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
-}}
-[data-testid="stChatInput"]:focus-within {{
-    border-color: {P["teal"]};
-    box-shadow: 0 0 0 3px {rgba("teal", 0.18)}, 0 6px 24px rgba(0, 0, 0, 0.35);
-}}
-[data-testid="stChatInput"] textarea {{
-    background: transparent;
-}}
-
-/* ======================= 8. Sidebar: clean groups ======================= */
+/* ======================= Sidebar: calm, flat groups ======================= */
 [data-testid="stSidebar"] {{
-    background: {P["sidebar"]};
+    background: {P["surface"]};
     border-right: 1px solid {P["border"]};
 }}
 [data-testid="stSidebar"] [class*="st-key-section-"] [data-testid="stText"] {{
@@ -565,9 +592,12 @@ button, a, [data-testid="stChatInput"] {{
     font-size: 0.68rem;
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.1em;
     color: {P["muted"]};
 }}
+
+/* ======================= Severity colours (last, so they win) ======================= */
+{_verdict_rules()}
 </style>
 """
 

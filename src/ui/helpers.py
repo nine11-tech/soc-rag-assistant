@@ -452,6 +452,20 @@ def verdict(report: dict[str, Any]) -> str:
     return "investigate"
 
 
+def session_stats(messages: list[dict[str, Any]]) -> dict[str, int]:
+    """Counts for the stats row, from THIS conversation only.
+
+    Each analysed alert counts once; "Show the report again" does not count.
+    Returns {"total": N, "malicious": N, "investigate": N, "legitimate": N, "insufficient": N}.
+    """
+    stats = {"total": 0, **{key: 0 for key in VERDICTS}}
+    for message in messages:
+        if message.get("kind") == "report" and not message.get("replay"):
+            stats["total"] += 1
+            stats[verdict(message["report"])] += 1
+    return stats
+
+
 def confidence_segments(level: str) -> int:
     """How many of the 3 meter segments are filled: low 1, medium 2, high 3, else 0."""
     return {"low": 1, "medium": 2, "high": 3}.get(level, 0)
@@ -602,7 +616,9 @@ def facts_as_text(report: dict[str, Any]) -> str:
 
 # Badge colours for a level (confidence or priority). Only these fixed
 # colours and our own label words are ever displayed, never the raw value.
-LEVEL_COLORS = {"high": "red", "medium": "orange", "low": "gray"}
+# Streamlit badge colour slots; config.toml sets them to our severity colours
+# (red = critical, yellow = medium amber, gray = unknown).
+LEVEL_COLORS = {"high": "red", "medium": "yellow", "low": "gray"}
 
 
 def level_badge(level: str, labels: dict[str, str]) -> tuple[str, str]:

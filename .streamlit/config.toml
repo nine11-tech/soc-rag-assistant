@@ -16,29 +16,34 @@ maxUploadSize = 1
 toolbarMode = "minimal"
 
 [theme]
-# Dark SOC console: near-black navy, slightly lighter panels, ONE teal accent.
+# Modern AI-security look: near-black, flat cards, violet accent.
+# Every colour here must match PALETTE in src/ui/style.py (a test checks it).
 base = "dark"
-primaryColor = "#2dd4bf"             # buttons, links, active tab
-backgroundColor = "#0b1220"          # page
-secondaryBackgroundColor = "#111a2e" # panels, inputs, sidebar
-textColor = "#c9d1d9"
-linkColor = "#2dd4bf"
-borderColor = "#1f2a44"              # thin borders everywhere
+primaryColor = "#8b5cf6"             # violet: buttons, links, focus
+backgroundColor = "#0a0a0b"          # page
+secondaryBackgroundColor = "#111113" # surface: panels, inputs
+textColor = "#f4f4f5"
+linkColor = "#8b5cf6"
+borderColor = "#26262b"              # thin, subtle borders
 showWidgetBorder = true
-dataframeBorderColor = "#1f2a44"
-dataframeHeaderBackgroundColor = "#0e1729"
-codeBackgroundColor = "#0e1729"
-# These must match PALETTE in src/ui/style.py (a test checks it).
-orangeColor = "#f59e0b"              # amber (MEDIUM badge)
-redColor = "#f87171"                 # OFFLINE pill, HIGH badge
-greenColor = "#34d399"               # ONLINE pill
-baseRadius = "0.2rem"                # sharp corners
-buttonRadius = "0.2rem"
+dataframeBorderColor = "#26262b"
+dataframeHeaderBackgroundColor = "#18181b"
+codeBackgroundColor = "#0a0a0b"
+# Severity colours used by Streamlit's badges.
+redColor = "#ef4444"                 # critical: HIGH confidence badge, OFFLINE pill
+orangeColor = "#f97316"              # high
+yellowColor = "#f59e0b"              # medium: MEDIUM confidence badge
+greenColor = "#22c55e"               # low / legit: ONLINE pill
+grayColor = "#71717a"                # unknown: LOW confidence badge
+violetColor = "#8b5cf6"
+blueColor = "#3b82f6"
+baseRadius = "0.5rem"
+buttonRadius = "0.6rem"
 baseFontSize = 14
 # "sans-serif" and "monospace" are served by Streamlit itself (no CDN);
-# src/ui/style.py then switches them to the operating system's fonts.
+# src/ui/style.py then switches them to fonts already on the machine.
 font = "sans-serif"
 codeFont = "monospace"
 
 [theme.sidebar]
-backgroundColor = "#0e1626"
+backgroundColor = "#111113"

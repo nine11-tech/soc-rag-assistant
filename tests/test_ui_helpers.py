@@ -87,7 +87,7 @@ def test_facts_as_text_is_aligned():
 def test_level_badge_uses_only_our_words_and_colours():
     en = helpers.load_labels("en")
     assert helpers.level_badge("high", en) == ("HIGH", "red")
-    assert helpers.level_badge("medium", en) == ("MEDIUM", "orange")
+    assert helpers.level_badge("medium", en) == ("MEDIUM", "yellow")  # theme yellow = medium amber
     assert helpers.level_badge("low", en) == ("LOW", "gray")
     # A strange value from a report is never displayed as-is.
     assert helpers.level_badge("<b>pwned</b>", en) == ("UNKNOWN", "gray")
@@ -461,12 +461,46 @@ def test_palette_matches_streamlit_theme():
     from src.ui import style
 
     theme = tomllib.loads((helpers.PROJECT_ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))["theme"]
-    pairs = {"primaryColor": "teal", "backgroundColor": "bg", "secondaryBackgroundColor": "surface",
-             "textColor": "text", "borderColor": "border", "orangeColor": "amber",
-             "redColor": "red", "greenColor": "green"}
+    pairs = {"primaryColor": "violet", "backgroundColor": "bg", "secondaryBackgroundColor": "surface",
+             "textColor": "text", "borderColor": "border", "linkColor": "violet",
+             "redColor": "critical", "orangeColor": "high", "yellowColor": "medium",
+             "greenColor": "low", "grayColor": "unknown", "violetColor": "violet", "blueColor": "blue"}
     for key, name in pairs.items():
         assert theme[key].lower() == style.PALETTE[name].lower(), key
+    # Every colour written in [theme] (and [theme.sidebar]) must come from the palette.
+    palette = {c.lower() for c in style.PALETTE.values()}
+    sidebar = theme.get("sidebar", {})
+    for key, value in list(theme.items()) + list(sidebar.items()):
+        if isinstance(value, str) and value.startswith("#"):
+            assert value.lower() in palette, f"{key} = {value} is not in PALETTE"
+
+
+def test_every_verdict_has_a_severity_colour():
+    from src.ui import style
+
     assert set(style.VERDICT_COLORS) == set(helpers.VERDICTS)
+    assert style.VERDICT_COLORS == {"malicious": "critical", "investigate": "medium",
+                                    "legitimate": "low", "insufficient": "unknown"}
+    assert all(name in style.PALETTE for name in style.VERDICT_COLORS.values())
+
+
+def test_no_teal_left_in_the_css():
+    from src.ui import style
+
+    assert "teal" not in style.PALETTE
+    assert "#2dd4bf" not in style.CSS.lower() and "45, 212, 191" not in style.CSS
+
+
+def test_session_stats_count_this_conversation_only():
+    reports = {name: _sample_report(name) for name in helpers.list_samples()}
+    messages = [{"role": "assistant", "kind": "report", "report": report} for report in reports.values()]
+    messages.append({"role": "assistant", "kind": "report", "report": reports["sysmon_lsass_access.json"],
+                     "replay": True})  # "Show the report again": not counted
+    messages.append({"role": "assistant", "kind": "answer", "topic": "missing"})
+    assert helpers.session_stats(messages) == {"total": 4, "malicious": 1, "investigate": 1,
+                                               "legitimate": 1, "insufficient": 1}
+    assert helpers.session_stats([]) == {"total": 0, "malicious": 0, "investigate": 0,
+                                         "legitimate": 0, "insufficient": 0}
 
 
 def test_css_uses_only_palette_colours():

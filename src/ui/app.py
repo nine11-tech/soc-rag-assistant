@@ -270,8 +270,16 @@ def render_header_card(report: dict, index) -> None:
     checked id.
     """
     verdict = helpers.verdict(report)
+    with st.container(key=f"headcard-{index}"):
+        render_header_content(report, verdict, index)
+
+
+def render_header_content(report: dict, verdict: str, index) -> None:
+    """Inside the glowing header card: verdict + thin severity bar, then 4 KPI tiles."""
     with st.container(key=f"verdict-{verdict}-{index}"):
         st.text(L[f"verdict_{verdict}"])
+        with st.container(key=f"vbar-{verdict}-{index}"):
+            st.empty()  # the bar itself is drawn by style.py
 
     tiles = helpers.report_tiles(report)
     columns = st.columns(4, gap="small")
@@ -456,6 +464,14 @@ with st.container(key="topbar", horizontal=True, horizontal_alignment="distribut
 
 with st.container(key="review-line"):
     st.text(REVIEW_LINE)
+
+# Session stats (this conversation only), shown once an alert was analysed.
+stats = helpers.session_stats(state["messages"])
+if stats["total"]:
+    with st.container(key="stats", horizontal=True):
+        for name in ("total", *helpers.VERDICTS):
+            with st.container(key=f"stat-{name}", width="content"):
+                st.text(f"{L[f'stat_{name}']} {stats[name]}")
 
 if not state["messages"] and not busy:
     # Welcome screen (drawn, not stored): title, one sentence, sample cards.
