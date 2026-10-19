@@ -30,6 +30,7 @@ dist/
 # Données et télémétrie sensibles
 data/private/
 data/raw/
+data/external/
 data/processed/
 data/**/*.jsonl
 *.log
