@@ -50,6 +50,8 @@ def bilingual_fields(report: dict) -> list[tuple[str, dict]]:
     fields += [(f"recommendations[{i}].action", r["action"]) for i, r in enumerate(report["recommendations"])]
     for name in ("missing_evidence", "benign_alternatives"):
         fields += [(f"{name}[{i}]", item) for i, item in enumerate(report[name])]
+    if report["abstention_reason"] is not None:
+        fields.append(("abstention_reason", report["abstention_reason"]))
     return fields
 
 

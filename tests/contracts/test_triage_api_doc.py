@@ -1,0 +1,206 @@
+"""The contract document and the code cannot drift apart (backlog S2-12).
+
+Every JSON example of docs/contracts/triage-api.md is validated with the real
+Pydantic models, and the generated examples are compared with what the code
+produces today. If one of these tests fails after a code change, update the
+doc with:  python scripts/contract_examples.py --write
+"""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+
+from src.api import errors, settings
+from src.api.main import app
+from src.api.schemas import (
+    AnalyzeRequest,
+    ChatRequest,
+    ChatResponse,
+    IncidentReport,
+    PipelineVersion,
+    Source,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+DOC_PATH = ROOT / "docs" / "contracts" / "triage-api.md"
+
+# The generator script holds the marker format and builds the expected examples.
+_spec = importlib.util.spec_from_file_location("contract_examples", ROOT / "scripts" / "contract_examples.py")
+generator = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(generator)
+
+DOC = DOC_PATH.read_text(encoding="utf-8")
+EXAMPLES = generator.doc_examples(DOC)
+client = TestClient(app)
+
+# Marker name -> Pydantic model the example must pass.
+MODELS = {
+    "version-response": PipelineVersion,
+    "analyze-request": AnalyzeRequest,
+    "analyze-response": IncidentReport,
+    "chat-request": ChatRequest,
+    "chat-response": ChatResponse,
+}
+OTHER_EXAMPLES = {"health-response", "retrieve-request", "retrieve-response"}
+ERROR_EXAMPLES = {name for name in EXAMPLES if name.startswith("error-")}
+
+
+# ---------------------------------------------------------------------------
+# Every example is there, and every example is valid
+# ---------------------------------------------------------------------------
+
+
+def test_every_expected_example_is_in_the_doc():
+    missing = (set(MODELS) | OTHER_EXAMPLES) - set(EXAMPLES)
+    assert not missing, f"examples missing from the doc: {sorted(missing)}"
+    assert ERROR_EXAMPLES, "the doc should show at least one real error body"
+
+
+def test_no_unknown_example_name():
+    unknown = set(EXAMPLES) - set(MODELS) - OTHER_EXAMPLES - ERROR_EXAMPLES
+    assert not unknown, f"no test knows these examples (typo?): {sorted(unknown)}"
+
+
+@pytest.mark.parametrize("name", sorted(MODELS))
+def test_example_passes_its_pydantic_model(name):
+    MODELS[name].model_validate(EXAMPLES[name])
+
+
+def test_health_example_is_the_real_answer():
+    assert EXAMPLES["health-response"] == client.get("/health").json()
+
+
+@pytest.mark.parametrize("name", sorted(ERROR_EXAMPLES))
+def test_error_examples_are_real_error_bodies(name):
+    code = name.removeprefix("error-")
+    assert code in errors.ERRORS
+    assert EXAMPLES[name] == errors.error_body(code)
+
+
+# ---------------------------------------------------------------------------
+# The generated examples are still what the code produces
+# ---------------------------------------------------------------------------
+
+
+def stable_part(report: dict) -> dict:
+    """The facts of a report: they must match the code; the wording may change."""
+    return {
+        "input_hash": report["input_hash"],
+        "abstained": report["abstained"],
+        "observed_facts": report["observed_facts"],
+        "hypotheses": [(h["mitre_id"], h["confidence"], h["evidence"]) for h in report["hypotheses"]],
+        "sources": report["sources"],
+        "list_sizes": [len(report[k]) for k in ("recommendations", "missing_evidence", "benign_alternatives")],
+        "pipeline_version": report["pipeline_version"],
+    }
+
+
+def test_analyze_example_matches_the_code():
+    assert EXAMPLES["analyze-request"] == generator.load_sample(generator.ANALYZE_SAMPLE)
+    produced = client.post("/analyze", json=EXAMPLES["analyze-request"]).json()
+    assert stable_part(produced) == stable_part(EXAMPLES["analyze-response"])
+
+
+def test_chat_example_matches_the_code():
+    assert EXAMPLES["chat-request"]["report"] == EXAMPLES["analyze-response"]
+    produced = client.post("/chat", json=EXAMPLES["chat-request"]).json()
+    assert produced["topic"] == EXAMPLES["chat-response"]["topic"]
+    assert produced["sources"] == EXAMPLES["chat-response"]["sources"]
+
+
+def test_version_example_matches_the_code():
+    assert EXAMPLES["version-response"] == client.get("/version").json()
+
+
+def test_samples_table_matches_the_code():
+    match = generator.TABLE_RE.search(DOC)
+    assert match, "samples table markers missing"
+    assert match.group("body").strip() == generator.samples_table()
+
+
+def test_running_the_generator_would_change_nothing_but_the_wording():
+    """Same check as above for every generated example, in one place."""
+    expected = generator.build_examples(EXAMPLES.get("analyze-response"))
+    for name in ("health-response", "version-response", "analyze-request") + tuple(sorted(ERROR_EXAMPLES)):
+        assert EXAMPLES[name] == expected[name], f"{name} is out of date"
+
+
+# ---------------------------------------------------------------------------
+# The doc covers every route, error code and limit of the code
+# ---------------------------------------------------------------------------
+
+
+def test_every_route_is_documented():
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            for method in route.methods:
+                assert f"`{method} {route.path}`" in DOC, f"{method} {route.path} is not documented"
+
+
+def test_retrieve_is_still_only_a_proposal():
+    paths = {route.path for route in app.routes}
+    assert "/retrieve" not in paths, "/retrieve now exists: turn section 8 into a real contract"
+    assert "PROPOSITION — `POST /retrieve` (S3-07)" in DOC
+
+
+def test_every_error_code_is_documented():
+    for code, (status, _, _) in errors.ERRORS.items():
+        assert f"| {status} | `{code}` |" in DOC, f"error {status} {code} missing from the table"
+
+
+def test_every_limit_is_documented_with_its_default():
+    defaults = settings.load_settings({})
+    for name, (field, _) in settings.ENV_VARIABLES.items():
+        value = getattr(defaults, field)
+        row = next((line for line in DOC.splitlines() if line.startswith(f"| `{name}` |")), None)
+        assert row, f"{name} missing from the limits table"
+        assert f"`{value:g}`" in row, f"{name}: the doc does not show the default {value:g}"
+
+
+def test_doc_is_a_draft_with_the_approval_table():
+    assert "**BROUILLON — en attente d'approbation**" in DOC
+    for person in ("Khalid FAQIR", "Anass LAKOUTI", "Abdelhak Ait Kadir", "Abderrahmane CHAOUI", "Mohamed ABHRY"):
+        assert f"| {person} |" in DOC
+    assert "au moins son lead" in DOC
+
+
+# ---------------------------------------------------------------------------
+# The /retrieve proposal stays consistent with the report citations
+# ---------------------------------------------------------------------------
+
+
+def test_retrieve_request_respects_the_proposed_limits():
+    request = EXAMPLES["retrieve-request"]
+    assert ("query" in request) != ("alert" in request), "exactly one of query / alert"
+    assert 1 <= request.get("top_k", 5) <= 20
+    assert set(request.get("sources", ["attack", "sigma"])) <= {"attack", "sigma"}
+
+
+def test_retrieve_results_are_valid_citations():
+    request, response = EXAMPLES["retrieve-request"], EXAMPLES["retrieve-response"]
+    results = response["results"]
+    assert len(results) <= request.get("top_k", 5)
+    assert [r["rank"] for r in results] == list(range(1, len(results) + 1))
+    scores = [r["score"] for r in results]
+    assert scores == sorted(scores, reverse=True), "best result first"
+
+    for result in results:
+        # Same type / id / version as Source: a result can be copied into report.sources.
+        source = Source.model_validate({k: result[k] for k in ("type", "id", "version")})
+        assert source.type in request.get("sources", ["attack", "sigma"])
+        if source.type == "attack":
+            assert result["link"] is None or result["link"].startswith("https://attack.mitre.org/")
+            assert result["verification_status"] is None
+        else:
+            assert result["verification_status"] in ("verified", "unverified")
+
+
+def test_report_sources_come_from_the_retrieve_results():
+    found = {(r["type"], r["id"], r["version"]) for r in EXAMPLES["retrieve-response"]["results"]}
+    cited = {(s["type"], s["id"], s["version"]) for s in EXAMPLES["analyze-response"]["sources"]}
+    assert cited <= found, f"the report cites sources the search did not return: {cited - found}"
+    assert EXAMPLES["retrieve-response"]["corpus_version"] == EXAMPLES["version-response"]["corpus_version"]

@@ -97,7 +97,10 @@ def test_lists_are_bilingual_for_every_sample(name):
 def test_unknown_alert_abstains_with_a_reason():
     report = analyze({"EventID": 3, "DestinationIp": "203.0.113.7", "Image": "C:\\Tools\\app.exe"})
     assert report.abstained is True
-    assert report.abstention_reason
+    # Bilingual like the other text fields: two non-empty, different texts.
+    reason = report.abstention_reason
+    assert reason.fr.strip() and reason.en.strip() and reason.fr != reason.en
+    assert " / " not in reason.fr and " / " not in reason.en  # no longer one "FR / EN" string
     assert report.hypotheses == []
     assert all(r.requires_analyst_approval for r in report.recommendations)
 

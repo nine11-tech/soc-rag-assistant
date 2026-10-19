@@ -98,3 +98,22 @@ def test_language_switch_changes_every_label(page):
     assert page_helpers.load_labels("fr")["queue_title"] in fr_strings
     assert page_helpers.load_labels("en")["queue_title"] in en_strings
     assert page_helpers.load_labels("fr")["queue_title"] not in en_strings
+
+
+@pytest.mark.parametrize("language", ["en", "fr"])
+def test_abstention_reason_is_shown_in_one_language(page, language):
+    """Contract v0.2: abstention_reason is {fr, en}; the page shows only the report language."""
+    at = page.run()
+    at.sidebar.radio(key="ui_language").set_value(language).run()
+    at.sidebar.radio(key="report_language").set_value(language).run()
+    queue = page_helpers.list_samples()
+    index = queue.index("sysmon_network_unknown.json")  # the sample that abstains
+    next(b for b in at.button if b.key == f"qbtn-{index}").click().run()
+    assert not at.exception
+
+    report = at.session_state["report"]
+    assert report["abstained"] is True
+    other = "en" if language == "fr" else "fr"
+    page_text = "\n".join(visible_strings(at))
+    assert report["abstention_reason"][language] in page_text
+    assert report["abstention_reason"][other] not in page_text

@@ -35,45 +35,17 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
 pytest -v
 ```
 
-Points d'accès : `GET /health`, `GET /version`, `POST /chat` (voir ci-dessous), `POST /analyze` (corps : `source` = `sysmon`|`json`, `language` = `fr`|`en`|`both`, `alert` = objet JSON). Il n'y a aucune autre route : l'API n'a aucun outil d'action SOC (pas d'isolement, pas de commande) et chaque recommandation exige la validation d'un analyste.
+Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (alerte → rapport d'incident `{fr, en}`) et `POST /chat` (question sur un rapport). Aucune autre route : l'API n'a aucun outil d'action SOC et chaque recommandation exige la validation d'un analyste.
 
-### Limites et erreurs (Input limits and errors)
+**Le contrat complet** — champs, limites, codes d'erreur, règles FR/EN, règles de sécurité, exemples réels et proposition `POST /retrieve` — est dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md) (v0.2, brouillon en attente d'approbation SecOps / ML / Développement). Ses exemples sont générés par `python scripts/contract_examples.py --write` et vérifiés par `tests/contracts/test_triage_api_doc.py`.
 
-Avant même la lecture du JSON, un middleware ASGI (`src/api/limits.py`) vérifie chaque `POST /analyze` et `POST /chat` : type de contenu `application/json` (avec ou sans `; charset=utf-8`), taille annoncée (`Content-Length`) **et** octets réellement reçus, puis profondeur d'imbrication. Toutes les limites sont dans `src/api/settings.py` et se règlent par variables d'environnement (valeurs par défaut ci-dessous) :
-
-| Variable | Défaut | Rôle |
-| --- | --- | --- |
-| `MAX_ALERT_BYTES` | `65536` (64 Ko) | taille max du corps de `POST /analyze` |
-| `MAX_CHAT_BYTES` | `262144` (256 Ko) | taille max du corps de `POST /chat` |
-| `MAX_QUESTION_CHARS` | `1000` | longueur max d'une question de chat |
-| `MAX_JSON_DEPTH` | `20` | niveaux d'imbrication max du corps (l'objet racine compte pour 1) |
-| `ANALYZE_TIMEOUT_SECONDS` | `30` | durée max du pipeline / du chat, sinon `504` |
+Les limites (taille, profondeur, longueur de question, délai) se règlent par variables d'environnement, à définir avant de lancer l'API **et** l'interface ; liste et valeurs par défaut : section 5 du contrat, modèle dans `.env.example`.
 
 ```powershell
-# Exemple : limites plus strictes pour une démo (avant de lancer l'API ET l'interface)
+# Exemple : limites plus strictes pour une démo
 $env:MAX_ALERT_BYTES = "32768"
 $env:ANALYZE_TIMEOUT_SECONDS = "10"
 ```
-
-Une valeur invalide (non numérique, nulle ou négative) empêche l'API de démarrer. L'interface lit les mêmes variables : elle mesure le corps complet de la requête avant l'envoi et attend `ANALYZE_TIMEOUT_SECONDS + 5` s, pour que l'erreur `504` claire de l'API arrive en premier.
-
-Toutes les erreurs ont le même format, sans jamais renvoyer le contenu de la requête ni de trace Python (les détails d'une erreur interne vont seulement dans le journal du serveur) :
-
-```json
-{"error": {"code": "payload_too_large", "message": {"fr": "La requête est trop volumineuse.", "en": "The request is too large."}}}
-```
-
-| HTTP | `code` | Quand |
-| --- | --- | --- |
-| 400 | `invalid_json` | corps vide, JSON cassé ou UTF-8 invalide |
-| 422 | `invalid_alert` | mauvaise structure, `source`/`language` inconnus, question > 1000 caractères, imbrication > 20 niveaux |
-| 413 | `payload_too_large` | corps > 64 Ko (`/analyze`) ou > 256 Ko (`/chat`) |
-| 415 | `unsupported_media_type` | type de contenu autre que JSON |
-| 504 | `timeout` | pipeline ou chat plus long que `ANALYZE_TIMEOUT_SECONDS` |
-| 500 | `internal_error` | erreur inattendue (détails dans le journal du serveur uniquement) |
-| 404 / 405 | `not_found` / `method_not_allowed` | route inconnue / mauvaise méthode |
-
-Tests : `tests/api/test_invalid_inputs.py`.
 
 ### Lancer l'interface de chat Streamlit (How to run the UI)
 
@@ -103,31 +75,11 @@ Utilisation :
 4. La barre latérale est l'historique de la session : « Nouveau triage » revient à la file d'alertes, et chaque alerte traitée peut être rouverte. Les paramètres (langue de l'interface, source, langue du rapport) sont dans « Paramètres ». Tout reste en mémoire (rien n'est écrit sur disque).
 5. L'interface est affichée dans une seule langue à la fois (FR ou EN). La barre d'état en bas indique honnêtement ce qui est simulé : « Pipeline : simulé · Corpus ATT&CK : non chargé · Sigma : non chargé ».
 
-`POST /chat` (corps : `conversation_id`, `report` complet, `question` ≤ 1000 caractères, `language`, `history` ≤ 10 tours de ≤ 2000 caractères) renvoie `{answer: {fr, en}, sources}`. Pour l'instant, `FakeChat` répond uniquement à partir des champs du rapport.
-
 `.streamlit/config.toml` désactive l'envoi de statistiques d'usage à Streamlit, n'écoute que sur `127.0.0.1` (pas d'accès depuis le réseau) et limite les fichiers importés à 1 Mo.
 
 ### Évolutions du contrat de rapport (Report contract changes)
 
-Le contrat `IncidentReport` est défini dans `src/api/schemas.py`. À l'attention de l'équipe data : tout producteur (futur pipeline RAG) et tout consommateur du rapport doit suivre la version courante.
-
-| Version | Changement |
-| --- | --- |
-| v0.2 | `missing_evidence` et `benign_alternatives` deviennent bilingues, comme les autres champs texte : listes d'objets `{fr, en}` au lieu de listes de chaînes. Un rapport v0 (chaînes simples) ou un élément sans `fr`/`en` est refusé (HTTP 422). Les autres champs sont inchangés. |
-| v0 | Version initiale. |
-
-Format des erreurs (S4-10) : toute erreur de l'API est désormais `{"error": {"code", "message": {"fr", "en"}}}` (voir « Limites et erreurs ») ; l'ancien format FastAPI `{"detail": [...]}` n'est plus renvoyé. Une alerte trop grande donne `413` (et non plus `422`), et la profondeur maximale passe de 10 niveaux (alerte seule) à 20 niveaux (corps complet).
-
-Exemple v0.2 :
-
-```json
-"missing_evidence": [
-  {"fr": "Processus parent", "en": "Parent process"}
-],
-"benign_alternatives": [
-  {"fr": "Script de supervision exécuté par l'équipe IT", "en": "Monitoring script run by the IT team"}
-]
-```
+Le contrat `IncidentReport` est défini dans `src/api/schemas.py` et décrit dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md). À l'attention de l'équipe data : tout producteur (futur pipeline RAG) et tout consommateur du rapport doit suivre la version courante (**v0.2**). L'historique des versions est à la section 10 du contrat.
 
 ## Finalité
 
@@ -141,6 +93,7 @@ La réalisation de ce flux est planifiée ultérieurement ; le présent Sprint d
 
 ## Documentation
 
+- [Contrat de l'API de triage et du rapport d'incident](docs/contracts/triage-api.md) — v0.2, en attente d'approbation (S2-12).
 - [Note de cadrage](docs/cadrage/note-de-cadrage.md) — document de référence pour la première réunion d'encadrement.
 - [Objectifs et KPI](docs/cadrage/objectifs-et-kpi.md) — exigences, cibles et critères vérifiables.
 - [Périmètre et hypothèses](docs/cadrage/perimetre-et-hypotheses.md).

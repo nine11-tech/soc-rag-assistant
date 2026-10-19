@@ -291,7 +291,7 @@ def render_report(report: dict, lang: str, index, replay: bool = False) -> None:
 
     if report["abstained"] and report.get("abstention_reason"):
         st.caption(L["abstention_reason"])
-        st.text(report["abstention_reason"])
+        show_bilingual(report["abstention_reason"], lang)  # {fr, en}: only the report language
 
     with st.container(key=f"summary-{index}"):
         show_bilingual(report["summary"], lang)

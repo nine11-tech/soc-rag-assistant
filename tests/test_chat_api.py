@@ -113,6 +113,11 @@ def test_v0_plain_string_lists_are_rejected(report):
     assert client.post("/chat", json=chat_body(old)).status_code == 422
     half = dict(report, missing_evidence=[{"en": "only English"}])
     assert client.post("/chat", json=chat_body(half)).status_code == 422
+    # abstention_reason is {fr, en} too: the old single "FR / EN" string is refused.
+    old = dict(report, abstained=True, abstention_reason="Aucune règle. / No rule.")
+    assert client.post("/chat", json=chat_body(old)).status_code == 422
+    new = dict(report, abstained=True, abstention_reason={"fr": "Aucune règle.", "en": "No rule."})
+    assert client.post("/chat", json=chat_body(new)).status_code == 200
 
 
 def test_recommendation_answer_keeps_analyst_approval(report):

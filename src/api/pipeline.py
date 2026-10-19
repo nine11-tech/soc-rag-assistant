@@ -401,9 +401,9 @@ class FakePipeline(Pipeline):
             "benign_alternatives": [],
             "sources": [],
             "abstained": True,
-            "abstention_reason": (
-                "Aucune règle ne correspond à cette alerte (attendu : création de processus PowerShell). / "
-                "No rule matches this alert (expected: a PowerShell process creation)."
+            "abstention_reason": BilingualText(
+                fr="Aucune règle ne correspond à cette alerte (attendu : création de processus PowerShell).",
+                en="No rule matches this alert (expected: a PowerShell process creation).",
             ),
         }
 

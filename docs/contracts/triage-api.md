@@ -1,0 +1,769 @@
+# Contrat de l'API de triage et du rapport d'incident
+
+| | |
+| --- | --- |
+| Ticket | S2-12 — *Design the API and incident-report contract* |
+| Version du contrat de rapport | **v0.2** |
+| Version de l'application FastAPI | `0.1.0` (numéro du logiciel, distinct de la version du contrat) |
+| Date | 2026-10-19 |
+| Statut | **BROUILLON — en attente d'approbation** |
+| Source de vérité | les modèles Pydantic de [`src/api/schemas.py`](../../src/api/schemas.py) |
+
+## Approbation
+
+| Équipe | Personne | Rôle | Approuvé | Date |
+| --- | --- | --- | --- | --- |
+| SecOps & Knowledge Base | Khalid FAQIR | lead | non | |
+| SecOps & Knowledge Base | Anass LAKOUTI | membre | non | |
+| ML | Abdelhak Ait Kadir | lead | non | |
+| Développement | Abderrahmane CHAOUI | lead | non | |
+| Développement | Mohamed ABHRY | membre | non | |
+
+**Règle :** une équipe approuve le contrat lorsqu'au moins son lead l'a approuvé. Le contrat passe au statut « APPROUVÉ » quand les trois équipes ont approuvé (condition « Go/No-Go » avant S3 : *API contract approved by ML/SecOps/Development*).
+
+Comment relire : chaque exemple JSON ci-dessous est **produit par le code réel** (pipeline factice `PIPELINE=fake`) sur les alertes synthétiques de `data/samples/`, par `python scripts/contract_examples.py --write`. Le test [`tests/contracts/test_triage_api_doc.py`](../../tests/contracts/test_triage_api_doc.py) valide chaque exemple avec les modèles Pydantic : si le code change sans ce document, les tests échouent.
+
+## Sommaire
+
+1. [Vue d'ensemble](#1-vue-densemble)
+2. [Points d'accès](#2-points-daccès)
+3. [Alerte en entrée](#3-alerte-en-entrée)
+4. [Rapport d'incident v0.2](#4-rapport-dincident-v02)
+5. [Erreurs et limites](#5-erreurs-et-limites)
+6. [Règles FR/EN](#6-règles-fren)
+7. [Règles de sécurité](#7-règles-de-sécurité)
+8. [PROPOSITION — `POST /retrieve` (S3-07)](#8-proposition--post-retrieve-s3-07)
+9. [Questions ouvertes pour l'équipe data](#9-questions-ouvertes-pour-léquipe-data)
+10. [Historique des versions](#10-historique-des-versions)
+
+## 1. Vue d'ensemble
+
+`alerte JSON/Sysmon → POST /analyze → rapport d'incident {fr, en} → revue analyste → POST /chat (questions sur le rapport)`
+
+- L'API écoute uniquement sur `127.0.0.1` ; elle n'appelle aucun service externe et n'exécute aucune commande.
+- Toutes les requêtes et réponses sont en JSON (`Content-Type: application/json`, UTF-8).
+- L'API ne stocke rien : pas de base de données, pas de session. Le client renvoie le rapport complet à chaque question de chat.
+- Aujourd'hui, le moteur est **factice** (`PIPELINE=fake`) : règles simples et textes modèles, sans LLM ni base vectorielle. Le futur pipeline RAG (S4-07, `src/api/analyze.py`) devra renvoyer **exactement le même format**.
+
+## 2. Points d'accès
+
+| Méthode | Chemin | Rôle |
+| --- | --- | --- |
+| `GET` | `/health` | vérifier que l'API répond |
+| `GET` | `/version` | versions du modèle, du prompt et du corpus utilisés |
+| `POST` | `/analyze` | analyser une alerte et renvoyer un rapport d'incident |
+| `POST` | `/chat` | répondre à une question sur un rapport existant |
+
+Il n'existe aucune autre route (hors documentation `/docs`, `/redoc`, `/openapi.json`). En particulier, **aucune route d'action** (isolement, blocage, suppression, exécution).
+
+### 2.1 `GET /health`
+
+Rôle : contrôle de disponibilité. Pas de corps de requête. Réponse `200` :
+
+<!-- exemple: health-response -->
+```json
+{
+  "status": "ok"
+}
+```
+
+### 2.2 `GET /version`
+
+Rôle : traçabilité — quelle configuration a produit les rapports. Pas de corps de requête. Réponse `200` (modèle `PipelineVersion`) :
+
+| Champ | Type | Description |
+| --- | --- | --- |
+| `model` | chaîne | modèle de génération (`none-fake` : pas de LLM aujourd'hui) |
+| `prompt_version` | chaîne | version des prompts |
+| `corpus_version` | chaîne | version du corpus ATT&CK/Sigma indexé |
+
+<!-- exemple: version-response -->
+```json
+{
+  "model": "none-fake",
+  "prompt_version": "v0-fake",
+  "corpus_version": "fake-0"
+}
+```
+
+### 2.3 `POST /analyze`
+
+Rôle : analyser **une** alerte et renvoyer un rapport d'incident structuré (section 4).
+
+Requête (modèle `AnalyzeRequest`) :
+
+| Champ | Type | Obligatoire | Valeurs / limites |
+| --- | --- | --- | --- |
+| `source` | chaîne | oui | `"sysmon"` ou `"json"` |
+| `language` | chaîne | non (défaut `"both"`) | `"fr"`, `"en"` ou `"both"` — voir section 6 |
+| `alert` | objet JSON | oui | l'alerte brute (section 3) |
+| *(corps entier)* | | | ≤ 64 Ko (`MAX_ALERT_BYTES`), ≤ 20 niveaux d'imbrication (`MAX_JSON_DEPTH`) |
+
+Réponse `200` : un `IncidentReport` (section 4). Erreurs : section 5.
+
+Exemple de requête (fichier `data/samples/sysmon_suspicious_powershell.json`, inchangé) :
+
+<!-- exemple: analyze-request -->
+```json
+{
+  "source": "sysmon",
+  "language": "both",
+  "alert": {
+    "_comment": "SYNTHETIC alert for tests and demos. Fake host, user and hashes.",
+    "EventID": 1,
+    "Channel": "Microsoft-Windows-Sysmon/Operational",
+    "UtcTime": "2026-10-01 09:14:22.512",
+    "Computer": "WS-LAB-042.lab.local",
+    "ProcessGuid": "{00000000-0000-0000-0000-000000000001}",
+    "ProcessId": 4812,
+    "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "CommandLine": "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA",
+    "CurrentDirectory": "C:\\Users\\user01\\Documents\\",
+    "User": "LAB\\user01",
+    "IntegrityLevel": "Medium",
+    "Hashes": "SHA256=0000000000000000000000000000000000000000000000000000000000000000",
+    "ParentProcessId": 3920,
+    "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+    "ParentCommandLine": "\"C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE\" /n \"C:\\Users\\user01\\Downloads\\invoice_2026.docm\""
+  }
+}
+```
+
+Réponse produite :
+
+<!-- exemple: analyze-response -->
+```json
+{
+  "report_id": "6b281d39-5be1-4647-9534-8830406b7d74",
+  "created_at": "2026-10-19T16:30:35.788018Z",
+  "input_hash": "6d8e805ec39a5b94b4b44d76404905ca6e8ea2887137a200f9b7542bb3e4a486",
+  "summary": {
+    "fr": "WINWORD.EXE a lancé powershell.exe avec une commande encodée en Base64 (-EncodedCommand). Ce comportement est fréquent dans les documents Office piégés et mérite une investigation.",
+    "en": "WINWORD.EXE spawned powershell.exe with a Base64-encoded command (-EncodedCommand). This behaviour is common in malicious Office documents and should be investigated."
+  },
+  "observed_facts": [
+    {
+      "field": "EventID",
+      "value": "1"
+    },
+    {
+      "field": "Computer",
+      "value": "WS-LAB-042.lab.local"
+    },
+    {
+      "field": "User",
+      "value": "LAB\\user01"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-10-01 09:14:22.512"
+    },
+    {
+      "field": "Image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "CommandLine",
+      "value": "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA"
+    },
+    {
+      "field": "ParentImage",
+      "value": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+    },
+    {
+      "field": "ParentCommandLine",
+      "value": "\"C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE\" /n \"C:\\Users\\user01\\Downloads\\invoice_2026.docm\""
+    },
+    {
+      "field": "Hashes",
+      "value": "SHA256=0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1059.001",
+      "mitre_name": "Command and Scripting Interpreter: PowerShell",
+      "confidence": "medium",
+      "justification": {
+        "fr": "PowerShell est exécuté avec une commande encodée, lancé par WINWORD.EXE (processus Office).",
+        "en": "PowerShell runs with an encoded command, started by WINWORD.EXE (an Office process)."
+      },
+      "evidence": [
+        "ParentImage",
+        "Image",
+        "CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Exécution de code arbitraire sur le poste, pouvant mener au téléchargement d'une charge malveillante ou à une persistance.",
+    "en": "Arbitrary code execution on the host, which could lead to a malicious payload download or persistence."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Décoder et analyser la commande PowerShell dans un environnement isolé.",
+        "en": "Decode and analyse the PowerShell command in an isolated environment."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Identifier et récupérer le fichier ouvert dans WINWORD.EXE.",
+        "en": "Identify and collect the file opened in WINWORD.EXE."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Envisager l'isolement réseau du poste après validation par un analyste.",
+        "en": "Consider network isolation of the host after analyst validation."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Contenu décodé de l'EncodedCommand",
+      "en": "Decoded content of the EncodedCommand"
+    },
+    {
+      "fr": "Connexions réseau de powershell.exe (Sysmon Event ID 3)",
+      "en": "Network connections from powershell.exe (Sysmon Event ID 3)"
+    },
+    {
+      "fr": "Créations de fichiers après l'exécution (Sysmon Event ID 11)",
+      "en": "File creations after execution (Sysmon Event ID 11)"
+    },
+    {
+      "fr": "Origine du document (e-mail, téléchargement)",
+      "en": "Origin of the document (email, download)"
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Complément ou macro Office légitime de l'IT qui appelle PowerShell",
+      "en": "Legitimate Office add-in or macro used by IT that calls PowerShell"
+    },
+    {
+      "fr": "Script d'automatisation interne déployé via des modèles Office",
+      "en": "Internal automation script deployed through Office templates"
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1059.001",
+      "version": "fake-0"
+    },
+    {
+      "type": "sigma",
+      "id": "FAKE-SIGMA-0001",
+      "version": "unverified"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "none-fake",
+    "prompt_version": "v0-fake",
+    "corpus_version": "fake-0"
+  }
+}
+```
+
+Résultat pour chacun des 4 échantillons (tableau généré par le même script) :
+
+<!-- debut: tableau-echantillons -->
+| Échantillon | Technique(s) | Confiance | `abstained` | Verdict (règle UI) | Sources |
+| --- | --- | --- | --- | --- | --- |
+| `sysmon_benign_admin.json` | T1059.001 | low | `false` | PROBABLEMENT LÉGITIME | attack:T1059.001 (fake-0) |
+| `sysmon_lsass_access.json` | T1003.001 | high | `false` | PROBABLEMENT MALVEILLANT | attack:T1003.001 (fake-0), sigma:FAKE-SIGMA-0002 (unverified) |
+| `sysmon_network_unknown.json` | — | — | `true` | PREUVES INSUFFISANTES | — |
+| `sysmon_suspicious_powershell.json` | T1059.001 | medium | `false` | À INVESTIGUER | attack:T1059.001 (fake-0), sigma:FAKE-SIGMA-0001 (unverified) |
+<!-- fin: tableau-echantillons -->
+
+### 2.4 `POST /chat`
+
+Rôle : répondre à une question de suivi sur **un** rapport. La réponse est construite uniquement à partir des champs du rapport fourni.
+
+Requête (modèle `ChatRequest`) :
+
+| Champ | Type | Obligatoire | Valeurs / limites |
+| --- | --- | --- | --- |
+| `conversation_id` | chaîne | oui | `^[A-Za-z0-9-]{1,64}$` |
+| `report` | `IncidentReport` | oui | le rapport complet renvoyé par `/analyze`, revalidé avec les mêmes règles |
+| `question` | chaîne | oui | 1 à 1000 caractères (`MAX_QUESTION_CHARS`), pas uniquement des espaces |
+| `language` | chaîne | non (défaut `"both"`) | `"fr"`, `"en"` ou `"both"` |
+| `history` | liste de `{role, text}` | non (défaut `[]`) | ≤ 10 tours ; `role` = `"analyst"` ou `"assistant"` ; `text` ≤ 2000 caractères |
+| *(corps entier)* | | | ≤ 256 Ko (`MAX_CHAT_BYTES`), ≤ 20 niveaux d'imbrication |
+
+Réponse `200` (modèle `ChatResponse`) :
+
+| Champ | Type | Description |
+| --- | --- | --- |
+| `answer` | `{fr, en}` | la réponse dans les deux langues |
+| `sources` | liste de `Source` | sources du rapport sur lesquelles s'appuie la réponse : ATT&CK seules pour les sujets `hypotheses` et `confidence`, toutes les sources sinon |
+| `topic` | chaîne | partie du rapport traitée : `summary`, `hypotheses`, `missing`, `verify`, `confidence`, `benign`, `recommendations`, `impact` ou `other` (réservé aux futurs moteurs) |
+
+Exemple de requête (le rapport de l'exemple 2.3 et une question en français) :
+
+<!-- exemple: chat-request -->
+```json
+{
+  "conversation_id": "demo-conv-1",
+  "report": {
+    "report_id": "6b281d39-5be1-4647-9534-8830406b7d74",
+    "created_at": "2026-10-19T16:30:35.788018Z",
+    "input_hash": "6d8e805ec39a5b94b4b44d76404905ca6e8ea2887137a200f9b7542bb3e4a486",
+    "summary": {
+      "fr": "WINWORD.EXE a lancé powershell.exe avec une commande encodée en Base64 (-EncodedCommand). Ce comportement est fréquent dans les documents Office piégés et mérite une investigation.",
+      "en": "WINWORD.EXE spawned powershell.exe with a Base64-encoded command (-EncodedCommand). This behaviour is common in malicious Office documents and should be investigated."
+    },
+    "observed_facts": [
+      {
+        "field": "EventID",
+        "value": "1"
+      },
+      {
+        "field": "Computer",
+        "value": "WS-LAB-042.lab.local"
+      },
+      {
+        "field": "User",
+        "value": "LAB\\user01"
+      },
+      {
+        "field": "UtcTime",
+        "value": "2026-10-01 09:14:22.512"
+      },
+      {
+        "field": "Image",
+        "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      {
+        "field": "CommandLine",
+        "value": "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA"
+      },
+      {
+        "field": "ParentImage",
+        "value": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+      },
+      {
+        "field": "ParentCommandLine",
+        "value": "\"C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE\" /n \"C:\\Users\\user01\\Downloads\\invoice_2026.docm\""
+      },
+      {
+        "field": "Hashes",
+        "value": "SHA256=0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ],
+    "hypotheses": [
+      {
+        "mitre_id": "T1059.001",
+        "mitre_name": "Command and Scripting Interpreter: PowerShell",
+        "confidence": "medium",
+        "justification": {
+          "fr": "PowerShell est exécuté avec une commande encodée, lancé par WINWORD.EXE (processus Office).",
+          "en": "PowerShell runs with an encoded command, started by WINWORD.EXE (an Office process)."
+        },
+        "evidence": [
+          "ParentImage",
+          "Image",
+          "CommandLine"
+        ]
+      }
+    ],
+    "potential_impact": {
+      "fr": "Exécution de code arbitraire sur le poste, pouvant mener au téléchargement d'une charge malveillante ou à une persistance.",
+      "en": "Arbitrary code execution on the host, which could lead to a malicious payload download or persistence."
+    },
+    "recommendations": [
+      {
+        "action": {
+          "fr": "Décoder et analyser la commande PowerShell dans un environnement isolé.",
+          "en": "Decode and analyse the PowerShell command in an isolated environment."
+        },
+        "priority": "high",
+        "requires_analyst_approval": true
+      },
+      {
+        "action": {
+          "fr": "Identifier et récupérer le fichier ouvert dans WINWORD.EXE.",
+          "en": "Identify and collect the file opened in WINWORD.EXE."
+        },
+        "priority": "high",
+        "requires_analyst_approval": true
+      },
+      {
+        "action": {
+          "fr": "Envisager l'isolement réseau du poste après validation par un analyste.",
+          "en": "Consider network isolation of the host after analyst validation."
+        },
+        "priority": "medium",
+        "requires_analyst_approval": true
+      }
+    ],
+    "missing_evidence": [
+      {
+        "fr": "Contenu décodé de l'EncodedCommand",
+        "en": "Decoded content of the EncodedCommand"
+      },
+      {
+        "fr": "Connexions réseau de powershell.exe (Sysmon Event ID 3)",
+        "en": "Network connections from powershell.exe (Sysmon Event ID 3)"
+      },
+      {
+        "fr": "Créations de fichiers après l'exécution (Sysmon Event ID 11)",
+        "en": "File creations after execution (Sysmon Event ID 11)"
+      },
+      {
+        "fr": "Origine du document (e-mail, téléchargement)",
+        "en": "Origin of the document (email, download)"
+      }
+    ],
+    "benign_alternatives": [
+      {
+        "fr": "Complément ou macro Office légitime de l'IT qui appelle PowerShell",
+        "en": "Legitimate Office add-in or macro used by IT that calls PowerShell"
+      },
+      {
+        "fr": "Script d'automatisation interne déployé via des modèles Office",
+        "en": "Internal automation script deployed through Office templates"
+      }
+    ],
+    "sources": [
+      {
+        "type": "attack",
+        "id": "T1059.001",
+        "version": "fake-0"
+      },
+      {
+        "type": "sigma",
+        "id": "FAKE-SIGMA-0001",
+        "version": "unverified"
+      }
+    ],
+    "abstained": false,
+    "abstention_reason": null,
+    "pipeline_version": {
+      "model": "none-fake",
+      "prompt_version": "v0-fake",
+      "corpus_version": "fake-0"
+    }
+  },
+  "question": "Quelles preuves manquent ?",
+  "language": "fr",
+  "history": []
+}
+```
+
+Réponse produite :
+
+<!-- exemple: chat-response -->
+```json
+{
+  "answer": {
+    "fr": "Pour confirmer ou écarter l'hypothèse, il manque :\n- Contenu décodé de l'EncodedCommand\n- Connexions réseau de powershell.exe (Sysmon Event ID 3)\n- Créations de fichiers après l'exécution (Sysmon Event ID 11)\n- Origine du document (e-mail, téléchargement)",
+    "en": "To confirm or rule out the hypothesis, the following is missing:\n- Decoded content of the EncodedCommand\n- Network connections from powershell.exe (Sysmon Event ID 3)\n- File creations after execution (Sysmon Event ID 11)\n- Origin of the document (email, download)"
+  },
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1059.001",
+      "version": "fake-0"
+    },
+    {
+      "type": "sigma",
+      "id": "FAKE-SIGMA-0001",
+      "version": "unverified"
+    }
+  ],
+  "topic": "missing"
+}
+```
+
+## 3. Alerte en entrée
+
+Aujourd'hui, `alert` est un **objet JSON libre** : l'API n'impose aucun champ. L'alerte est une donnée non fiable, jamais une instruction. Le pipeline factice lit uniquement des chaînes dans ces champs Sysmon, lorsqu'ils existent :
+
+`EventID`, `Computer`, `User`, `SourceUser`, `UtcTime`, `Image`, `SourceImage`, `TargetImage`, `GrantedAccess`, `CallTrace`, `CommandLine`, `ParentImage`, `ParentCommandLine`, `DestinationIp`, `DestinationPort`, `Hashes`.
+
+Un champ absent n'est jamais inventé : il n'apparaît simplement pas dans `observed_facts`.
+
+**Champs attendus (S2-03, en attente).** Le schéma d'alerte normalisée est confié à S2-03 (Khalid FAQIR, livrable `docs/contracts/alert-schema.json`). Il n'est pas écrit ici. Les champs attendus d'après la carte S2-03 sont : `host`, `user`, `time`, `event_id`, `image`, `parent`, `command_line`, `network`, ainsi que la gestion des valeurs manquantes. Quand ce schéma sera approuvé, la section 3 sera mise à jour et `alert` pourra être validée champ par champ.
+
+## 4. Rapport d'incident v0.2
+
+Modèle `IncidentReport`. Tous les champs sont **obligatoires**, sauf `abstention_reason`.
+
+| Champ | Type | Description |
+| --- | --- | --- |
+| `report_id` | chaîne | identifiant unique du rapport (UUID v4, nouveau à chaque appel) |
+| `created_at` | date-heure ISO 8601 (UTC) | date de création du rapport |
+| `input_hash` | chaîne (64 hex) | SHA-256 de l'alerte (clés triées, JSON compact, UTF-8) : relie le rapport à son entrée ; même alerte → même empreinte |
+| `summary` | `{fr, en}` | résumé de l'alerte |
+| `observed_facts` | liste de `{field, value}` | **faits** copiés de l'alerte, sans interprétation ; `value` est une chaîne coupée à 500 caractères |
+| `hypotheses` | liste de `Hypothesis` | techniques MITRE ATT&CK candidates (voir ci-dessous) ; liste vide en cas d'abstention |
+| `potential_impact` | `{fr, en}` | impact possible si l'hypothèse est confirmée |
+| `recommendations` | liste de `Recommendation` | actions **suggérées**, jamais exécutées (voir ci-dessous) |
+| `missing_evidence` | liste de `{fr, en}` | éléments à collecter pour confirmer ou écarter l'hypothèse |
+| `benign_alternatives` | liste de `{fr, en}` | explications légitimes possibles à vérifier |
+| `sources` | liste de `Source` | documents de connaissance cités (voir ci-dessous) |
+| `abstained` | booléen | `true` quand les preuves sont trop faibles pour conclure |
+| `abstention_reason` | `{fr, en}` ou `null` | raison de l'abstention, dans les deux langues ; `null` quand `abstained` vaut `false` |
+| `pipeline_version` | `PipelineVersion` | même contenu que `GET /version` |
+
+`Hypothesis` :
+
+| Champ | Type | Description |
+| --- | --- | --- |
+| `mitre_id` | chaîne | identifiant ATT&CK, format `^T\d{4}(\.\d{3})?$` : `T1059` (technique) ou `T1059.001` (sous-technique). Tout autre format est refusé (HTTP 422) |
+| `mitre_name` | chaîne | nom officiel ATT&CK, **en anglais** (ATT&CK n'existe qu'en anglais) |
+| `confidence` | chaîne | `"low"`, `"medium"` ou `"high"` |
+| `justification` | `{fr, en}` | pourquoi cette technique |
+| `evidence` | liste de chaînes | noms des champs de l'alerte qui soutiennent l'hypothèse (ex. `"CommandLine"`) |
+
+`Recommendation` :
+
+| Champ | Type | Description |
+| --- | --- | --- |
+| `action` | `{fr, en}` | action proposée à l'analyste |
+| `priority` | chaîne | `"low"`, `"medium"` ou `"high"` |
+| `requires_analyst_approval` | booléen | **toujours `true`** : toute autre valeur est refusée (le modèle n'accepte que `true`) |
+
+`Source` :
+
+| Champ | Type | Description |
+| --- | --- | --- |
+| `type` | chaîne | `"attack"` (MITRE ATT&CK) ou `"sigma"` (règle Sigma) |
+| `id` | chaîne | identifiant du document (`T1059.001`, identifiant de règle Sigma) |
+| `version` | chaîne | version du document ou du corpus ; `"unverified"` = règle non vérifiée |
+
+Aujourd'hui les sources sont des **marqueurs factices** : `version` `"fake-0"` pour ATT&CK, et des identifiants Sigma `FAKE-SIGMA-000x` marqués `"unverified"` (aucune règle Sigma réelle n'est encore sélectionnée, voir S2-05).
+
+### 4.1 Les quatre verdicts
+
+Le verdict **n'est pas un champ du rapport** : l'interface le calcule à partir des champs ci-dessus (`verdict()` dans [`src/ui/helpers.py`](../../src/ui/helpers.py)). Tout client doit appliquer la même règle :
+
+| Condition (dans cet ordre) | Verdict FR | Verdict EN |
+| --- | --- | --- |
+| `abstained` est `true`, ou `hypotheses` est vide | PREUVES INSUFFISANTES | INSUFFICIENT EVIDENCE |
+| la confiance la plus haute est `high` | PROBABLEMENT MALVEILLANT | LIKELY MALICIOUS |
+| la confiance la plus haute est `low` **et** `benign_alternatives` n'est pas vide | PROBABLEMENT LÉGITIME | PROBABLY LEGITIMATE |
+| tous les autres cas (`medium`, ou `low` sans alternative bénigne) | À INVESTIGUER | NEEDS INVESTIGATION |
+
+Même « probablement légitime », un verdict reste une aide : la décision appartient à l'analyste.
+
+## 5. Erreurs et limites
+
+Toute erreur a le même format (ticket S4-10, [`src/api/errors.py`](../../src/api/errors.py)) :
+
+```text
+{"error": {"code": "<code>", "message": {"fr": "...", "en": "..."}}}
+```
+
+Les messages sont des textes fixes : une erreur ne renvoie **jamais** le contenu de la requête, ni une trace Python. Les détails d'une erreur interne sont écrits uniquement dans le journal du serveur.
+
+| HTTP | `code` | Quand |
+| --- | --- | --- |
+| 400 | `invalid_json` | corps vide, JSON cassé ou UTF-8 invalide |
+| 422 | `invalid_alert` | JSON valide mais structure incorrecte : champ manquant ou mal typé, `source`/`language` inconnus, question trop longue, imbrication trop profonde, rapport invalide dans `/chat` |
+| 413 | `payload_too_large` | corps plus grand que la limite de la route (taille annoncée **ou** octets réellement reçus) |
+| 415 | `unsupported_media_type` | `Content-Type` autre que `application/json` (`; charset=utf-8` accepté) |
+| 504 | `timeout` | le pipeline ou le chat dépasse `ANALYZE_TIMEOUT_SECONDS` |
+| 500 | `internal_error` | erreur inattendue (détails dans le journal du serveur seulement) |
+| 404 | `not_found` | route inconnue |
+| 405 | `method_not_allowed` | mauvaise méthode HTTP sur une route existante |
+
+Limites, réglables par variables d'environnement ([`src/api/settings.py`](../../src/api/settings.py)) ; l'interface lit les mêmes variables :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `MAX_ALERT_BYTES` | `65536` (64 Ko) | taille max du corps de `POST /analyze` |
+| `MAX_CHAT_BYTES` | `262144` (256 Ko) | taille max du corps de `POST /chat` |
+| `MAX_QUESTION_CHARS` | `1000` | longueur max de `question` |
+| `MAX_JSON_DEPTH` | `20` | niveaux d'imbrication max du corps (l'objet racine compte pour 1) |
+| `ANALYZE_TIMEOUT_SECONDS` | `30` | durée max du pipeline / du chat ; l'interface attend 5 s de plus |
+
+Limites fixes de `/chat` : `history` ≤ 10 tours, chaque `text` ≤ 2000 caractères.
+
+Exemple réel — `language: "de"` :
+
+<!-- exemple: error-invalid_alert -->
+```json
+{
+  "error": {
+    "code": "invalid_alert",
+    "message": {
+      "fr": "La requête ne respecte pas le format attendu (structure, langue, longueur ou profondeur).",
+      "en": "The request does not match the expected format (structure, language, length or depth)."
+    }
+  }
+}
+```
+
+Exemple réel — alerte de 70 000 caractères :
+
+<!-- exemple: error-payload_too_large -->
+```json
+{
+  "error": {
+    "code": "payload_too_large",
+    "message": {
+      "fr": "La requête est trop volumineuse.",
+      "en": "The request is too large."
+    }
+  }
+}
+```
+
+## 6. Règles FR/EN
+
+**Champs bilingues `{fr, en}`** (les deux textes sont obligatoires et non vides) : `summary`, `potential_impact`, `hypotheses[].justification`, `recommendations[].action`, chaque élément de `missing_evidence` et de `benign_alternatives`, `abstention_reason` (quand il n'est pas `null`), `answer` du chat, et `message` des erreurs.
+
+**Champs non traduits** (identiques quelle que soit la langue) : `observed_facts` (copiés de l'alerte), `mitre_id`, `mitre_name` (nom officiel anglais), `confidence`, `priority`, `evidence`, `sources`, `abstained`, `input_hash`, `pipeline_version`, et le `topic` du chat.
+
+**Paramètre `language`** (`/analyze` et `/chat`) :
+
+- `"fr"` ou `"en"` : la langue que le client va afficher ; `"both"` (défaut) : les deux.
+- Aujourd'hui, les moteurs factices **remplissent toujours les deux langues**, quelle que soit la valeur : `language` est accepté et validé, mais ne change pas la réponse. C'est l'interface qui n'affiche qu'une langue à la fois.
+- Un futur moteur pourra s'en servir (par exemple, générer d'abord dans la langue demandée), mais il devra **toujours remplir `fr` et `en`**.
+
+**Mêmes faits et mêmes citations dans les deux langues.** Pour une même alerte, demander `fr` ou `en` doit donner les mêmes `observed_facts`, les mêmes `mitre_id` et `confidence`, la même `abstained`, les mêmes `sources` (type, id, version) et le même nombre d'éléments dans chaque liste. Seule la formulation change. Pour `/chat`, la même question en français et en anglais doit donner le même `topic` et les mêmes `sources`. Ces règles sont testées sur tous les échantillons par [`tests/test_i18n_parity.py`](../../tests/test_i18n_parity.py) (S4-09).
+
+## 7. Règles de sécurité
+
+1. **Conseil uniquement, aucune remédiation automatique.** L'API n'a aucun outil d'action SOC : aucune route n'isole un poste, ne bloque, ne supprime ni n'exécute quoi que ce soit, et le code sous `src/` n'appelle aucune commande système (vérifié par `tests/api/test_invalid_inputs.py`).
+2. **Validation humaine obligatoire.** Chaque recommandation porte `requires_analyst_approval: true` ; le contrat refuse toute autre valeur.
+3. **Les données ne sont jamais des instructions.** Le contenu de l'alerte, la question et l'historique du chat sont des données non fiables : ils ne sont ni exécutés, ni suivis comme des consignes, ni affichés en HTML.
+4. **Une correspondance Sigma n'est pas une preuve de détection** (règle S3-03). Une source `type: "sigma"` signifie « règle Sigma **associée** à ce comportement », jamais « détecté par cette règle » : sans les événements associés qui ont réellement déclenché la règle, ce n'est pas une détection. Les clients l'affichent comme *règle associée* (et *non vérifiée* si `version` vaut `"unverified"`).
+5. **Pas d'identifiant MITRE inventé.** Le format est contrôlé (`^T\d{4}(\.\d{3})?$`) ; le contrôle d'existence dans ATT&CK (liste d'identifiants autorisés) est prévu ensuite.
+6. **Abstention plutôt qu'invention.** Quand les preuves manquent, le rapport s'abstient (`abstained: true`, aucune hypothèse, aucune source inventée).
+
+## 8. PROPOSITION — `POST /retrieve` (S3-07)
+
+> **PROPOSITION — non implémentée.** Cette section est soumise à l'approbation des trois équipes ; elle n'existe pas dans le code. Les exemples ci-dessous sont **illustratifs** (écrits à la main, aucune donnée réelle) : seuls les champs de citation sont vérifiés par les tests.
+
+Rôle : rechercher, dans le corpus indexé (ATT&CK + Sigma), les documents liés à une alerte ou à un texte. Livrable S3-07 : `src/api/` + `tests/api/` ; s'appuie sur S3-01 (recherche vectorielle), S2-10 (découpage et métadonnées), S2-05 (manifeste Sigma) et S3-03 (liens MITRE/Sigma et provenance).
+
+Requête proposée :
+
+| Champ | Type | Obligatoire | Valeurs / limites |
+| --- | --- | --- | --- |
+| `query` | chaîne | l'un des deux | texte libre, 1 à 1000 caractères |
+| `alert` | objet JSON | l'un des deux | alerte brute, mêmes règles que `/analyze` ; la requête de recherche est construite à partir de ses champs (S3-04) |
+| `top_k` | entier | non (défaut `5`) | de 1 à 20 |
+| `sources` | liste de chaînes | non (défaut `["attack", "sigma"]`) | `"attack"` et/ou `"sigma"` |
+
+Exactement un des deux champs `query` ou `alert` doit être présent ; sinon `422 invalid_alert`. Mêmes limites de taille et de profondeur que `/analyze` (64 Ko, 20 niveaux), même format d'erreur (section 5).
+
+<!-- exemple: retrieve-request -->
+```json
+{
+  "query": "powershell.exe -EncodedCommand lancé par WINWORD.EXE",
+  "top_k": 3,
+  "sources": ["attack", "sigma"]
+}
+```
+
+Réponse proposée :
+
+| Champ | Type | Description |
+| --- | --- | --- |
+| `query_used` | chaîne | le texte réellement recherché (la requête doit rester explicable, S3-04) |
+| `corpus_version` | chaîne | version du corpus indexé (même valeur que `pipeline_version.corpus_version`) |
+| `attack_version` | chaîne ou `null` | version ATT&CK figée (ex. `"v17"`), `null` tant qu'elle n'est pas choisie (Q1) |
+| `results` | liste | résultats classés, **le meilleur en premier** |
+| `results[].rank` | entier | 1, 2, 3… |
+| `results[].type` | chaîne | `"attack"` ou `"sigma"` — **mêmes valeurs que `Source.type`** |
+| `results[].id` | chaîne | identifiant du document — **même champ que `Source.id`** |
+| `results[].version` | chaîne | version du document — **même champ que `Source.version`** |
+| `results[].title` | chaîne | nom de la technique ou titre de la règle |
+| `results[].score` | nombre | pertinence (voir ci-dessous) |
+| `results[].snippet` | chaîne | court extrait du document indexé |
+| `results[].tags` | liste de chaînes | tactiques ATT&CK ou étiquettes Sigma (`attack.t1059.001`…) |
+| `results[].link` | chaîne ou `null` | lien **autorisé** uniquement : `https://attack.mitre.org/...` pour ATT&CK ; pour Sigma, le dépôt choisi par l'équipe data (Q2), sinon `null` |
+| `results[].verification_status` | chaîne ou `null` | Sigma uniquement (S2-05) : `"verified"` ou `"unverified"` ; `null` pour ATT&CK |
+| `results[].limitations` | chaîne ou `null` | Sigma uniquement (S2-05) : limites connues de la règle |
+
+**Cohérence avec les citations du rapport.** Un résultat de `/retrieve` porte les trois mêmes champs `type`, `id`, `version` qu'une `Source` du rapport : un résultat cité se copie donc tel quel dans `report.sources`, sans conversion. Le rapport ne doit citer que des documents réellement renvoyés par la recherche. Le test vérifie que chaque résultat de l'exemple est une `Source` valide et que les sources du rapport de l'exemple 2.3 figurent parmi ces résultats.
+
+**Le score.** Les résultats sont triés du meilleur au moins bon ; un score plus élevé signifie un document plus pertinent. L'échelle dépend de la base vectorielle et de la mesure de distance retenues (ChromaDB ou Qdrant, cosinus ou autre) : elle peut changer avec la vraie base. Il n'y a donc **pas encore de seuil fixe** (« pertinent à partir de 0,7 ») ; le seuil et le comportement « aucune source suffisante » relèvent de S3-06 (question ouverte Q3). Un score n'est pas une probabilité ni un niveau de confiance du rapport.
+
+<!-- exemple: retrieve-response -->
+```json
+{
+  "query_used": "powershell.exe -EncodedCommand lancé par WINWORD.EXE",
+  "corpus_version": "fake-0",
+  "attack_version": null,
+  "results": [
+    {
+      "rank": 1,
+      "type": "attack",
+      "id": "T1059.001",
+      "version": "fake-0",
+      "title": "Command and Scripting Interpreter: PowerShell",
+      "score": 0.82,
+      "snippet": "Illustratif : abus de PowerShell pour exécuter des commandes et des scripts.",
+      "tags": ["execution"],
+      "link": "https://attack.mitre.org/techniques/T1059/001/",
+      "verification_status": null,
+      "limitations": null
+    },
+    {
+      "rank": 2,
+      "type": "sigma",
+      "id": "FAKE-SIGMA-0001",
+      "version": "unverified",
+      "title": "Illustratif : PowerShell encodé lancé par une application Office",
+      "score": 0.64,
+      "snippet": "Illustratif : règle fictive, aucune règle Sigma réelle n'est encore sélectionnée (S2-05).",
+      "tags": ["attack.execution", "attack.t1059.001"],
+      "link": null,
+      "verification_status": "unverified",
+      "limitations": "Règle fictive ; une correspondance n'est pas une preuve de détection (S3-03)."
+    },
+    {
+      "rank": 3,
+      "type": "attack",
+      "id": "T1027",
+      "version": "fake-0",
+      "title": "Obfuscated Files or Information",
+      "score": 0.41,
+      "snippet": "Illustratif : contenu encodé ou masqué pour gêner l'analyse.",
+      "tags": ["defense-evasion"],
+      "link": "https://attack.mitre.org/techniques/T1027/",
+      "verification_status": null,
+      "limitations": null
+    }
+  ]
+}
+```
+
+## 9. Questions ouvertes pour l'équipe data
+
+| # | Question | Pour qui | Lien |
+| --- | --- | --- | --- |
+| Q1 | Quelle version d'ATT&CK Enterprise figer pour le corpus et le benchmark (et donc `attack_version`, `Source.version`) ? | SecOps & KB | S2-06 |
+| Q2 | ChromaDB ou Qdrant ? Le choix fixe la mesure de distance, donc l'échelle du score. Quel dépôt Sigma sert de lien autorisé ? | ML, SecOps & KB | S3-01, S2-05, S3-03 |
+| Q3 | Le score de `/retrieve` n'a pas encore d'échelle stable : quel seuil « aucune source suffisante », et doit-on renvoyer un score normalisé (0 à 1) ? | ML | S3-06 |
+| Q4 | Cinq scénarios sont prévus, mais il n'existe que 4 échantillons : SC-01 PowerShell (`sysmon_suspicious_powershell.json`, `sysmon_benign_admin.json`), SC-02 LSASS (`sysmon_lsass_access.json`) ; SC-03 tâche planifiée et SC-05 altération des défenses n'ont **aucun** échantillon ; SC-04 n'a que le cas « réseau inconnu » (abstention). Qui fournit les alertes manquantes (et les 20 du benchmark) ? | SecOps & KB | S2-04, S5 |
+| Q5 | `/chat` reçoit **le rapport complet** à chaque question (l'API ne stocke rien). Passer plus tard à un `report_id` imposerait un stockage côté serveur. On garde ce choix ? | Développement, ML | S4-07 |
+| Q6 | Le verdict est calculé par l'interface (section 4.1). Faut-il un champ `verdict` dans le rapport, produit par le pipeline ? | Tous | S4-03 |
+| Q7 | Rien ne vérifie que chaque nom de `hypotheses[].evidence` existe dans `observed_facts`. Ajouter cette validation ? | ML, SecOps & KB | S4-06 |
+| Q8 | Faut-il un champ explicite sur les sources Sigma (ex. `relation: "related_rule"`) plutôt que de compter sur la règle de la section 7.4 ? | SecOps & KB | S3-03 |
+| Q9 | Les noms de [`parties-prenantes-et-roles.md`](../cadrage/parties-prenantes-et-roles.md) (Abdo, Chawi…) diffèrent du plan des sprints (Abdelhak Ait Kadir, Abderrahmane CHAOUI…). Quelle liste fait foi pour la table d'approbation ? | Équipe | S2-01 |
+| Q10 | Le schéma d'alerte normalisée (S2-03) n'existe pas encore : à quelle date sera-t-il prêt pour mettre à jour la section 3 ? | SecOps & KB | S2-03 |
+
+## 10. Historique des versions
+
+| Version | Changement |
+| --- | --- |
+| v0.2 + S2-12 | `abstention_reason` devient bilingue `{fr, en}` (ou `null`), comme les autres champs texte ; l'ancienne chaîne unique « FR / EN » est refusée (HTTP 422). Le contrat reste en v0.2 tant qu'il n'est pas approuvé. |
+| v0.2 + S4-10 | Format d'erreur unique `{"error": {"code", "message": {fr, en}}}` (l'ancien format FastAPI `{"detail": [...]}` n'est plus renvoyé). Une alerte trop grande donne `413` (et non plus `422`) ; la profondeur maximale passe de 10 niveaux (alerte seule) à 20 niveaux (corps complet). Limites réglables par variables d'environnement. Le format du rapport ne change pas. |
+| v0.2 | `missing_evidence` et `benign_alternatives` deviennent bilingues, comme les autres champs texte : listes d'objets `{fr, en}` au lieu de listes de chaînes. Un rapport v0 (chaînes simples) ou un élément sans `fr`/`en` est refusé (HTTP 422). Les autres champs sont inchangés. |
+| v0 | Version initiale. |

@@ -33,7 +33,7 @@ class AnalyzeRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Report contract v0
+# Report contract v0.2 (described in docs/contracts/triage-api.md)
 # ---------------------------------------------------------------------------
 
 
@@ -88,7 +88,7 @@ class PipelineVersion(BaseModel):
 
 
 class IncidentReport(BaseModel):
-    """Structured incident report returned by POST /analyze (contract v0)."""
+    """Structured incident report returned by POST /analyze (contract v0.2)."""
 
     report_id: str
     created_at: datetime
@@ -104,7 +104,8 @@ class IncidentReport(BaseModel):
     benign_alternatives: list[BilingualText]
     sources: list[Source]
     abstained: bool  # True when evidence is too weak to conclude
-    abstention_reason: str | None = None
+    # Bilingual too (it was one "FR / EN" string before). None when not abstained.
+    abstention_reason: BilingualText | None = None
     pipeline_version: PipelineVersion
 
 
