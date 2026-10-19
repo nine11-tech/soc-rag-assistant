@@ -7,5 +7,5 @@ Cette arborescence réserve les frontières prévues pour l'application. Seuls `
 - `retrieval/` : recherche documentaire future.
 - `generation/` : génération contrôlée de rapports.
 - `guardrails/` : validation, sécurité et garde-fous.
-- `api/` : API FastAPI (`main.py`), contrat de rapport v0 (`schemas.py`) et interface de pipeline avec `FakePipeline` (`pipeline.py`).
-- `ui/` : interface Streamlit (`app.py`), fonctions testables sans Streamlit (`helpers.py`), feuille de style statique (`style.py`) et libellés FR/EN (`locales/`).
+- `api/` : API FastAPI (`main.py`), contrat de rapport v0 et de chat (`schemas.py`), interface de pipeline avec `FakePipeline` (`pipeline.py`) et moteur de chat avec `FakeChat` (`chat.py`).
+- `ui/` : interface de chat Streamlit (`app.py`), logique de conversation testable — une requête à la fois, question et réponse enregistrées ensemble (`conversation.py`), fonctions testables sans Streamlit (`helpers.py`), feuille de style statique (`style.py`) et libellés FR/EN (`locales/`).

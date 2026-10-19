@@ -108,6 +108,81 @@ def test_recommendations_table():
     assert both["Action (EN)"] == "Isolate"
 
 
+# --- Chat helpers ---------------------------------------------------------
+
+
+def test_detect_input_alert():
+    assert helpers.detect_input('  {"EventID": 1}  ') == {"kind": "alert", "alert": {"EventID": 1}}
+    # A full request body is accepted too: only the alert is kept.
+    body = '{"source": "sysmon", "language": "en", "alert": {"EventID": 4}}'
+    assert helpers.detect_input(body) == {"kind": "alert", "alert": {"EventID": 4}}
+
+
+def test_detect_input_question():
+    assert helpers.detect_input("Why T1059.001?") == {"kind": "question", "question": "Why T1059.001?"}
+
+
+@pytest.mark.parametrize("text", ['{"EventID": 1', "[1, 2]", "{}garbage"])
+def test_detect_input_broken_json_is_never_a_question(text):
+    assert helpers.detect_input(text)["kind"] == "invalid_json"
+
+
+def test_detect_input_empty_and_too_long():
+    assert helpers.detect_input("   ") == {"kind": "empty"}
+    assert helpers.detect_input("a" * (helpers.MAX_QUESTION_CHARS + 1)) == {"kind": "too_long"}
+
+
+SAMPLE_MESSAGES = [
+    {"role": "analyst", "kind": "alert", "alert": {"EventID": 1}, "origin": "paste"},
+    {"role": "assistant", "kind": "report", "report": {"summary": {"fr": "Résumé", "en": "Summary"}}, "language": "both"},
+    {"role": "analyst", "kind": "question", "text": "Why?"},
+    {"role": "assistant", "kind": "answer", "answer": {"fr": "Parce que", "en": "Because"}, "sources": [], "language": "both"},
+    {"role": "assistant", "kind": "notice", "label": "need_alert", "details": None, "error": False},
+]
+
+
+def test_history_from_messages():
+    assert helpers.history_from_messages(SAMPLE_MESSAGES, "en") == [
+        {"role": "analyst", "text": "[alert submitted]"},  # the alert itself is not resent
+        {"role": "assistant", "text": "[report] Summary"},
+        {"role": "analyst", "text": "Why?"},
+        {"role": "assistant", "text": "Because"},
+        # the notice is skipped
+    ]
+    assert helpers.history_from_messages(SAMPLE_MESSAGES, "fr")[3]["text"] == "Parce que"
+
+
+def test_trim_history_keeps_last_turns_and_cuts_long_text():
+    turns = [{"role": "analyst", "text": f"q{i}"} for i in range(15)]
+    trimmed = helpers.trim_history(turns)
+    assert len(trimmed) == helpers.MAX_HISTORY_TURNS
+    assert trimmed[0]["text"] == "q5" and trimmed[-1]["text"] == "q14"
+
+    long_turn = [{"role": "assistant", "text": "x" * 5000}]
+    assert len(helpers.trim_history(long_turn)[0]["text"]) == helpers.MAX_TURN_CHARS
+
+
+def test_build_chat_request_trims_history():
+    history = [{"role": "analyst", "text": "hi"}] * 30
+    body = helpers.build_chat_request("conv-1", {"report_id": "r"}, "Why?", "fr", history)
+    assert body["conversation_id"] == "conv-1"
+    assert body["question"] == "Why?" and body["language"] == "fr"
+    assert len(body["history"]) == helpers.MAX_HISTORY_TURNS
+
+
+def test_ui_limits_match_the_api():
+    from src.api import schemas
+
+    assert helpers.MAX_QUESTION_CHARS == schemas.MAX_QUESTION_CHARS
+    assert helpers.MAX_HISTORY_TURNS == schemas.MAX_HISTORY_TURNS
+    assert helpers.MAX_TURN_CHARS == schemas.MAX_TURN_CHARS
+
+
+def test_sources_as_text():
+    sources = [{"type": "attack", "id": "T1059.001", "version": "fake-0"}]
+    assert helpers.sources_as_text(sources) == "attack  T1059.001         fake-0"
+
+
 # --- Design rules: no emojis, no external resources -----------------------
 
 
@@ -166,6 +241,158 @@ def test_analyze_success_and_report_tables(api_via_testclient):
     assert {"field": "EventID", "value": "1"} in helpers.facts_table(report)
     attack_rows = [r for r in helpers.sources_table(report) if r["type"] == "attack"]
     assert attack_rows[0]["link"] == "https://attack.mitre.org/techniques/T1059/001/"
+
+
+def test_chat_through_the_api(api_via_testclient):
+    alert = helpers.load_sample_alert("sysmon_suspicious_powershell.json")
+    report = helpers.analyze(alert, "sysmon", "both")["data"]
+    history = [{"role": "analyst", "text": "[alert submitted]"}]
+    result = helpers.chat("conv-1", report, "What evidence is missing?", "en", history)
+    assert result["ok"] is True
+    assert report["missing_evidence"][0] in result["data"]["answer"]["en"]
+
+
+# --- Suggested questions --------------------------------------------------
+
+
+def _report():
+    """A real report (suspicious sample) from the fake pipeline (no server needed)."""
+    from src.api.pipeline import FakePipeline
+
+    alert = helpers.load_sample_alert("sysmon_suspicious_powershell.json")
+    return FakePipeline().analyze(alert, "both").model_dump(mode="json")
+
+
+@pytest.mark.parametrize(
+    "suggestion_id", [sid for sid, s in helpers.SUGGESTIONS.items() if not s.get("action")]
+)
+def test_every_suggestion_is_understood_by_the_api(suggestion_id):
+    """The API must classify each suggestion text as the topic we expect."""
+    from src.api.chat import detect_topic
+
+    report = _report()
+    for lang in ("fr", "en"):
+        text = helpers.suggestion_text(suggestion_id, report, lang)
+        assert detect_topic(text) == helpers.SUGGESTIONS[suggestion_id]["topic"], text
+
+
+def test_suggestions_after_the_briefing():
+    report = _report()
+    assert helpers.suggest_questions(report, [], "report") == ["why", "missing", "first", "benign"]
+    assert helpers.suggestion_text("why", report, "en") == "Why T1059.001?"
+    assert helpers.suggestion_text("why", report, "fr") == "Pourquoi T1059.001 ?"
+
+
+def test_suggestions_after_missing_evidence():
+    report = _report()
+    messages = [
+        {"role": "analyst", "kind": "question", "text": "What is missing?", "suggestion_id": "missing"},
+        {"role": "assistant", "kind": "answer", "topic": "missing"},
+    ]
+    picked = helpers.suggest_questions(report, messages, "missing")
+    assert picked[:2] == ["verify", "confidence"]  # "How do I check that?", "Does it change the confidence?"
+    assert "missing" not in picked
+
+
+def test_typed_question_is_not_suggested_again():
+    """Typed by hand, in another case and without punctuation: still excluded."""
+    report = _report()
+    messages = [{"role": "analyst", "kind": "question", "text": "could it be BENIGN", "suggestion_id": None}]
+    assert "benign" not in helpers.suggest_questions(report, messages, "report")
+
+
+def test_suggestions_skip_what_the_report_cannot_answer():
+    report = _report()
+    report["benign_alternatives"] = []
+    report["missing_evidence"] = []
+    picked = helpers.suggest_questions(report, [], "report")
+    assert "benign" not in picked and "missing" not in picked and "verify" not in picked
+    assert 3 <= len(picked) <= 4
+
+
+def test_invalid_mitre_id_is_never_put_in_a_suggestion():
+    report = _report()
+    report["hypotheses"][0]["mitre_id"] = "**click me**](http://evil)"
+    assert helpers.suggestion_text("why", report, "en") == "Why this technique?"
+
+
+def test_suggestions_change_after_each_answer_and_never_repeat(api_via_testclient):
+    """Click the first suggestion again and again through the real /chat:
+    the suggestions change every time and never contain an asked question."""
+    alert = helpers.load_sample_alert("sysmon_suspicious_powershell.json")
+    report = helpers.analyze(alert, "sysmon", "en")["data"]
+    messages = [{"role": "assistant", "kind": "report", "report": report, "language": "en"}]
+    suggestions = helpers.suggest_questions(report, messages, "report")
+    asked = []
+
+    for _ in range(6):
+        assert 3 <= len(suggestions) <= 4
+        sid = suggestions[0]
+        text = helpers.suggestion_text(sid, report, "en")
+        asked.append(sid)
+        history = helpers.history_from_messages(messages, "en")
+        messages.append({"role": "analyst", "kind": "question", "text": text, "suggestion_id": sid})
+
+        result = helpers.chat("conv-1", report, text, "en", history)
+        assert result["ok"]
+        messages.append({"role": "assistant", "kind": "answer", "answer": result["data"]["answer"],
+                         "sources": result["data"]["sources"], "language": "en",
+                         "topic": result["data"]["topic"]})
+
+        new_suggestions = helpers.suggest_questions(report, messages, result["data"]["topic"])
+        assert new_suggestions != suggestions, "suggestions must change after an answer"
+        assert not set(new_suggestions) & set(asked), "an asked question was suggested again"
+        suggestions = new_suggestions
+
+
+def _pair(topic):
+    return [{"role": "analyst", "kind": "question", "text": f"q-{topic}", "suggestion_id": None},
+            {"role": "assistant", "kind": "answer", "topic": topic}]
+
+
+def test_show_report_again_needs_three_messages_since_the_report():
+    report = _report()
+    briefing = [{"role": "analyst", "kind": "alert"}, {"role": "assistant", "kind": "report"}]
+
+    # Just after the report, and after only 2 messages: not offered.
+    assert "show_report" not in helpers.suggest_questions(report, briefing, "report")
+    one = briefing + _pair("missing")
+    assert "show_report" not in helpers.suggest_questions(report, one, "missing")
+
+    # 4 messages after the report: offered, in the last slot.
+    two = one + _pair("verify")
+    picked = helpers.suggest_questions(report, two, "verify")
+    assert picked[-1] == "show_report" and len(picked) == helpers.MAX_SUGGESTIONS
+
+    # Shown again -> not offered right after, but offered again 3+ messages later.
+    replay = two + [{"role": "analyst", "kind": "question", "text": "Show the report again", "suggestion_id": "show_report"},
+                    {"role": "assistant", "kind": "report"}]
+    assert "show_report" not in helpers.suggest_questions(report, replay, "report")
+    later = replay + _pair("impact") + _pair("benign")
+    assert helpers.suggest_questions(report, later, "benign")[-1] == "show_report"
+
+
+def test_is_show_report_request():
+    assert helpers.is_show_report_request("Show the report again")
+    assert helpers.is_show_report_request("afficher à nouveau le rapport !")
+    assert not helpers.is_show_report_request("Show me the impact")
+
+
+def test_alert_card_from_sysmon_and_plain_json():
+    card = helpers.alert_card(helpers.load_sample_alert("sysmon_suspicious_powershell.json"))
+    assert card == {"host": "WS-LAB-042.lab.local", "process": "powershell.exe",
+                    "user": "LAB\\user01", "time": "2026-10-01 09:14:22.512"}
+    card = helpers.alert_card({"hostname": "srv-01", "user": "bob", "@timestamp": "2026-01-01T00:00:00Z"})
+    assert card == {"host": "srv-01", "process": "-", "user": "bob", "time": "2026-01-01T00:00:00Z"}
+
+
+def test_sources_line():
+    en, fr = helpers.load_labels("en"), helpers.load_labels("fr")
+    attack = {"type": "attack", "id": "T1059.001", "version": "fake-0"}
+    sigma = {"type": "sigma", "id": "FAKE-SIGMA-0001", "version": "unverified"}
+    assert helpers.sources_line([attack], en) == "Source: MITRE ATT&CK T1059.001"
+    assert helpers.sources_line([attack, sigma], fr) == \
+        "Sources : MITRE ATT&CK T1059.001 · Sigma FAKE-SIGMA-0001 (non vérifiée)"
 
 
 def test_analyze_422_is_reported_nicely(api_via_testclient):

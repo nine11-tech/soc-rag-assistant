@@ -6,7 +6,7 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 **Sprint 1 — Phase 1 : Security Understanding / cadrage uniquement.** Ce dépôt contient la structure de collaboration et les documents de conception initiaux. Aucun pipeline RAG, modèle, index vectoriel ou jeu de données privé n'est implémenté à ce stade.
 
-**Branche `feature/api-skeleton` :** un squelette FastAPI avec un pipeline **factice** (mock-first) est disponible dans `src/api/`. Il renvoie toujours le même rapport d'exemple (PowerShell encodé lancé par WINWORD.EXE, `T1059.001`) : ce n'est **pas** une analyse réelle.
+**Branche `feature/api-skeleton` :** un squelette FastAPI avec un pipeline **factice** (mock-first) est disponible dans `src/api/`. Il choisit un rapport modèle par des règles simples sur les champs de l'alerte (`Image`, `ParentImage`, `CommandLine`) : PowerShell lancé par Office ou encodé → `T1059.001` confiance moyenne ; script d'administration lancé par le Planificateur de tâches → confiance faible, activité probablement légitime ; autre alerte → abstention motivée. Ce n'est **pas** une analyse réelle (aucun LLM, aucune base de connaissances).
 
 ## Lancer l'API (How to run the API)
 
@@ -35,11 +35,11 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
 pytest -v
 ```
 
-Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (corps : `source` = `sysmon`|`json`, `language` = `fr`|`en`|`both`, `alert` = objet JSON ≤ 64 Ko et ≤ 10 niveaux d'imbrication).
+Points d'accès : `GET /health`, `GET /version`, `POST /chat` (voir ci-dessous), `POST /analyze` (corps : `source` = `sysmon`|`json`, `language` = `fr`|`en`|`both`, `alert` = objet JSON ≤ 64 Ko et ≤ 10 niveaux d'imbrication).
 
-### Lancer l'interface Streamlit (How to run the UI)
+### Lancer l'interface de chat Streamlit (How to run the UI)
 
-L'interface (`src/ui/app.py`) parle **uniquement** à l'API en HTTP : il faut donc démarrer l'API d'abord. Utiliser deux terminaux PowerShell, depuis la racine du dépôt :
+L'interface (`src/ui/app.py`) est un chat qui parle **uniquement** à l'API en HTTP : il faut donc démarrer l'API d'abord. Utiliser deux terminaux PowerShell, depuis la racine du dépôt :
 
 ```powershell
 # Terminal 1 — l'API
@@ -49,9 +49,19 @@ uvicorn src.api.main:app --reload
 # Terminal 2 — l'interface
 .\.venv\Scripts\Activate.ps1
 streamlit run src/ui/app.py
-# S'ouvre sur http://localhost:8501
+# S'ouvre sur http://127.0.0.1:8501
 # Autre adresse d'API (optionnel) : $env:API_URL = "http://127.0.0.1:8000"
 ```
+
+Utilisation :
+
+1. Coller une alerte JSON dans la zone de saisie, ou choisir un exemple (ou importer un `.json`) dans la barre latérale → `POST /analyze` → le rapport s'affiche dans la réponse de l'assistant.
+2. Poser ensuite des questions en texte libre (« Pourquoi T1059.001 ? », « Quelles preuves manquent ? », « Que faire ? ») → `POST /chat` sur le rapport courant.
+3. Après chaque réponse, 3 à 4 questions suggérées (adaptées au rapport et à la conversation, jamais une question déjà posée) peuvent être cliquées ; la zone de saisie reste toujours disponible. « Afficher à nouveau le rapport » apparaît quand le rapport est remonté d'au moins 3 messages.
+   Une seule requête à la fois : pendant le traitement, la saisie et les boutons sont désactivés, et chaque message de l'analyste reçoit toujours une réponse ou une erreur claire.
+4. « Nouvelle conversation » efface tout. La conversation n'existe qu'en mémoire (rien n'est écrit sur disque).
+
+`POST /chat` (corps : `conversation_id`, `report` complet, `question` ≤ 1000 caractères, `language`, `history` ≤ 10 tours de ≤ 2000 caractères) renvoie `{answer: {fr, en}, sources}`. Pour l'instant, `FakeChat` répond uniquement à partir des champs du rapport.
 
 `.streamlit/config.toml` désactive l'envoi de statistiques d'usage à Streamlit, n'écoute que sur `127.0.0.1` (pas d'accès depuis le réseau) et limite les fichiers importés à 1 Mo.
 

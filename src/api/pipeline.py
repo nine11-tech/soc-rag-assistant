@@ -1,13 +1,14 @@
 """Analysis pipelines.
 
 The API only talks to the `Pipeline` interface. Today we use `FakePipeline`
-(a fixed example report). Later, a real RAG pipeline will implement the same
-`analyze()` method and the API code will not need to change.
+(simple rules + fixed report templates, no LLM). Later, a real RAG pipeline
+will implement the same `analyze()` method and the API code will not change.
 """
 
 import hashlib
 import json
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -29,6 +30,73 @@ def hash_alert(alert: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+# ---------------------------------------------------------------------------
+# Reading alert fields (the alert is untrusted data: we only read strings)
+# ---------------------------------------------------------------------------
+
+# Fields copied into observed_facts when present, in this order.
+FACT_FIELDS = ["EventID", "Computer", "User", "UtcTime", "Image", "CommandLine",
+               "ParentImage", "ParentCommandLine", "Hashes"]
+MAX_FACT_CHARS = 500   # long values are cut in the report
+MAX_NAME_CHARS = 80    # names put inside sentences are cut too
+
+OFFICE_PROCESSES = {"winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe"}
+POWERSHELL_PROCESSES = {"powershell.exe", "pwsh.exe"}
+# -e, -ec, -en, -enc, ..., -EncodedCommand (PowerShell accepts any prefix).
+ENCODED_RE = re.compile(r"\s-e(c|n[a-z]*)?\s", re.IGNORECASE)
+FILE_ARG_RE = re.compile(r"\s-file\s+(\"[^\"]+\"|\S+)", re.IGNORECASE)
+
+
+def _field(alert: dict[str, Any], name: str) -> str:
+    """Value of a top-level field as a string ('' if missing). Case-insensitive."""
+    for key, value in alert.items():
+        if key.lower() == name.lower() and isinstance(value, (str, int, float)):
+            return str(value)
+    return ""
+
+
+def _basename(path: str) -> str:
+    """'C:\\Windows\\System32\\svchost.exe' -> 'svchost.exe'"""
+    return path.replace("/", "\\").rsplit("\\", 1)[-1][:MAX_NAME_CHARS]
+
+
+def classify_alert(alert: dict[str, Any]) -> str:
+    """Pick the report template with simple rules on the alert fields.
+
+    'office_powershell': PowerShell started by an Office program, or with an encoded command
+    'admin_script':      PowerShell started by the Task Scheduler, or running a plain -File script
+    'unknown':           anything else -> the pipeline abstains
+    """
+    image = _basename(_field(alert, "Image")).lower()
+    parent = _basename(_field(alert, "ParentImage")).lower()
+    command = " " + _field(alert, "CommandLine") + " "
+    parent_command = _field(alert, "ParentCommandLine").lower()
+
+    if image not in POWERSHELL_PROCESSES:
+        return "unknown"
+    encoded = bool(ENCODED_RE.search(command))
+    if parent in OFFICE_PROCESSES or encoded:
+        return "office_powershell"
+    scheduled = parent == "svchost.exe" and "schedule" in parent_command
+    if scheduled or FILE_ARG_RE.search(command):
+        return "admin_script"
+    return "unknown"
+
+
+def observed_facts(alert: dict[str, Any]) -> list[ObservedFact]:
+    """Facts copied from the real alert (Sysmon fields, or the first plain fields)."""
+    facts = [ObservedFact(field=name, value=_field(alert, name)[:MAX_FACT_CHARS])
+             for name in FACT_FIELDS if _field(alert, name)]
+    if not facts:  # not Sysmon: keep up to 8 simple top-level fields
+        for key, value in list(alert.items())[:8]:
+            if isinstance(value, (str, int, float, bool)) and not key.startswith("_"):
+                facts.append(ObservedFact(field=str(key)[:MAX_NAME_CHARS], value=str(value)[:MAX_FACT_CHARS]))
+    return facts
+
+
+PIPELINE_VERSION = PipelineVersion(model="none-fake", prompt_version="v0-fake", corpus_version="fake-0")
+
+
 class Pipeline:
     """Interface every pipeline must follow."""
 
@@ -39,113 +107,191 @@ class Pipeline:
 
 
 class FakePipeline(Pipeline):
-    """Mock pipeline: ignores the alert content and returns a fixed example.
+    """Mock pipeline: picks one of three report templates with simple rules.
 
-    The example is a suspicious encoded PowerShell started by WINWORD.EXE
-    (MITRE T1059.001). Only report_id, created_at and input_hash change.
-    `language` is accepted but not used yet: both FR and EN are always filled.
+    No LLM and no knowledge base: the texts are fixed templates, only a few
+    names (process, script, account) are taken from the alert. `language` is
+    accepted but not used yet: both FR and EN are always filled.
     """
 
-    version = PipelineVersion(
-        model="none-fake",
-        prompt_version="v0-fake",
-        corpus_version="fake-0",
-    )
+    version = PIPELINE_VERSION
 
     def analyze(self, alert: dict[str, Any], language: str) -> IncidentReport:
+        kind = classify_alert(alert)
+        build = {
+            "office_powershell": self._office_powershell,
+            "admin_script": self._admin_script,
+            "unknown": self._unknown,
+        }[kind]
         return IncidentReport(
             report_id=str(uuid.uuid4()),
             created_at=datetime.now(timezone.utc),
             input_hash=hash_alert(alert),
-            summary=BilingualText(
-                fr=(
-                    "WINWORD.EXE a lancé powershell.exe avec une commande encodée en "
-                    "Base64 (-EncodedCommand). Ce comportement est fréquent dans les "
-                    "documents Office piégés et mérite une investigation."
-                ),
-                en=(
-                    "WINWORD.EXE spawned powershell.exe with a Base64-encoded command "
-                    "(-EncodedCommand). This behaviour is common in malicious Office "
-                    "documents and should be investigated."
-                ),
+            observed_facts=observed_facts(alert),
+            pipeline_version=self.version,
+            **build(alert),
+        )
+
+    # --- 1. Suspicious PowerShell (Office parent or encoded command) --------
+
+    def _office_powershell(self, alert):
+        parent = _basename(_field(alert, "ParentImage")) or "?"
+        image = _basename(_field(alert, "Image"))
+        from_office = parent.lower() in OFFICE_PROCESSES
+        encoded = bool(ENCODED_RE.search(" " + _field(alert, "CommandLine") + " "))
+
+        how_fr = " avec une commande encodée en Base64 (-EncodedCommand)" if encoded else ""
+        how_en = " with a Base64-encoded command (-EncodedCommand)" if encoded else ""
+        if from_office:
+            why_fr = "Ce comportement est fréquent dans les documents Office piégés et mérite une investigation."
+            why_en = "This behaviour is common in malicious Office documents and should be investigated."
+        else:
+            why_fr = "Une commande encodée sert souvent à masquer une action ; ce comportement mérite une investigation."
+            why_en = "An encoded command is often used to hide an action; this behaviour should be investigated."
+
+        return {
+            "summary": BilingualText(
+                fr=f"{parent} a lancé {image}{how_fr}. {why_fr}",
+                en=f"{parent} spawned {image}{how_en}. {why_en}",
             ),
-            observed_facts=[
-                ObservedFact(field="EventID", value="1"),
-                ObservedFact(field="ParentImage", value="C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"),
-                ObservedFact(field="Image", value="C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
-                ObservedFact(field="CommandLine", value="powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand <base64>"),
-                ObservedFact(field="User", value="LAB\\user01"),
-            ],
-            hypotheses=[
-                Hypothesis(
-                    mitre_id="T1059.001",
-                    mitre_name="Command and Scripting Interpreter: PowerShell",
-                    confidence="medium",
-                    justification=BilingualText(
-                        fr=(
-                            "PowerShell est exécuté avec une commande encodée et une "
-                            "fenêtre cachée, lancé par un processus Office."
-                        ),
-                        en=(
-                            "PowerShell runs with an encoded command and a hidden window, "
-                            "started by an Office process."
-                        ),
-                    ),
-                    evidence=["ParentImage", "Image", "CommandLine"],
+            "hypotheses": [Hypothesis(
+                mitre_id="T1059.001",
+                mitre_name="Command and Scripting Interpreter: PowerShell",
+                confidence="medium",
+                justification=BilingualText(
+                    fr=f"PowerShell est exécuté{' avec une commande encodée' if encoded else ''}, "
+                       f"lancé par {parent}{' (processus Office)' if from_office else ''}.",
+                    en=f"PowerShell runs{' with an encoded command' if encoded else ''}, "
+                       f"started by {parent}{' (an Office process)' if from_office else ''}.",
                 ),
-            ],
-            potential_impact=BilingualText(
-                fr=(
-                    "Exécution de code arbitraire sur le poste, pouvant mener au "
-                    "téléchargement d'une charge malveillante ou à une persistance."
-                ),
-                en=(
-                    "Arbitrary code execution on the host, which could lead to a "
-                    "malicious payload download or persistence."
-                ),
+                evidence=["ParentImage", "Image", "CommandLine"],
+            )],
+            "potential_impact": BilingualText(
+                fr="Exécution de code arbitraire sur le poste, pouvant mener au téléchargement "
+                   "d'une charge malveillante ou à une persistance.",
+                en="Arbitrary code execution on the host, which could lead to a malicious "
+                   "payload download or persistence.",
             ),
-            recommendations=[
-                Recommendation(
-                    action=BilingualText(
-                        fr="Décoder et analyser la commande PowerShell dans un environnement isolé.",
-                        en="Decode and analyse the PowerShell command in an isolated environment.",
-                    ),
-                    priority="high",
-                ),
-                Recommendation(
-                    action=BilingualText(
-                        fr="Identifier et récupérer le document Word ouvert par l'utilisateur.",
-                        en="Identify and collect the Word document opened by the user.",
-                    ),
-                    priority="high",
-                ),
-                Recommendation(
-                    action=BilingualText(
-                        fr="Envisager l'isolement réseau du poste après validation par un analyste.",
-                        en="Consider network isolation of the host after analyst validation.",
-                    ),
-                    priority="medium",
-                ),
+            "recommendations": [
+                Recommendation(priority="high", action=BilingualText(
+                    fr="Décoder et analyser la commande PowerShell dans un environnement isolé.",
+                    en="Decode and analyse the PowerShell command in an isolated environment.")),
+                Recommendation(priority="high", action=BilingualText(
+                    fr=f"Identifier et récupérer le fichier ouvert dans {parent}.",
+                    en=f"Identify and collect the file opened in {parent}.")),
+                Recommendation(priority="medium", action=BilingualText(
+                    fr="Envisager l'isolement réseau du poste après validation par un analyste.",
+                    en="Consider network isolation of the host after analyst validation.")),
             ],
-            missing_evidence=[
+            "missing_evidence": [
                 "Decoded content of the EncodedCommand",
                 "Network connections from powershell.exe (Sysmon Event ID 3)",
                 "File creations after execution (Sysmon Event ID 11)",
-                "Origin of the Word document (email, download)",
+                "Origin of the document (email, download)",
             ],
-            benign_alternatives=[
+            "benign_alternatives": [
                 "Legitimate Office add-in or macro used by IT that calls PowerShell",
                 "Internal automation script deployed through Office templates",
             ],
-            sources=[
+            "sources": [
                 Source(type="attack", id="T1059.001", version="fake-0"),
                 # Placeholder: no real Sigma rule has been selected or verified yet.
                 Source(type="sigma", id="FAKE-SIGMA-0001", version="unverified"),
             ],
-            abstained=False,
-            abstention_reason=None,
-            pipeline_version=self.version,
-        )
+            "abstained": False,
+            "abstention_reason": None,
+        }
+
+    # --- 2. Probably legitimate admin script (Task Scheduler / -File) -------
+
+    def _admin_script(self, alert):
+        image = _basename(_field(alert, "Image"))
+        match = FILE_ARG_RE.search(" " + _field(alert, "CommandLine") + " ")
+        script = match.group(1).strip('"')[:MAX_NAME_CHARS] if match else "?"
+        user = _field(alert, "User")[:MAX_NAME_CHARS] or "?"
+        parent = _basename(_field(alert, "ParentImage")) or "?"
+        scheduled = parent.lower() == "svchost.exe" and "schedule" in _field(alert, "ParentCommandLine").lower()
+        via_fr = "via le Planificateur de tâches (svchost.exe, service Schedule)" if scheduled else f"lancé par {parent}"
+        via_en = "via the Task Scheduler (svchost.exe, Schedule service)" if scheduled else f"started by {parent}"
+
+        return {
+            "summary": BilingualText(
+                fr=f"{image} exécute le script {script} {via_fr} avec le compte {user}. "
+                   "Il s'agit probablement d'une activité d'administration légitime, à confirmer.",
+                en=f"{image} runs the script {script} {via_en} with the account {user}. "
+                   "This is probably legitimate admin activity, to be confirmed.",
+            ),
+            "hypotheses": [Hypothesis(
+                mitre_id="T1059.001",
+                mitre_name="Command and Scripting Interpreter: PowerShell",
+                confidence="low",
+                justification=BilingualText(
+                    fr="PowerShell exécute un script local sans commande encodée, lancé de façon planifiée : "
+                       "schéma courant d'administration. La technique est notée par prudence.",
+                    en="PowerShell runs a local script without an encoded command, started on a schedule: "
+                       "a common admin pattern. The technique is noted as a precaution.",
+                ),
+                evidence=["Image", "CommandLine", "ParentImage", "User"],
+            )],
+            "potential_impact": BilingualText(
+                fr="Faible si le script et le compte sont légitimes. Si la tâche a été créée par un "
+                   "attaquant, elle pourrait servir de persistance.",
+                en="Low if the script and the account are legitimate. If the task was created by an "
+                   "attacker, it could be used for persistence.",
+            ),
+            "recommendations": [
+                Recommendation(priority="medium", action=BilingualText(
+                    fr=f"Vérifier le contenu et l'origine du script {script} (auteur, date de modification, empreinte).",
+                    en=f"Verify the content and origin of the script {script} (author, last change, hash).")),
+                Recommendation(priority="medium", action=BilingualText(
+                    fr=f"Vérifier que le compte {user} est un compte d'administration autorisé et que la tâche planifiée est documentée.",
+                    en=f"Verify that the account {user} is an authorised admin account and that the scheduled task is documented.")),
+            ],
+            "missing_evidence": [
+                "Content and hash of the script",
+                "Scheduled task definition: author and creation date (Windows Event ID 4698)",
+                "Whether this admin account is expected on this server",
+            ],
+            "benign_alternatives": [
+                "Documented IT maintenance task (for example a disk report)",
+                "Monitoring or inventory script run by the IT team",
+            ],
+            "sources": [Source(type="attack", id="T1059.001", version="fake-0")],
+            "abstained": False,
+            "abstention_reason": None,
+        }
+
+    # --- 3. Unknown alert -> abstain -------------------------------------
+
+    def _unknown(self, alert):
+        return {
+            "summary": BilingualText(
+                fr="Preuves insuffisantes pour proposer une technique MITRE. Une revue manuelle est nécessaire.",
+                en="Not enough evidence to propose a MITRE technique. A manual review is needed.",
+            ),
+            "hypotheses": [],
+            "potential_impact": BilingualText(
+                fr="Inconnu : l'alerte ne contient pas assez d'éléments pour l'évaluer.",
+                en="Unknown: the alert does not contain enough information to assess it.",
+            ),
+            "recommendations": [
+                Recommendation(priority="medium", action=BilingualText(
+                    fr="Faire examiner l'alerte manuellement par un analyste L2.",
+                    en="Have an L2 analyst review the alert manually.")),
+            ],
+            "missing_evidence": [
+                "Process image and command line (Sysmon Event ID 1)",
+                "Parent process",
+                "Host and user context",
+            ],
+            "benign_alternatives": [],
+            "sources": [],
+            "abstained": True,
+            "abstention_reason": (
+                "Aucune règle ne correspond à cette alerte (attendu : création de processus PowerShell). / "
+                "No rule matches this alert (expected: a PowerShell process creation)."
+            ),
+        }
 
 
 def get_pipeline() -> Pipeline:

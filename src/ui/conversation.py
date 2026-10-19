@@ -1,0 +1,187 @@
+"""Conversation logic for the chat UI, without Streamlit (so it can be tested).
+
+Why a queue? When the analyst clicks while a request is still running,
+Streamlit stops the current run and starts the page again. If we saved the
+analyst message BEFORE calling the API and the answer AFTER, an interrupted
+run would leave a question with no answer (and a second click could send it
+twice). So:
+
+1. submit():  every input (typed text, suggestion, sample, file) becomes ONE
+              pending request. While a request is pending, new ones are ignored.
+2. process(): calls the API, then adds the analyst message AND the assistant
+              answer together, in one step with no Streamlit call in between,
+              and only then clears the pending request. If the run is
+              interrupted before that step, nothing is half-saved: the pending
+              request is simply processed again on the next run.
+
+So every analyst message is always followed by an answer or a clear error.
+
+`state` is any dict-like object (st.session_state in the app, a dict in tests).
+"""
+
+import uuid
+from typing import Any
+
+try:  # imported as src.ui.conversation (tests)
+    from . import helpers
+except ImportError:  # imported by `streamlit run src/ui/app.py`
+    import helpers
+
+
+def reset(state) -> None:
+    """Start a new, empty conversation."""
+    state["messages"] = []
+    state["report"] = None       # the report questions are about
+    state["pending"] = None      # the request being processed, if any
+    state["conversation_id"] = str(uuid.uuid4())
+
+
+def is_busy(state) -> bool:
+    return state.get("pending") is not None
+
+
+# ---------------------------------------------------------------------------
+# 1. Turning inputs into requests
+# ---------------------------------------------------------------------------
+
+
+def request_from_text(text: str, source: str, language: str) -> dict[str, Any] | None:
+    """A request for what the analyst typed in the chat box (None if empty)."""
+    detected = helpers.detect_input(text)
+    kind = detected["kind"]
+    if kind == "empty":
+        return None
+    if kind == "alert":
+        return {"kind": "alert", "alert": detected["alert"], "origin": None, "source": source, "language": language}
+    if kind == "invalid_json":
+        return {"kind": "invalid_json", "text": text.strip()[:300], "message": detected["message"]}
+    if kind == "too_long":
+        return {"kind": "too_long", "text": text.strip()[:300]}
+    return question_request(detected["question"], language)
+
+
+def question_request(text: str, language: str, suggestion_id: str | None = None) -> dict[str, Any]:
+    """A follow-up question, or 'Show the report again' (handled by the UI, not /chat)."""
+    if suggestion_id == "show_report" or helpers.is_show_report_request(text):
+        return {"kind": "show_report", "text": text, "suggestion_id": suggestion_id, "language": language}
+    return {"kind": "question", "text": text, "suggestion_id": suggestion_id, "language": language}
+
+
+def alert_request(alert: dict[str, Any], origin: str | None, source: str, language: str) -> dict[str, Any]:
+    return {"kind": "alert", "alert": alert, "origin": origin, "source": source, "language": language}
+
+
+def file_error_request(file_name: str, message: str) -> dict[str, Any]:
+    return {"kind": "file_error", "text": file_name[:120], "message": message}
+
+
+def submit(state, request: dict[str, Any] | None) -> bool:
+    """Queue a request. Returns False (and ignores it) if one is already running."""
+    if request is None or is_busy(state):
+        return False
+    state["pending"] = request
+    return True
+
+
+# ---------------------------------------------------------------------------
+# 2. Processing the pending request
+# ---------------------------------------------------------------------------
+
+
+def analyst_message(request: dict[str, Any]) -> dict[str, Any]:
+    """What the analyst said, as it appears in the conversation."""
+    if request["kind"] == "alert":
+        return {"role": "analyst", "kind": "alert", "alert": request["alert"], "origin": request.get("origin")}
+    return {"role": "analyst", "kind": "question", "text": request["text"],
+            "suggestion_id": request.get("suggestion_id")}
+
+
+def notice(label: str, details: str | None = None, error: bool = True) -> dict[str, Any]:
+    return {"role": "assistant", "kind": "notice", "label": label, "details": details, "error": error}
+
+
+def api_error_notice(result: dict[str, Any]) -> dict[str, Any]:
+    if result["error"] == "unreachable":
+        return notice("error_unreachable", result["message"])
+    if result["error"] == "validation":
+        return notice("error_validation", "\n".join(result["messages"]))
+    return notice("error_http", result["message"])
+
+
+def _answer(state, request: dict[str, Any], api) -> tuple[dict[str, Any], dict | None]:
+    """Build the assistant message for a request. Returns (message, new_report)."""
+    kind = request["kind"]
+
+    if kind == "invalid_json":
+        return notice("invalid_json", request["message"]), None
+    if kind == "too_long":
+        return notice("question_too_long"), None
+    if kind == "file_error":
+        return notice("file_error", request["message"]), None
+
+    if kind == "alert":
+        result = api.analyze(request["alert"], request["source"], request["language"])
+        if not result["ok"]:
+            return api_error_notice(result), None
+        report = result["data"]
+        return {"role": "assistant", "kind": "report", "report": report, "language": request["language"]}, report
+
+    report = state["report"]
+    if report is None:
+        return notice("need_alert", error=False), None
+
+    if kind == "show_report":
+        return {"role": "assistant", "kind": "report", "report": report,
+                "language": request["language"], "replay": True}, None
+
+    # kind == "question": everything said BEFORE this question is the history.
+    history = helpers.history_from_messages(state["messages"], request["language"])
+    result = api.chat(state["conversation_id"], report, request["text"], request["language"], history)
+    if not result["ok"]:
+        return api_error_notice(result), None
+    data = result["data"]
+    return {"role": "assistant", "kind": "answer", "answer": data["answer"], "sources": data["sources"],
+            "language": request["language"], "topic": data.get("topic", "other")}, None
+
+
+def process(state, api) -> None:
+    """Answer the pending request (if any). `api` has analyze() and chat() like helpers.
+
+    Any unexpected error becomes an error message, so the analyst message is
+    never left without an answer. (Streamlit's own stop/rerun signals are not
+    `Exception`s, so they are not caught here: the request then stays pending.)
+    """
+    request = state.get("pending")
+    if request is None:
+        return
+    try:
+        reply, new_report = _answer(state, request, api)
+    except Exception as exc:  # noqa: BLE001 - show any failure as a clear message
+        reply, new_report = notice("error_unexpected", type(exc).__name__), None
+
+    # --- one step: both messages, the report and the cleared queue -------
+    messages = state["messages"]
+    report = new_report if new_report is not None else state["report"]
+    new_messages = messages + [analyst_message(request), reply]
+    if report is not None and reply["kind"] in ("report", "answer"):
+        context = "report" if reply["kind"] == "report" else reply["topic"]
+        reply["suggestions"] = helpers.suggest_questions(report, new_messages, context)
+    state["messages"] = new_messages
+    state["report"] = report
+    state["pending"] = None
+
+
+def mark_suggestions_used(state, message_index: int) -> None:
+    """After a click, the buttons of that message are disabled."""
+    messages = state["messages"]
+    if 0 <= message_index < len(messages):
+        messages[message_index]["suggestions_used"] = True
+
+
+def every_analyst_message_is_answered(messages: list[dict[str, Any]]) -> bool:
+    """Invariant: each analyst message is directly followed by an assistant message."""
+    for position, message in enumerate(messages):
+        if message["role"] == "analyst":
+            if position + 1 >= len(messages) or messages[position + 1]["role"] != "assistant":
+                return False
+    return True

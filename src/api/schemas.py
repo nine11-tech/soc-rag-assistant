@@ -128,3 +128,56 @@ class IncidentReport(BaseModel):
     abstained: bool  # True when evidence is too weak to conclude
     abstention_reason: str | None = None
     pipeline_version: PipelineVersion
+
+
+# ---------------------------------------------------------------------------
+# Chat about a report (POST /chat)
+# ---------------------------------------------------------------------------
+
+# Limits for chat requests. Questions and history are untrusted data.
+MAX_QUESTION_CHARS = 1000
+MAX_HISTORY_TURNS = 10
+MAX_TURN_CHARS = 2000
+
+
+class ChatTurn(BaseModel):
+    """One earlier message of the conversation (short text only)."""
+
+    role: Literal["analyst", "assistant"]
+    text: str = Field(max_length=MAX_TURN_CHARS)
+
+
+class ChatRequest(BaseModel):
+    """Body of POST /chat: a follow-up question about one report.
+
+    The API stores nothing, so the client sends the whole report back with
+    each question. It is validated with the same rules as /analyze output.
+    """
+
+    conversation_id: str = Field(pattern=r"^[A-Za-z0-9-]{1,64}$")
+    report: IncidentReport
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    language: Literal["fr", "en", "both"] = "both"
+    history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
+
+    @field_validator("question")
+    @classmethod
+    def question_not_blank(cls, question: str) -> str:
+        if not question.strip():
+            raise ValueError("question is empty")
+        return question
+
+
+class ChatResponse(BaseModel):
+    """Answer to a chat question, in both languages, with its sources.
+
+    `topic` says which part of the report the answer is about; the UI uses
+    it to suggest sensible next questions. "other" is for future engines.
+    """
+
+    answer: BilingualText
+    sources: list[Source]
+    topic: Literal[
+        "summary", "hypotheses", "missing", "verify", "confidence",
+        "benign", "recommendations", "impact", "other",
+    ] = "other"

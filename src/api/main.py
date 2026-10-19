@@ -6,8 +6,9 @@ Interactive docs are then available at http://127.0.0.1:8000/docs
 
 from fastapi import FastAPI
 
+from .chat import get_chat_engine
 from .pipeline import get_pipeline
-from .schemas import AnalyzeRequest, IncidentReport, PipelineVersion
+from .schemas import AnalyzeRequest, ChatRequest, ChatResponse, IncidentReport, PipelineVersion
 
 app = FastAPI(
     title="SOC Assistant API",
@@ -15,8 +16,10 @@ app = FastAPI(
     description="Mock-first API skeleton. Reports are fake examples, not real analysis.",
 )
 
-# The pipeline is chosen once, when the app starts (PIPELINE=fake by default).
+# The pipeline and chat engine are chosen once, when the app starts
+# (PIPELINE=fake by default).
 pipeline = get_pipeline()
+chat_engine = get_chat_engine()
 
 
 @app.get("/health")
@@ -40,3 +43,13 @@ def analyze(request: AnalyzeRequest) -> IncidentReport:
     reaches the pipeline. The alert is only treated as data.
     """
     return pipeline.analyze(request.alert, request.language)
+
+
+@app.post("/chat", response_model=ChatResponse)
+def chat(request: ChatRequest) -> ChatResponse:
+    """Answer a follow-up question about a report.
+
+    The question and history are validated (length limits) and treated as
+    data only: nothing in them is ever executed.
+    """
+    return chat_engine.answer(request.report, request.question, request.history, request.language)

@@ -1,0 +1,73 @@
+"""Tests for FakePipeline: the report must match the kind of alert."""
+
+import json
+from pathlib import Path
+
+from src.api.pipeline import FakePipeline, classify_alert
+
+SAMPLES = Path(__file__).resolve().parent.parent / "data" / "samples"
+
+
+def sample_alert(name: str) -> dict:
+    return json.loads((SAMPLES / name).read_text(encoding="utf-8"))["alert"]
+
+
+def analyze(alert: dict):
+    return FakePipeline().analyze(alert, "both")
+
+
+def test_suspicious_powershell_from_word():
+    alert = sample_alert("sysmon_suspicious_powershell.json")
+    assert classify_alert(alert) == "office_powershell"
+    report = analyze(alert)
+    assert not report.abstained
+    assert report.hypotheses[0].mitre_id == "T1059.001"
+    assert report.hypotheses[0].confidence == "medium"
+    assert "WINWORD.EXE" in report.summary.en
+    # Facts come from the real alert, not a fixed list.
+    facts = {f.field: f.value for f in report.observed_facts}
+    assert facts["Computer"] == "WS-LAB-042.lab.local"
+    assert "-EncodedCommand" in facts["CommandLine"]
+
+
+def test_benign_admin_script_from_task_scheduler():
+    alert = sample_alert("sysmon_benign_admin.json")
+    assert classify_alert(alert) == "admin_script"
+    report = analyze(alert)
+    assert not report.abstained
+    assert report.hypotheses[0].confidence == "low"
+    assert "probably legitimate admin activity" in report.summary.en
+    assert "activité d'administration légitime" in report.summary.fr
+    assert report.benign_alternatives
+    actions = " ".join(r.action.en for r in report.recommendations)
+    assert "Get-DiskReport.ps1" in actions and "LAB\\adm-it01" in actions
+    # Nothing from the Office template may leak into this report.
+    everything = report.model_dump_json()
+    assert "Office" not in everything and "WINWORD" not in everything
+
+
+def test_unknown_alert_abstains_with_a_reason():
+    report = analyze({"EventID": 3, "DestinationIp": "203.0.113.7", "Image": "C:\\Tools\\app.exe"})
+    assert report.abstained is True
+    assert report.abstention_reason
+    assert report.hypotheses == []
+    assert all(r.requires_analyst_approval for r in report.recommendations)
+
+
+def test_encoded_powershell_without_office_is_still_suspicious():
+    alert = {"Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+             "CommandLine": "powershell -enc SQBFAFgA", "ParentImage": "C:\\Windows\\explorer.exe"}
+    report = analyze(alert)
+    assert classify_alert(alert) == "office_powershell"
+    assert "Office" not in report.summary.en  # the text adapts to the real parent
+
+
+def test_execution_policy_flag_is_not_mistaken_for_encoding():
+    alert = {"Image": "powershell.exe", "CommandLine": "powershell -ExecutionPolicy Bypass -File C:\\Scripts\\x.ps1",
+             "ParentImage": "C:\\Windows\\System32\\svchost.exe", "ParentCommandLine": "svchost.exe -k netsvcs -s Schedule"}
+    assert classify_alert(alert) == "admin_script"
+
+
+def test_non_sysmon_json_keeps_simple_fields_as_facts():
+    report = analyze({"host": "srv-01", "event": "login_failed", "_comment": "skip me", "nested": {"a": 1}})
+    assert {f.field for f in report.observed_facts} == {"host", "event"}

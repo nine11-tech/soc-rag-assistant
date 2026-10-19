@@ -169,6 +169,281 @@ def analyze(alert: dict[str, Any], source: str, language: str) -> dict[str, Any]
 
 
 # ---------------------------------------------------------------------------
+# Chat: input detection, history, requests
+# ---------------------------------------------------------------------------
+
+# Same limits as the API (src/api/schemas.py). The UI checks them first so
+# the analyst gets a clear message instead of a 422.
+MAX_QUESTION_CHARS = 1000
+MAX_HISTORY_TURNS = 10
+MAX_TURN_CHARS = 2000
+
+
+def detect_input(text: str) -> dict[str, Any]:
+    """Decide what the analyst typed in the chat box.
+
+    Returns one of:
+      {"kind": "empty"}
+      {"kind": "alert", "alert": {...}}           valid JSON object -> /analyze
+      {"kind": "invalid_json", "message": "..."}  looks like JSON but is broken
+      {"kind": "too_long"}                        question over the limit
+      {"kind": "question", "question": "..."}     anything else -> /chat
+    """
+    stripped = text.strip()
+    if not stripped:
+        return {"kind": "empty"}
+    if stripped[0] in "{[":  # it looks like JSON: never send it as a question
+        try:
+            return {"kind": "alert", "alert": parse_alert_text(stripped)}
+        except ValueError as exc:
+            return {"kind": "invalid_json", "message": str(exc)}
+    if len(stripped) > MAX_QUESTION_CHARS:
+        return {"kind": "too_long"}
+    return {"kind": "question", "question": stripped}
+
+
+def history_from_messages(messages: list[dict[str, Any]], language: str) -> list[dict[str, str]]:
+    """Turn the chat messages into short {role, text} turns for /chat.
+
+    Alerts and full reports are NOT resent as history (the report is sent
+    separately); they become short markers. Errors and notices are skipped.
+    """
+    lang = language if language in ("fr", "en") else "en"
+    turns = []
+    for message in messages:
+        kind = message.get("kind")
+        if kind == "alert":
+            turns.append({"role": "analyst", "text": "[alert submitted]"})
+        elif kind == "question":
+            turns.append({"role": "analyst", "text": message["text"]})
+        elif kind == "report":
+            turns.append({"role": "assistant", "text": "[report] " + message["report"]["summary"][lang]})
+        elif kind == "answer":
+            turns.append({"role": "assistant", "text": message["answer"][lang]})
+    return turns
+
+
+def trim_history(
+    turns: list[dict[str, str]],
+    max_turns: int = MAX_HISTORY_TURNS,
+    max_chars: int = MAX_TURN_CHARS,
+) -> list[dict[str, str]]:
+    """Keep only the last `max_turns` turns, each cut to `max_chars` characters."""
+    recent = turns[-max_turns:] if max_turns > 0 else []
+    return [{"role": t["role"], "text": t["text"][:max_chars]} for t in recent]
+
+
+def build_chat_request(
+    conversation_id: str,
+    report: dict[str, Any],
+    question: str,
+    language: str,
+    history: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Build the JSON body for POST /chat (history is trimmed to the limits)."""
+    return {
+        "conversation_id": conversation_id,
+        "report": report,
+        "question": question,
+        "language": language,
+        "history": trim_history(history),
+    }
+
+
+def chat(
+    conversation_id: str,
+    report: dict[str, Any],
+    question: str,
+    language: str,
+    history: list[dict[str, str]],
+) -> dict[str, Any]:
+    body = build_chat_request(conversation_id, report, question, language, history)
+    return call_api("POST", "/chat", body)
+
+
+# ---------------------------------------------------------------------------
+# Suggested next questions
+# ---------------------------------------------------------------------------
+#
+# Each suggestion has FR/EN text, the report topic it is about (the same
+# topic the API's /chat returns for that text; a test checks this), and the
+# report field it needs (no "Could it be benign?" if the report lists no
+# benign alternative). "{mitre}" is replaced by the first checked MITRE id.
+
+SUGGESTIONS = {
+    "why":        {"topic": "hypotheses", "needs": "hypotheses",
+                   "en": "Why {mitre}?", "fr": "Pourquoi {mitre} ?"},
+    "evidence":   {"topic": "hypotheses", "needs": "hypotheses",
+                   "en": "Which evidence supports {mitre}?", "fr": "Quelles preuves soutiennent {mitre} ?"},
+    "missing":    {"topic": "missing", "needs": "missing_evidence",
+                   "en": "What is missing?", "fr": "Que manque-t-il ?"},
+    "verify":     {"topic": "verify", "needs": "missing_evidence",
+                   "en": "How do I check that?", "fr": "Comment vérifier cela ?"},
+    "confidence": {"topic": "confidence", "needs": "hypotheses",
+                   "en": "Does it change the confidence?", "fr": "Est-ce que cela change la confiance ?"},
+    "first":      {"topic": "recommendations", "needs": "recommendations",
+                   "en": "What should I do first?", "fr": "Que faire en premier ?"},
+    "escalate":   {"topic": "recommendations", "needs": "recommendations",
+                   "en": "Should I escalate?", "fr": "Faut-il escalader ?"},
+    "benign":     {"topic": "benign", "needs": "benign_alternatives",
+                   "en": "Could it be benign?", "fr": "Est-ce que cela peut être bénin ?"},
+    "impact":     {"topic": "impact", "needs": None,
+                   "en": "What is the impact?", "fr": "Quel est l'impact ?"},
+    # Not a question for /chat: the UI shows the current report again.
+    "show_report": {"topic": "report", "needs": None, "action": True,
+                    "en": "Show the report again", "fr": "Afficher à nouveau le rapport"},
+}
+
+# "Show the report again" is offered only when the report is far enough up.
+SHOW_REPORT_AFTER_MESSAGES = 3
+
+# What makes sense next, depending on what the last answer was about.
+# "report" = just after the incident report (the briefing).
+NEXT_SUGGESTIONS = {
+    "report":          ["why", "missing", "first", "benign"],
+    "summary":         ["why", "missing", "first", "benign"],
+    "hypotheses":      ["evidence", "confidence", "missing", "benign"],
+    "missing":         ["verify", "confidence", "first", "benign"],
+    "verify":          ["confidence", "first", "escalate", "impact"],
+    "confidence":      ["verify", "benign", "first", "impact"],
+    "benign":          ["verify", "confidence", "first", "missing"],
+    "recommendations": ["escalate", "impact", "verify", "missing"],
+    "impact":          ["first", "escalate", "why", "missing"],
+}
+
+MAX_SUGGESTIONS = 4
+
+
+def _normalize(text: str) -> str:
+    """Lowercase, letters and digits only: 'Why T1059.001 ?' -> 'whyt1059001'."""
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+
+def suggestion_text(suggestion_id: str, report: dict[str, Any], language: str) -> str:
+    """The suggestion in 'fr' or 'en', with {mitre} filled in.
+
+    Only a MITRE id that matches T#### / T####.### is ever inserted (the text
+    becomes a button label), otherwise a neutral phrase is used.
+    """
+    lang = language if language in ("fr", "en") else "en"
+    hypotheses = report.get("hypotheses") or []
+    first_id = hypotheses[0].get("mitre_id", "") if hypotheses else ""
+    if MITRE_ID_RE.match(first_id):
+        mitre = first_id
+    else:
+        mitre = "cette technique" if lang == "fr" else "this technique"
+    return SUGGESTIONS[suggestion_id][lang].format(mitre=mitre)
+
+
+def suggest_questions(
+    report: dict[str, Any],
+    messages: list[dict[str, Any]],
+    context: str,
+) -> list[str]:
+    """Pick 3-4 suggestion ids that make sense next for THIS report and conversation.
+
+    - `context` is the topic of the last answer ("report" after the briefing).
+    - Never suggests a question already asked (same id, or same text in
+      FR or EN, ignoring case and punctuation).
+    - Prefers topics not answered yet; only if fewer than 3 remain, it allows
+      new wording on a topic already covered.
+    - Skips suggestions the report cannot answer (e.g. no benign alternative).
+    """
+    asked_ids = {m.get("suggestion_id") for m in messages if m.get("kind") == "question"}
+    asked_texts = {_normalize(m["text"]) for m in messages if m.get("kind") == "question"}
+    used_topics = {m.get("topic") for m in messages if m.get("kind") == "answer"}
+
+    def already_asked(sid: str) -> bool:
+        if sid in asked_ids:
+            return True
+        return any(_normalize(suggestion_text(sid, report, lang)) in asked_texts for lang in ("fr", "en"))
+
+    def applicable(sid: str) -> bool:
+        needs = SUGGESTIONS[sid]["needs"]
+        return needs is None or bool(report.get(needs))
+
+    # Preferred order: what fits the context first, then everything else.
+    questions = [sid for sid in SUGGESTIONS if not SUGGESTIONS[sid].get("action")]
+    candidates = list(dict.fromkeys(NEXT_SUGGESTIONS.get(context, NEXT_SUGGESTIONS["report"]) + questions))
+    allowed = [sid for sid in candidates if applicable(sid) and not already_asked(sid)]
+
+    picked = [sid for sid in allowed if SUGGESTIONS[sid]["topic"] not in used_topics]
+    if len(picked) < 3:  # top up with new wording on topics already covered
+        picked += [sid for sid in allowed if sid not in picked]
+
+    # "Show the report again" takes the last slot once the report is
+    # at least SHOW_REPORT_AFTER_MESSAGES messages up (it may come back later).
+    if report and messages_since_report(messages) >= SHOW_REPORT_AFTER_MESSAGES:
+        return picked[:MAX_SUGGESTIONS - 1] + ["show_report"]
+    return picked[:MAX_SUGGESTIONS]
+
+
+def messages_since_report(messages: list[dict[str, Any]]) -> int:
+    """How many messages came after the last time a report was shown."""
+    for position in range(len(messages) - 1, -1, -1):
+        if messages[position].get("kind") == "report":
+            return len(messages) - 1 - position
+    return len(messages)
+
+
+def is_show_report_request(text: str) -> bool:
+    """True if the analyst typed (or clicked) 'Show the report again' in FR or EN."""
+    wanted = {_normalize(SUGGESTIONS["show_report"][lang]) for lang in ("fr", "en")}
+    return _normalize(text) in wanted
+
+
+# ---------------------------------------------------------------------------
+# Compact display helpers
+# ---------------------------------------------------------------------------
+
+# Where to find each card field: Sysmon names first, then common JSON names.
+CARD_FIELDS = {
+    "host": ["Computer", "ComputerName", "host", "hostname", "device"],
+    "process": ["Image", "process", "process_name", "ProcessName"],
+    "user": ["User", "user", "username", "UserName", "account"],
+    "time": ["UtcTime", "timestamp", "@timestamp", "time", "TimeCreated"],
+}
+MAX_CARD_CHARS = 80
+
+
+def alert_card(alert: dict[str, Any]) -> dict[str, str]:
+    """host / process / user / time read from the alert, '-' when missing.
+
+    For the process only the file name is kept: 'C:\\...\\powershell.exe' -> 'powershell.exe'.
+    """
+    lowered = {str(k).lower(): v for k, v in alert.items()}
+    card = {}
+    for name, keys in CARD_FIELDS.items():
+        value = next((lowered[k.lower()] for k in keys
+                      if isinstance(lowered.get(k.lower()), (str, int, float)) and str(lowered[k.lower()]).strip()), None)
+        text = str(value) if value is not None else "-"
+        if name == "process":
+            text = text.replace("/", "\\").rsplit("\\", 1)[-1]
+        card[name] = text[:MAX_CARD_CHARS]
+    return card
+
+
+SOURCE_NAMES = {"attack": "MITRE ATT&CK", "sigma": "Sigma"}
+
+
+def sources_line(sources: list[dict[str, str]], labels: dict[str, str]) -> str:
+    """'Source: MITRE ATT&CK T1059.001' (unverified Sigma rules are marked)."""
+    items = []
+    for source in sources:
+        item = f"{SOURCE_NAMES.get(source['type'], source['type'])} {source['id']}"
+        if source.get("version") == "unverified":
+            item += f" ({labels['unverified']})"
+        items.append(item)
+    label = labels["source_one"] if len(items) == 1 else labels["source_many"]
+    return f"{label} {' · '.join(items)}"
+
+
+def sources_as_text(sources: list[dict[str, str]]) -> str:
+    """Sources as aligned monospace lines: 'attack  T1059.001  fake-0'."""
+    return "\n".join(f"{s['type']:<8}{s['id']:<18}{s['version']}" for s in sources)
+
+
+# ---------------------------------------------------------------------------
 # Formatting the report
 # ---------------------------------------------------------------------------
 
