@@ -21,8 +21,9 @@ python -m venv .venv
 # 2. Installer les dépendances épinglées
 pip install -r requirements.txt
 
-# 3. Lancer l'API (pipeline factice par défaut : PIPELINE=fake)
+# 3. Lancer l'API (moteurs factices par défaut : PIPELINE=fake, RETRIEVER=fake)
 $env:PIPELINE = "fake"
+$env:RETRIEVER = "fake"
 uvicorn src.api.main:app --reload
 # Documentation interactive : http://127.0.0.1:8000/docs
 
@@ -35,7 +36,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
 pytest -v
 ```
 
-Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (alerte → rapport d'incident `{fr, en}`) et `POST /chat` (question sur un rapport). Aucune autre route : l'API n'a aucun outil d'action SOC et chaque recommandation exige la validation d'un analyste.
+Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (alerte → rapport d'incident `{fr, en}`), `POST /chat` (question sur un rapport) et `POST /retrieve` (recherche de documents ATT&CK / Sigma liés à une alerte ou à un texte ; retriever factice `RETRIEVER=fake` sur un petit corpus fixe, en attendant S3-01). Aucune autre route : l'API n'a aucun outil d'action SOC et chaque recommandation exige la validation d'un analyste.
 
 **Le contrat complet** — champs, limites, codes d'erreur, règles FR/EN, règles de sécurité, exemples réels et proposition `POST /retrieve` — est dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md) (v0.2, brouillon en attente d'approbation SecOps / ML / Développement). Ses exemples sont générés par `python scripts/contract_examples.py --write` et vérifiés par `tests/contracts/test_triage_api_doc.py`.
 

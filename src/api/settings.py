@@ -17,8 +17,9 @@ class Settings:
     max_alert_bytes: int = 64 * 1024      # body size of POST /analyze (64 KB)
     max_chat_bytes: int = 256 * 1024      # body size of POST /chat (256 KB)
     max_question_chars: int = 1000        # length of a chat question
+    max_query_chars: int = 1000           # length of a /retrieve query (and of a query built from an alert)
     max_json_depth: int = 20              # nesting levels of a request body
-    analyze_timeout_seconds: float = 30.0  # time allowed for the pipeline / chat engine
+    analyze_timeout_seconds: float = 30.0  # time allowed for the pipeline / chat engine / retriever
 
 
 # Environment variable -> Settings field, and the type of its value.
@@ -26,6 +27,7 @@ ENV_VARIABLES = {
     "MAX_ALERT_BYTES": ("max_alert_bytes", int),
     "MAX_CHAT_BYTES": ("max_chat_bytes", int),
     "MAX_QUESTION_CHARS": ("max_question_chars", int),
+    "MAX_QUERY_CHARS": ("max_query_chars", int),
     "MAX_JSON_DEPTH": ("max_json_depth", int),
     "ANALYZE_TIMEOUT_SECONDS": ("analyze_timeout_seconds", float),
 }

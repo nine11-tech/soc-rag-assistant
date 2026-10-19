@@ -13,7 +13,8 @@ In the doc, each generated example follows a marker:
     ```json
     ...
     ```
-Markers this script does not know (the /retrieve proposal) are left as they are.
+Generated Markdown tables sit between <!-- debut: name --> and <!-- fin: name -->.
+Markers this script does not know are left as they are.
 """
 
 import json
@@ -28,6 +29,7 @@ sys.path.insert(0, str(ROOT))  # so "src..." can be imported when run as a scrip
 from fastapi.testclient import TestClient  # noqa: E402
 
 from src.api.main import app  # noqa: E402
+from src.api.retriever import FakeRetriever  # noqa: E402
 from src.ui import helpers  # noqa: E402  (verdict rule and FR labels, no Streamlit)
 
 DOC = ROOT / "docs" / "contracts" / "triage-api.md"
@@ -36,11 +38,17 @@ SAMPLES_DIR = ROOT / "data" / "samples"
 ANALYZE_SAMPLE = "sysmon_suspicious_powershell.json"  # fills every list, ATT&CK + Sigma sources
 ABSTAIN_SAMPLE = "sysmon_network_unknown.json"        # abstains: shows abstention_reason {fr, en}
 CHAT_QUESTION = "Quelles preuves manquent ?"
+RETRIEVE_REQUEST = {"query": "powershell.exe -EncodedCommand lancé par WINWORD.EXE", "top_k": 3,
+                    "sources": ["attack", "sigma"]}
 
 # A generated example: the marker line, then a ```json block.
 EXAMPLE_RE = re.compile(r"<!-- exemple: (?P<name>[\w-]+) -->\n```json\n(?P<body>.*?)\n```", re.DOTALL)
-TABLE_RE = re.compile(r"(<!-- debut: tableau-echantillons -->)(?P<body>.*?)(<!-- fin: tableau-echantillons -->)",
-                      re.DOTALL)
+
+
+def table_re(name: str) -> re.Pattern:
+    """A generated Markdown table sits between <!-- debut: name --> and <!-- fin: name -->."""
+    return re.compile(rf"(<!-- debut: {name} -->)(?P<body>.*?)(<!-- fin: {name} -->)", re.DOTALL)
+
 
 # New on every call: kept from the doc when it already has them, so that
 # running the script again only changes the doc when the code changed.
@@ -90,6 +98,11 @@ def build_examples(previous: dict[str, Any] | None = None) -> dict[str, Any]:
         "chat-response": chat_response,
         "error-invalid_alert": client.post("/analyze", json=bad_language).json(),
         "error-payload_too_large": client.post("/analyze", json=too_big).json(),
+        "retrieve-request": RETRIEVE_REQUEST,
+        "retrieve-response": client.post("/retrieve", json=RETRIEVE_REQUEST).json(),
+        # Both query and alert: refused. (The part after the code says which route.)
+        "error-invalid_alert-retrieve": client.post(
+            "/retrieve", json={"query": "powershell", "alert": {"EventID": 1}}).json(),
     }
 
 
@@ -110,20 +123,39 @@ def samples_table() -> str:
     return "\n".join(rows)
 
 
+def corpus_table() -> str:
+    """Markdown table: every document of the fake corpus (src/api/fake_corpus.py)."""
+    rows = ["| Type | ID | Nom ou titre | Tactiques ATT&CK / étiquettes Sigma | `version` | Statut | Lien |",
+            "| --- | --- | --- | --- | --- | --- | --- |"]
+    for doc in FakeRetriever().documents:
+        status = doc["verification_status"] or "—"
+        link = f"<{doc['link']}>" if doc["link"] else "—"
+        rows.append(f"| {doc['type']} | `{doc['id']}` | {doc['title']} | {', '.join(doc['tags'])} "
+                    f"| `{doc['version']}` | {status} | {link} |")
+    return "\n".join(rows)
+
+
+def build_tables() -> dict[str, str]:
+    """Every generated table, by marker name."""
+    return {"tableau-echantillons": samples_table(), "tableau-corpus": corpus_table()}
+
+
 def render(value: Any) -> str:
     return json.dumps(value, indent=2, ensure_ascii=False)
 
 
-def update_doc(text: str, examples: dict[str, Any], table: str) -> str:
-    """Replace every known example and the samples table; keep everything else."""
+def update_doc(text: str, examples: dict[str, Any], tables: dict[str, str]) -> str:
+    """Replace every known example and table; keep everything else."""
     def replace(match: re.Match) -> str:
         name = match.group("name")
         if name not in examples:
-            return match.group(0)  # e.g. the /retrieve proposal: written by hand on purpose
+            return match.group(0)  # unknown marker: left as written
         return f"<!-- exemple: {name} -->\n```json\n{render(examples[name])}\n```"
 
     text = EXAMPLE_RE.sub(replace, text)
-    return TABLE_RE.sub(lambda m: f"{m.group(1)}\n{table}\n{m.group(3)}", text)
+    for name, table in tables.items():
+        text = table_re(name).sub(lambda m: f"{m.group(1)}\n{table}\n{m.group(3)}", text)
+    return text
 
 
 def doc_examples(text: str) -> dict[str, Any]:
@@ -133,15 +165,16 @@ def doc_examples(text: str) -> dict[str, Any]:
 
 def main() -> None:
     text = DOC.read_text(encoding="utf-8") if DOC.exists() else ""
-    examples, table = build_examples(doc_examples(text)), samples_table()
+    examples, tables = build_examples(doc_examples(text)), build_tables()
     if "--write" in sys.argv:
-        DOC.write_text(update_doc(text, examples, table), encoding="utf-8")
+        DOC.write_text(update_doc(text, examples, tables), encoding="utf-8")
         print(f"Updated {DOC.relative_to(ROOT)}")
         return
     sys.stdout.reconfigure(encoding="utf-8")
     for name, value in examples.items():
         print(f"<!-- exemple: {name} -->\n```json\n{render(value)}\n```\n")
-    print(table)
+    for table in tables.values():
+        print(table + "\n")
 
 
 if __name__ == "__main__":

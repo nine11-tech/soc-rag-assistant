@@ -4,10 +4,11 @@ These models are the "contract" between the API and its users (UI, tests,
 other teams). The real RAG pipeline must keep returning this same shape.
 """
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .settings import get_settings
 
@@ -17,6 +18,15 @@ from .settings import get_settings
 # A MITRE ATT&CK technique id: "T" + 4 digits, optionally "." + 3 digits.
 # Examples: T1059 (technique) or T1059.001 (sub-technique).
 MITRE_ID_PATTERN = r"^T\d{4}(\.\d{3})?$"
+
+
+def attack_link(mitre_id: str) -> str:
+    """Official page of a technique: sub-techniques use a slash.
+
+    T1059      -> https://attack.mitre.org/techniques/T1059/
+    T1059.001  -> https://attack.mitre.org/techniques/T1059/001/
+    """
+    return "https://attack.mitre.org/techniques/" + mitre_id.replace(".", "/") + "/"
 
 
 # ---------------------------------------------------------------------------
@@ -162,3 +172,109 @@ class ChatResponse(BaseModel):
         "summary", "hypotheses", "missing", "verify", "confidence",
         "benign", "recommendations", "impact", "other",
     ] = "other"
+
+
+# ---------------------------------------------------------------------------
+# Knowledge search (POST /retrieve, S3-07)
+# ---------------------------------------------------------------------------
+
+MAX_TOP_K = 20
+DEFAULT_TOP_K = 5
+ALL_SOURCES: list[Literal["attack", "sigma"]] = ["attack", "sigma"]
+
+
+class RetrieveRequest(BaseModel):
+    """Body of POST /retrieve: search the knowledge base for a text OR an alert.
+
+    Unknown fields are refused (a typo like "topK" must not be silently
+    ignored). The query and the alert are untrusted data: they are only
+    used as search text, never executed.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: str | None = None
+    alert: dict[str, Any] | None = None
+    # strict: "5", 1.5 or true are refused instead of being converted.
+    top_k: int = Field(default=DEFAULT_TOP_K, ge=1, le=MAX_TOP_K, strict=True)
+    sources: list[Literal["attack", "sigma"]] = Field(default_factory=lambda: list(ALL_SOURCES), min_length=1)
+
+    @field_validator("query")
+    @classmethod
+    def check_query(cls, query: str | None) -> str | None:
+        if query is None:
+            return None
+        if not query.strip():
+            raise ValueError("query is empty")
+        if len(query) > get_settings().max_query_chars:
+            raise ValueError("query is too long")
+        return query
+
+    @field_validator("sources")
+    @classmethod
+    def unique_sources(cls, sources: list[str]) -> list[str]:
+        return list(dict.fromkeys(sources))  # ["attack", "attack"] -> ["attack"]
+
+    @model_validator(mode="after")
+    def query_or_alert(self) -> "RetrieveRequest":
+        if (self.query is None) == (self.alert is None):
+            raise ValueError("send exactly one of 'query' or 'alert'")
+        return self
+
+
+class RetrieveResult(BaseModel):
+    """One document found by the search.
+
+    type / id / version are the same fields as Source, so a result can be
+    cited in report.sources as it is (see as_source()).
+    """
+
+    rank: int = Field(ge=1)
+    type: Literal["attack", "sigma"]
+    id: str
+    version: str
+    title: str
+    score: float  # higher = more relevant; the scale depends on the retriever (no fixed threshold yet)
+    snippet: str
+    tags: list[str]
+    link: str | None = None
+    verification_status: Literal["verified", "unverified"] | None = None  # Sigma only
+    limitations: str | None = None                                       # Sigma only
+
+    @model_validator(mode="after")
+    def check_by_type(self) -> "RetrieveResult":
+        if self.type == "attack":
+            if not re.fullmatch(MITRE_ID_PATTERN, self.id):
+                raise ValueError("ATT&CK result needs a MITRE id")
+            if self.link is not None and self.link != attack_link(self.id):
+                raise ValueError("ATT&CK link must be the official attack.mitre.org page")
+            if self.verification_status is not None or self.limitations is not None:
+                raise ValueError("verification_status and limitations are for Sigma rules only")
+        else:
+            if self.verification_status is None:
+                raise ValueError("Sigma result needs a verification_status")
+            if self.link is not None:
+                raise ValueError("no permitted Sigma link yet (open question Q2)")
+        return self
+
+    def as_source(self) -> Source:
+        """This result as a report citation."""
+        return Source(type=self.type, id=self.id, version=self.version)
+
+
+class RetrieveResponse(BaseModel):
+    """Answer of POST /retrieve: ranked results, best first."""
+
+    query_used: str          # the text really searched (explainable query)
+    corpus_version: str
+    attack_version: str | None = None  # frozen ATT&CK version, None until chosen (Q1)
+    results: list[RetrieveResult]
+
+    @model_validator(mode="after")
+    def ranked_best_first(self) -> "RetrieveResponse":
+        if [r.rank for r in self.results] != list(range(1, len(self.results) + 1)):
+            raise ValueError("ranks must be 1, 2, 3...")
+        scores = [r.score for r in self.results]
+        if scores != sorted(scores, reverse=True):
+            raise ValueError("results must be sorted best first")
+        return self

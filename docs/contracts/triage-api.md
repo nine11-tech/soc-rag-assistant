@@ -32,7 +32,7 @@ Comment relire : chaque exemple JSON ci-dessous est **produit par le code réel*
 5. [Erreurs et limites](#5-erreurs-et-limites)
 6. [Règles FR/EN](#6-règles-fren)
 7. [Règles de sécurité](#7-règles-de-sécurité)
-8. [PROPOSITION — `POST /retrieve` (S3-07)](#8-proposition--post-retrieve-s3-07)
+8. [`POST /retrieve` (S3-07)](#8-post-retrieve-s3-07)
 9. [Questions ouvertes pour l'équipe data](#9-questions-ouvertes-pour-léquipe-data)
 10. [Historique des versions](#10-historique-des-versions)
 
@@ -43,7 +43,7 @@ Comment relire : chaque exemple JSON ci-dessous est **produit par le code réel*
 - L'API écoute uniquement sur `127.0.0.1` ; elle n'appelle aucun service externe et n'exécute aucune commande.
 - Toutes les requêtes et réponses sont en JSON (`Content-Type: application/json`, UTF-8).
 - L'API ne stocke rien : pas de base de données, pas de session. Le client renvoie le rapport complet à chaque question de chat.
-- Aujourd'hui, le moteur est **factice** (`PIPELINE=fake`) : règles simples et textes modèles, sans LLM ni base vectorielle. Le futur pipeline RAG (S4-07, `src/api/analyze.py`) devra renvoyer **exactement le même format**.
+- Aujourd'hui, les moteurs sont **factices** (`PIPELINE=fake`, `RETRIEVER=fake`) : règles simples, textes modèles et petit corpus fixe, sans LLM ni base vectorielle. Le futur pipeline RAG (S4-07, `src/api/analyze.py`) devra renvoyer **exactement le même format**.
 
 ## 2. Points d'accès
 
@@ -53,6 +53,7 @@ Comment relire : chaque exemple JSON ci-dessous est **produit par le code réel*
 | `GET` | `/version` | versions du modèle, du prompt et du corpus utilisés |
 | `POST` | `/analyze` | analyser une alerte et renvoyer un rapport d'incident |
 | `POST` | `/chat` | répondre à une question sur un rapport existant |
+| `POST` | `/retrieve` | rechercher des documents ATT&CK / Sigma liés à une alerte ou à un texte (section 8) |
 
 Il n'existe aucune autre route (hors documentation `/docs`, `/redoc`, `/openapi.json`). En particulier, **aucune route d'action** (isolement, blocage, suppression, exécution).
 
@@ -657,7 +658,7 @@ Les messages sont des textes fixes : une erreur ne renvoie **jamais** le contenu
 | HTTP | `code` | Quand |
 | --- | --- | --- |
 | 400 | `invalid_json` | corps vide, JSON cassé ou UTF-8 invalide |
-| 422 | `invalid_alert` | JSON valide mais structure incorrecte : champ manquant ou mal typé, `source`/`language` inconnus, question trop longue, imbrication trop profonde, rapport invalide dans `/chat` |
+| 422 | `invalid_alert` | JSON valide mais structure incorrecte : champ manquant ou mal typé, `source`/`language` inconnus, question trop longue, imbrication trop profonde, rapport invalide dans `/chat`, requête `/retrieve` invalide (section 8.1) |
 | 413 | `payload_too_large` | corps plus grand que la limite de la route (taille annoncée **ou** octets réellement reçus) |
 | 415 | `unsupported_media_type` | `Content-Type` autre que `application/json` (`; charset=utf-8` accepté) |
 | 504 | `timeout` | le pipeline ou le chat dépasse `ANALYZE_TIMEOUT_SECONDS` |
@@ -669,11 +670,12 @@ Limites, réglables par variables d'environnement ([`src/api/settings.py`](../..
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `MAX_ALERT_BYTES` | `65536` (64 Ko) | taille max du corps de `POST /analyze` |
+| `MAX_ALERT_BYTES` | `65536` (64 Ko) | taille max du corps de `POST /analyze` et de `POST /retrieve` |
 | `MAX_CHAT_BYTES` | `262144` (256 Ko) | taille max du corps de `POST /chat` |
-| `MAX_QUESTION_CHARS` | `1000` | longueur max de `question` |
+| `MAX_QUESTION_CHARS` | `1000` | longueur max de `question` (`/chat`) |
+| `MAX_QUERY_CHARS` | `1000` | longueur max de `query` (`/retrieve`) et du texte construit à partir d'une alerte |
 | `MAX_JSON_DEPTH` | `20` | niveaux d'imbrication max du corps (l'objet racine compte pour 1) |
-| `ANALYZE_TIMEOUT_SECONDS` | `30` | durée max du pipeline / du chat ; l'interface attend 5 s de plus |
+| `ANALYZE_TIMEOUT_SECONDS` | `30` | durée max du pipeline, du chat ou de la recherche ; l'interface attend 5 s de plus |
 
 Limites fixes de `/chat` : `history` ≤ 10 tours, chaque `text` ≤ 2000 caractères.
 
@@ -730,55 +732,70 @@ Exemple réel — alerte de 70 000 caractères :
 5. **Pas d'identifiant MITRE inventé.** Le format est contrôlé (`^T\d{4}(\.\d{3})?$`) ; le contrôle d'existence dans ATT&CK (liste d'identifiants autorisés) est prévu ensuite.
 6. **Abstention plutôt qu'invention.** Quand les preuves manquent, le rapport s'abstient (`abstained: true`, aucune hypothèse, aucune source inventée).
 
-## 8. PROPOSITION — `POST /retrieve` (S3-07)
+## 8. `POST /retrieve` (S3-07)
 
-> **PROPOSITION — non implémentée.** Cette section est soumise à l'approbation des trois équipes ; elle n'existe pas dans le code. Les exemples ci-dessous sont **illustratifs** (écrits à la main, aucune donnée réelle) : seuls les champs de citation sont vérifiés par les tests.
+> **IMPLÉMENTÉ avec un retriever factice — approbation du contrat en attente.** La route existe dans le code (`RETRIEVER=fake`, [`src/api/retriever.py`](../../src/api/retriever.py)) et suit cette section. Les exemples ci-dessous sont **produits par le code réel**, comme ceux des sections 2 et 5. Le vrai moteur de recherche (S3-01, équipe data) remplacera le retriever factice sans changer ce format.
 
 Rôle : rechercher, dans le corpus indexé (ATT&CK + Sigma), les documents liés à une alerte ou à un texte. Livrable S3-07 : `src/api/` + `tests/api/` ; s'appuie sur S3-01 (recherche vectorielle), S2-10 (découpage et métadonnées), S2-05 (manifeste Sigma) et S3-03 (liens MITRE/Sigma et provenance).
 
-Requête proposée :
+### 8.1 Requête
+
+Modèle `RetrieveRequest` :
 
 | Champ | Type | Obligatoire | Valeurs / limites |
 | --- | --- | --- | --- |
-| `query` | chaîne | l'un des deux | texte libre, 1 à 1000 caractères |
-| `alert` | objet JSON | l'un des deux | alerte brute, mêmes règles que `/analyze` ; la requête de recherche est construite à partir de ses champs (S3-04) |
-| `top_k` | entier | non (défaut `5`) | de 1 à 20 |
-| `sources` | liste de chaînes | non (défaut `["attack", "sigma"]`) | `"attack"` et/ou `"sigma"` |
+| `query` | chaîne | l'un des deux | texte libre, 1 à 1000 caractères (`MAX_QUERY_CHARS`), pas uniquement des espaces |
+| `alert` | objet JSON | l'un des deux | alerte brute ; la requête de recherche est construite à partir de ses champs (voir 8.3) |
+| `top_k` | entier | non (défaut `5`) | de 1 à 20 ; un vrai entier (`"5"`, `1.5` ou `true` sont refusés) |
+| `sources` | liste de chaînes | non (défaut `["attack", "sigma"]`) | `"attack"` et/ou `"sigma"`, au moins une ; un doublon est compté une fois |
+| *(corps entier)* | | | ≤ 64 Ko (`MAX_ALERT_BYTES`, comme `/analyze`), ≤ 20 niveaux d'imbrication |
 
-Exactement un des deux champs `query` ou `alert` doit être présent ; sinon `422 invalid_alert`. Mêmes limites de taille et de profondeur que `/analyze` (64 Ko, 20 niveaux), même format d'erreur (section 5).
+Règles :
+
+- Exactement un des deux champs `query` ou `alert` doit être présent.
+- Un champ inconnu est **refusé** (une faute de frappe comme `"topK"` ne doit pas être ignorée en silence). C'est propre à `/retrieve` pour l'instant (question Q12).
+- Toute requête invalide donne `422 invalid_alert` (code partagé avec les autres routes ; un code plus général est la question Q11). Les contrôles de la section 5 s'appliquent aussi : `400`, `413`, `415`, `504`, `500`.
 
 <!-- exemple: retrieve-request -->
 ```json
 {
   "query": "powershell.exe -EncodedCommand lancé par WINWORD.EXE",
   "top_k": 3,
-  "sources": ["attack", "sigma"]
+  "sources": [
+    "attack",
+    "sigma"
+  ]
 }
 ```
 
-Réponse proposée :
+### 8.2 Réponse
+
+Modèle `RetrieveResponse` :
 
 | Champ | Type | Description |
 | --- | --- | --- |
 | `query_used` | chaîne | le texte réellement recherché (la requête doit rester explicable, S3-04) |
 | `corpus_version` | chaîne | version du corpus indexé (même valeur que `pipeline_version.corpus_version`) |
 | `attack_version` | chaîne ou `null` | version ATT&CK figée (ex. `"v17"`), `null` tant qu'elle n'est pas choisie (Q1) |
-| `results` | liste | résultats classés, **le meilleur en premier** |
-| `results[].rank` | entier | 1, 2, 3… |
-| `results[].type` | chaîne | `"attack"` ou `"sigma"` — **mêmes valeurs que `Source.type`** |
-| `results[].id` | chaîne | identifiant du document — **même champ que `Source.id`** |
-| `results[].version` | chaîne | version du document — **même champ que `Source.version`** |
-| `results[].title` | chaîne | nom de la technique ou titre de la règle |
-| `results[].score` | nombre | pertinence (voir ci-dessous) |
-| `results[].snippet` | chaîne | court extrait du document indexé |
-| `results[].tags` | liste de chaînes | tactiques ATT&CK ou étiquettes Sigma (`attack.t1059.001`…) |
-| `results[].link` | chaîne ou `null` | lien **autorisé** uniquement : `https://attack.mitre.org/...` pour ATT&CK ; pour Sigma, le dépôt choisi par l'équipe data (Q2), sinon `null` |
-| `results[].verification_status` | chaîne ou `null` | Sigma uniquement (S2-05) : `"verified"` ou `"unverified"` ; `null` pour ATT&CK |
-| `results[].limitations` | chaîne ou `null` | Sigma uniquement (S2-05) : limites connues de la règle |
+| `results` | liste de `RetrieveResult` | résultats classés, **le meilleur en premier** ; liste vide si rien ne correspond |
 
-**Cohérence avec les citations du rapport.** Un résultat de `/retrieve` porte les trois mêmes champs `type`, `id`, `version` qu'une `Source` du rapport : un résultat cité se copie donc tel quel dans `report.sources`, sans conversion. Le rapport ne doit citer que des documents réellement renvoyés par la recherche. Le test vérifie que chaque résultat de l'exemple est une `Source` valide et que les sources du rapport de l'exemple 2.3 figurent parmi ces résultats.
+`RetrieveResult` :
 
-**Le score.** Les résultats sont triés du meilleur au moins bon ; un score plus élevé signifie un document plus pertinent. L'échelle dépend de la base vectorielle et de la mesure de distance retenues (ChromaDB ou Qdrant, cosinus ou autre) : elle peut changer avec la vraie base. Il n'y a donc **pas encore de seuil fixe** (« pertinent à partir de 0,7 ») ; le seuil et le comportement « aucune source suffisante » relèvent de S3-06 (question ouverte Q3). Un score n'est pas une probabilité ni un niveau de confiance du rapport.
+| Champ | Type | Description |
+| --- | --- | --- |
+| `rank` | entier | 1, 2, 3… |
+| `type` | chaîne | `"attack"` ou `"sigma"` — **mêmes valeurs que `Source.type`** |
+| `id` | chaîne | identifiant du document — **même champ que `Source.id`** ; format MITRE `^T\d{4}(\.\d{3})?$` pour ATT&CK |
+| `version` | chaîne | version du document — **même champ que `Source.version`** |
+| `title` | chaîne | nom officiel de la technique ou titre de la règle |
+| `score` | nombre | pertinence (voir 8.4) |
+| `snippet` | chaîne | court extrait du document indexé |
+| `tags` | liste de chaînes | **toutes** les tactiques ATT&CK de la technique (ex. `T1053.005` : `execution`, `persistence`, `privilege-escalation`), ou les étiquettes Sigma (`attack.t1059.001`…) |
+| `link` | chaîne ou `null` | lien **autorisé** uniquement. ATT&CK : la page officielle, avec une barre oblique pour une sous-technique (`T1059.001` → `https://attack.mitre.org/techniques/T1059/001/`). Sigma : `null` tant que le dépôt n'est pas choisi (Q2) |
+| `verification_status` | chaîne ou `null` | Sigma uniquement (S2-05) : `"verified"` ou `"unverified"` ; `null` pour ATT&CK |
+| `limitations` | chaîne ou `null` | Sigma uniquement (S2-05) : limites connues de la règle ; `null` pour ATT&CK |
+
+Le modèle refuse un résultat qui ne respecte pas ces règles (identifiant ATT&CK mal formé, lien non officiel, statut Sigma absent…).
 
 <!-- exemple: retrieve-response -->
 ```json
@@ -789,29 +806,34 @@ Réponse proposée :
   "results": [
     {
       "rank": 1,
+      "type": "sigma",
+      "id": "FAKE-SIGMA-0001",
+      "version": "unverified",
+      "title": "FAKE - Office application starting encoded PowerShell",
+      "score": 0.75,
+      "snippet": "Placeholder rule: an Office program starts PowerShell with an encoded command.",
+      "tags": [
+        "attack.execution",
+        "attack.t1059.001"
+      ],
+      "link": null,
+      "verification_status": "unverified",
+      "limitations": "Fake rule for tests and demos. A match is not a detection without the associated events (S3-03)."
+    },
+    {
+      "rank": 2,
       "type": "attack",
       "id": "T1059.001",
       "version": "fake-0",
       "title": "Command and Scripting Interpreter: PowerShell",
-      "score": 0.82,
-      "snippet": "Illustratif : abus de PowerShell pour exécuter des commandes et des scripts.",
-      "tags": ["execution"],
+      "score": 0.62,
+      "snippet": "Use of PowerShell to run commands or scripts, often hidden or encoded.",
+      "tags": [
+        "execution"
+      ],
       "link": "https://attack.mitre.org/techniques/T1059/001/",
       "verification_status": null,
       "limitations": null
-    },
-    {
-      "rank": 2,
-      "type": "sigma",
-      "id": "FAKE-SIGMA-0001",
-      "version": "unverified",
-      "title": "Illustratif : PowerShell encodé lancé par une application Office",
-      "score": 0.64,
-      "snippet": "Illustratif : règle fictive, aucune règle Sigma réelle n'est encore sélectionnée (S2-05).",
-      "tags": ["attack.execution", "attack.t1059.001"],
-      "link": null,
-      "verification_status": "unverified",
-      "limitations": "Règle fictive ; une correspondance n'est pas une preuve de détection (S3-03)."
     },
     {
       "rank": 3,
@@ -819,9 +841,11 @@ Réponse proposée :
       "id": "T1027",
       "version": "fake-0",
       "title": "Obfuscated Files or Information",
-      "score": 0.41,
-      "snippet": "Illustratif : contenu encodé ou masqué pour gêner l'analyse.",
-      "tags": ["defense-evasion"],
+      "score": 0.43,
+      "snippet": "Content encoded or hidden (for example Base64) to make analysis harder.",
+      "tags": [
+        "defense-evasion"
+      ],
       "link": "https://attack.mitre.org/techniques/T1027/",
       "verification_status": null,
       "limitations": null
@@ -829,6 +853,62 @@ Réponse proposée :
   ]
 }
 ```
+
+Exemple réel d'erreur — `query` et `alert` envoyés ensemble :
+
+<!-- exemple: error-invalid_alert-retrieve -->
+```json
+{
+  "error": {
+    "code": "invalid_alert",
+    "message": {
+      "fr": "La requête ne respecte pas le format attendu (structure, langue, longueur ou profondeur).",
+      "en": "The request does not match the expected format (structure, language, length or depth)."
+    }
+  }
+}
+```
+
+### 8.3 Recherche à partir d'une alerte
+
+Avec `alert`, le texte recherché est construit à partir de ces champs, dans cet ordre, quand ils existent et ont une valeur simple : `Image`, `CommandLine`, `ParentImage`, `ParentCommandLine`, `SourceImage`, `TargetImage`, `GrantedAccess`, `CallTrace`, `DestinationIp`, `DestinationPort`, `DestinationHostname`. Le résultat a la forme `Champ: valeur | Champ: valeur`, coupé à `MAX_QUERY_CHARS`, et il est renvoyé dans `query_used`. C'est une version factice du constructeur de requêtes S3-04 (Khalid FAQIR, `src/ingestion/query_builder.py`), qui le remplacera.
+
+Un champ absent n'est jamais inventé. Si l'alerte ne contient aucun de ces champs, rien n'est recherché : la réponse est `200` avec `query_used: ""` et `results: []` (« rien trouvé », pas une erreur).
+
+### 8.4 Le score
+
+Les résultats sont triés du meilleur au moins bon ; un score plus élevé signifie un document plus pertinent. L'échelle dépend de la base vectorielle et de la mesure de distance retenues (ChromaDB ou Qdrant, cosinus ou autre) : elle **peut changer avec la vraie base**. Il n'y a donc **pas encore de seuil fixe** (« pertinent à partir de 0,7 ») ; le seuil et le comportement « aucune source suffisante » relèvent de S3-06 (question ouverte Q3). Un score n'est pas une probabilité ni un niveau de confiance du rapport.
+
+Retriever factice : score = poids des mots-clés du document trouvés dans le texte ÷ poids de tous ses mots-clés (de 0 à 1, 2 décimales). Un document de score 0 n'est pas renvoyé. Même entrée → mêmes résultats ; à score égal, tri par `type` puis `id`.
+
+### 8.5 Cohérence avec les citations du rapport
+
+Un résultat de `/retrieve` porte les trois mêmes champs `type`, `id`, `version` qu'une `Source` du rapport : un résultat cité se copie donc tel quel dans `report.sources`, sans conversion. Le rapport ne doit citer que des documents réellement renvoyés par la recherche. Les tests vérifient, pour **chaque** échantillon de `data/samples/`, que les sources du rapport `/analyze` figurent parmi les résultats de `/retrieve` sur la même alerte.
+
+### 8.6 Corpus factice
+
+Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py`](../../src/api/fake_corpus.py)), qui couvre nos 4 échantillons et les 5 scénarios de [`docs/scenarios/catalogue-scenarios.md`](../scenarios/catalogue-scenarios.md) (tableau généré par le script) :
+
+- ATT&CK : uniquement de **vrais** identifiants, avec leur nom officiel et toutes leurs tactiques. La liste a été écrite à la main : elle doit être vérifiée par l'équipe data sur la version d'ATT&CK qui sera figée (Q1, Q13). Les extraits sont nos propres descriptions courtes, pas des copies d'ATT&CK.
+- Sigma : uniquement des règles **factices**, avec des identifiants visiblement faux (`FAKE-SIGMA-…`), un titre commençant par « FAKE », `verification_status: "unverified"` et aucun lien. Aucune règle Sigma réelle n'est encore sélectionnée (S2-05) ; une correspondance n'est jamais une détection (S3-03).
+
+<!-- debut: tableau-corpus -->
+| Type | ID | Nom ou titre | Tactiques ATT&CK / étiquettes Sigma | `version` | Statut | Lien |
+| --- | --- | --- | --- | --- | --- | --- |
+| attack | `T1059.001` | Command and Scripting Interpreter: PowerShell | execution | `fake-0` | — | <https://attack.mitre.org/techniques/T1059/001/> |
+| attack | `T1027` | Obfuscated Files or Information | defense-evasion | `fake-0` | — | <https://attack.mitre.org/techniques/T1027/> |
+| attack | `T1204.002` | User Execution: Malicious File | execution | `fake-0` | — | <https://attack.mitre.org/techniques/T1204/002/> |
+| attack | `T1566.001` | Phishing: Spearphishing Attachment | initial-access | `fake-0` | — | <https://attack.mitre.org/techniques/T1566/001/> |
+| attack | `T1003.001` | OS Credential Dumping: LSASS Memory | credential-access | `fake-0` | — | <https://attack.mitre.org/techniques/T1003/001/> |
+| attack | `T1218.011` | System Binary Proxy Execution: Rundll32 | defense-evasion | `fake-0` | — | <https://attack.mitre.org/techniques/T1218/011/> |
+| attack | `T1053.005` | Scheduled Task/Job: Scheduled Task | execution, persistence, privilege-escalation | `fake-0` | — | <https://attack.mitre.org/techniques/T1053/005/> |
+| attack | `T1021` | Remote Services | lateral-movement | `fake-0` | — | <https://attack.mitre.org/techniques/T1021/> |
+| attack | `T1071.001` | Application Layer Protocol: Web Protocols | command-and-control | `fake-0` | — | <https://attack.mitre.org/techniques/T1071/001/> |
+| attack | `T1562.001` | Impair Defenses: Disable or Modify Tools | defense-evasion | `fake-0` | — | <https://attack.mitre.org/techniques/T1562/001/> |
+| sigma | `FAKE-SIGMA-0001` | FAKE - Office application starting encoded PowerShell | attack.execution, attack.t1059.001 | `unverified` | unverified | — |
+| sigma | `FAKE-SIGMA-0002` | FAKE - LSASS memory access through comsvcs.dll | attack.credential-access, attack.t1003.001 | `unverified` | unverified | — |
+| sigma | `FAKE-SIGMA-0003` | FAKE - Scheduled task created from the command line | attack.persistence, attack.t1053.005 | `unverified` | unverified | — |
+<!-- fin: tableau-corpus -->
 
 ## 9. Questions ouvertes pour l'équipe data
 
@@ -844,11 +924,15 @@ Réponse proposée :
 | Q8 | Faut-il un champ explicite sur les sources Sigma (ex. `relation: "related_rule"`) plutôt que de compter sur la règle de la section 7.4 ? | SecOps & KB | S3-03 |
 | Q9 | Les noms de [`parties-prenantes-et-roles.md`](../cadrage/parties-prenantes-et-roles.md) (Abdo, Chawi…) diffèrent du plan des sprints (Abdelhak Ait Kadir, Abderrahmane CHAOUI…). Quelle liste fait foi pour la table d'approbation ? | Équipe | S2-01 |
 | Q10 | Le schéma d'alerte normalisée (S2-03) n'existe pas encore : à quelle date sera-t-il prêt pour mettre à jour la section 3 ? | SecOps & KB | S2-03 |
+| Q11 | `/retrieve` renvoie `422 invalid_alert` même quand la requête ne contient pas d'alerte (ex. `top_k` hors limites). Ajouter un code plus général `invalid_request` en v0.3 ? | Développement | S3-07 |
+| Q12 | `/retrieve` refuse les champs inconnus ; les autres routes les ignorent. Les refuser partout en v0.3 ? | Développement, ML | S3-07 |
+| Q13 | Le corpus factice (identifiants, noms officiels, tactiques ATT&CK) a été écrit à la main : à vérifier sur la version d'ATT&CK figée (Q1), puis à remplacer par le corpus S2-06. | SecOps & KB | S2-06 |
 
 ## 10. Historique des versions
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + S3-07 | `POST /retrieve` implémenté avec un retriever factice (`RETRIEVER=fake`) : modèles `RetrieveRequest` / `RetrieveResponse`, champs inconnus refusés, nouvelle limite `MAX_QUERY_CHARS`, exemples générés. Contrat toujours en v0.2, approbation en attente. |
 | v0.2 + S2-12 | `abstention_reason` devient bilingue `{fr, en}` (ou `null`), comme les autres champs texte ; l'ancienne chaîne unique « FR / EN » est refusée (HTTP 422). Le contrat reste en v0.2 tant qu'il n'est pas approuvé. |
 | v0.2 + S4-10 | Format d'erreur unique `{"error": {"code", "message": {fr, en}}}` (l'ancien format FastAPI `{"detail": [...]}` n'est plus renvoyé). Une alerte trop grande donne `413` (et non plus `422`) ; la profondeur maximale passe de 10 niveaux (alerte seule) à 20 niveaux (corps complet). Limites réglables par variables d'environnement. Le format du rapport ne change pas. |
 | v0.2 | `missing_evidence` et `benign_alternatives` deviennent bilingues, comme les autres champs texte : listes d'objets `{fr, en}` au lieu de listes de chaînes. Un rapport v0 (chaînes simples) ou un élément sans `fr`/`en` est refusé (HTTP 422). Les autres champs sont inchangés. |

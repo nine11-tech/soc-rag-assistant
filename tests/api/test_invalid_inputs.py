@@ -376,7 +376,7 @@ def test_error_responses_never_echo_the_input(report):
 
 def test_default_limits():
     assert load_settings({}) == Settings(
-        max_alert_bytes=65536, max_chat_bytes=262144, max_question_chars=1000,
+        max_alert_bytes=65536, max_chat_bytes=262144, max_question_chars=1000, max_query_chars=1000,
         max_json_depth=20, analyze_timeout_seconds=30.0,
     )
 
@@ -410,11 +410,12 @@ def test_limits_are_back_to_normal_after_the_env_test():
 # No automatic remediation: no SOC action tools anywhere
 # ---------------------------------------------------------------------------
 
-API_ROUTES = {("/health", "GET"), ("/version", "GET"), ("/analyze", "POST"), ("/chat", "POST")}
+API_ROUTES = {("/health", "GET"), ("/version", "GET"), ("/analyze", "POST"), ("/chat", "POST"),
+              ("/retrieve", "POST")}  # search only: returns documents, never acts
 DOCS_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
 
 
-def test_the_api_exposes_only_the_four_routes_and_the_docs():
+def test_the_api_exposes_only_the_five_routes_and_the_docs():
     api_routes, other_paths = set(), set()
     for route in main.app.routes:
         if isinstance(route, APIRoute):

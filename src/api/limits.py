@@ -2,7 +2,7 @@
 
 This is a "pure ASGI" middleware: a small class that sits in front of the
 app and sees the request as raw messages (headers first, then the body in
-one or more chunks). For POST /analyze and POST /chat it checks, in order:
+one or more chunks). For POST /analyze, /chat and /retrieve it checks, in order:
 
 1. Content-Type is application/json (a "; charset=..." part is allowed) -> else 415
 2. Content-Length header is not above the route limit                   -> else 413
@@ -20,7 +20,8 @@ from .errors import error_response
 from .settings import get_settings
 
 # Route -> name of the Settings field holding its body limit.
-BODY_LIMITS = {"/analyze": "max_alert_bytes", "/chat": "max_chat_bytes"}
+# /retrieve may carry an alert, so it has the same limit as /analyze.
+BODY_LIMITS = {"/analyze": "max_alert_bytes", "/chat": "max_chat_bytes", "/retrieve": "max_alert_bytes"}
 
 QUOTE, BACKSLASH = ord('"'), ord("\\")
 OPENERS, CLOSERS = {ord("{"), ord("[")}, {ord("}"), ord("]")}

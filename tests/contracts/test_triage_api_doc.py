@@ -22,6 +22,8 @@ from src.api.schemas import (
     ChatResponse,
     IncidentReport,
     PipelineVersion,
+    RetrieveRequest,
+    RetrieveResponse,
     Source,
 )
 
@@ -40,13 +42,15 @@ client = TestClient(app)
 # Marker name -> Pydantic model the example must pass.
 MODELS = {
     "version-response": PipelineVersion,
+    "retrieve-request": RetrieveRequest,
+    "retrieve-response": RetrieveResponse,
     "analyze-request": AnalyzeRequest,
     "analyze-response": IncidentReport,
     "analyze-response-abstained": IncidentReport,
     "chat-request": ChatRequest,
     "chat-response": ChatResponse,
 }
-OTHER_EXAMPLES = {"health-response", "retrieve-request", "retrieve-response"}
+OTHER_EXAMPLES = {"health-response"}
 ERROR_EXAMPLES = {name for name in EXAMPLES if name.startswith("error-")}
 
 
@@ -77,7 +81,8 @@ def test_health_example_is_the_real_answer():
 
 @pytest.mark.parametrize("name", sorted(ERROR_EXAMPLES))
 def test_error_examples_are_real_error_bodies(name):
-    code = name.removeprefix("error-")
+    # "error-<code>" or "error-<code>-<route>" (codes use "_", never "-").
+    code = name.removeprefix("error-").split("-")[0]
     assert code in errors.ERRORS
     assert EXAMPLES[name] == errors.error_body(code)
 
@@ -129,16 +134,18 @@ def test_version_example_matches_the_code():
     assert EXAMPLES["version-response"] == client.get("/version").json()
 
 
-def test_samples_table_matches_the_code():
-    match = generator.TABLE_RE.search(DOC)
-    assert match, "samples table markers missing"
-    assert match.group("body").strip() == generator.samples_table()
+@pytest.mark.parametrize("name", ["tableau-echantillons", "tableau-corpus"])
+def test_generated_tables_match_the_code(name):
+    match = generator.table_re(name).search(DOC)
+    assert match, f"{name} markers missing"
+    assert match.group("body").strip() == generator.build_tables()[name]
 
 
 def test_running_the_generator_would_change_nothing_but_the_wording():
     """Same check as above for every generated example, in one place."""
     expected = generator.build_examples(EXAMPLES)
-    for name in ("health-response", "version-response", "analyze-request") + tuple(sorted(ERROR_EXAMPLES)):
+    exact = ("health-response", "version-response", "analyze-request", "retrieve-request", "retrieve-response")
+    for name in exact + tuple(sorted(ERROR_EXAMPLES)):
         assert EXAMPLES[name] == expected[name], f"{name} is out of date"
 
 
@@ -154,10 +161,11 @@ def test_every_route_is_documented():
                 assert f"`{method} {route.path}`" in DOC, f"{method} {route.path} is not documented"
 
 
-def test_retrieve_is_still_only_a_proposal():
+def test_retrieve_is_implemented_and_documented_as_such():
     paths = {route.path for route in app.routes}
-    assert "/retrieve" not in paths, "/retrieve now exists: turn section 8 into a real contract"
-    assert "PROPOSITION — `POST /retrieve` (S3-07)" in DOC
+    assert "/retrieve" in paths
+    assert "**IMPLÉMENTÉ avec un retriever factice — approbation du contrat en attente.**" in DOC
+    assert "PROPOSITION" not in DOC
 
 
 def test_every_error_code_is_documented():
@@ -182,38 +190,28 @@ def test_doc_is_a_draft_with_the_approval_table():
 
 
 # ---------------------------------------------------------------------------
-# The /retrieve proposal stays consistent with the report citations
+# /retrieve stays consistent with the report citations
 # ---------------------------------------------------------------------------
 
 
-def test_retrieve_request_respects_the_proposed_limits():
-    request = EXAMPLES["retrieve-request"]
-    assert ("query" in request) != ("alert" in request), "exactly one of query / alert"
-    assert 1 <= request.get("top_k", 5) <= 20
-    assert set(request.get("sources", ["attack", "sigma"])) <= {"attack", "sigma"}
+def test_retrieve_example_matches_the_code():
+    produced = client.post("/retrieve", json=EXAMPLES["retrieve-request"]).json()
+
+    def ranking(response: dict) -> list:
+        return [(r["rank"], r["type"], r["id"], r["version"], r["score"]) for r in response["results"]]
+
+    example = EXAMPLES["retrieve-response"]
+    assert ranking(produced) == ranking(example)
+    assert produced["query_used"] == example["query_used"]
+    assert produced["corpus_version"] == example["corpus_version"] == EXAMPLES["version-response"]["corpus_version"]
 
 
 def test_retrieve_results_are_valid_citations():
-    request, response = EXAMPLES["retrieve-request"], EXAMPLES["retrieve-response"]
-    results = response["results"]
-    assert len(results) <= request.get("top_k", 5)
-    assert [r["rank"] for r in results] == list(range(1, len(results) + 1))
-    scores = [r["score"] for r in results]
-    assert scores == sorted(scores, reverse=True), "best result first"
-
-    for result in results:
-        # Same type / id / version as Source: a result can be copied into report.sources.
-        source = Source.model_validate({k: result[k] for k in ("type", "id", "version")})
-        assert source.type in request.get("sources", ["attack", "sigma"])
-        if source.type == "attack":
-            assert result["link"] is None or result["link"].startswith("https://attack.mitre.org/")
-            assert result["verification_status"] is None
-        else:
-            assert result["verification_status"] in ("verified", "unverified")
+    for result in RetrieveResponse.model_validate(EXAMPLES["retrieve-response"]).results:
+        Source.model_validate(result.as_source().model_dump())  # same fields as a report citation
 
 
 def test_report_sources_come_from_the_retrieve_results():
     found = {(r["type"], r["id"], r["version"]) for r in EXAMPLES["retrieve-response"]["results"]}
     cited = {(s["type"], s["id"], s["version"]) for s in EXAMPLES["analyze-response"]["sources"]}
     assert cited <= found, f"the report cites sources the search did not return: {cited - found}"
-    assert EXAMPLES["retrieve-response"]["corpus_version"] == EXAMPLES["version-response"]["corpus_version"]

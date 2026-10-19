@@ -13,17 +13,21 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
 ## Architecture (mock-first)
 
 - `src/api/` — FastAPI
-  - `main.py`: `GET /health`, `GET /version`, `POST /analyze`, `POST /chat`.
-    The engine is chosen with the `PIPELINE` env var (`fake` today; the real pipeline plugs in here).
+  - `main.py`: `GET /health`, `GET /version`, `POST /analyze`, `POST /chat`, `POST /retrieve`.
+    Engines are chosen with the `PIPELINE` and `RETRIEVER` env vars (`fake` today; the real ones plug in here).
   - `schemas.py`: report contract **v0.2** (`IncidentReport`). Every text field is `{fr, en}`,
     including `missing_evidence` and `benign_alternatives` lists. MITRE IDs match `^T\d{4}(\.\d{3})?$`.
     `requires_analyst_approval` is always `True`. History 10 turns × 2000 chars.
   - `settings.py`: limits from env vars — `MAX_ALERT_BYTES` 64 KB, `MAX_CHAT_BYTES` 256 KB,
-    `MAX_QUESTION_CHARS` 1000, `MAX_JSON_DEPTH` 20, `ANALYZE_TIMEOUT_SECONDS` 30 (504 after).
+    `MAX_QUESTION_CHARS` 1000, `MAX_QUERY_CHARS` 1000, `MAX_JSON_DEPTH` 20, `ANALYZE_TIMEOUT_SECONDS` 30 (504 after).
   - `limits.py`: pure ASGI middleware (content type, Content-Length + real bytes, depth) before parsing.
   - `errors.py`: every error is `{"error": {"code", "message": {fr, en}}}`; no input echo, no traceback.
   - `pipeline.py`: `FakePipeline` — simple rules on alert fields, no LLM, no vector DB.
   - `chat.py`: `FakeChat` — keyword topics, answers only from the report fields.
+  - `retriever.py`: `Retriever` interface + `FakeRetriever` (deterministic keyword scoring, score 0 dropped);
+    fake query builder from alert fields (S3-04 will replace it). `RetrieveRequest` refuses unknown fields.
+  - `fake_corpus.py`: real ATT&CK IDs + official names + all tactics; Sigma entries are `FAKE-SIGMA-…`,
+    `unverified`, no link. Every source cited by `FakePipeline` must exist here (tested per sample).
 - `src/ui/` — Streamlit chat UI, talks to the API only over HTTP (`API_URL`, default `http://127.0.0.1:8000`)
   - `app.py` (page), `helpers.py` (API calls, formatting), `conversation.py` (request queue, session history),
     `style.py` (PALETTE + the one static CSS block), `i18n/fr.json` + `en.json` (same keys, see `i18n/README.md`).
@@ -82,6 +86,6 @@ pytest -v
 
 1. Docker: Dockerfiles for API and UI + `docker compose`.
 2. MITRE allowlist check (only known ATT&CK IDs accepted in reports).
-3. Real pipeline integration behind `PIPELINE`.
+3. Real pipeline integration behind `PIPELINE`, real retriever (S3-01) behind `RETRIEVER`.
 4. Benchmark runner for the 20 reference alerts.
 5. Demo.

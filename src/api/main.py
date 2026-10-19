@@ -17,7 +17,16 @@ from .chat import get_chat_engine
 from .errors import ApiError, register_error_handlers
 from .limits import RequestLimitsMiddleware
 from .pipeline import get_pipeline
-from .schemas import AnalyzeRequest, ChatRequest, ChatResponse, IncidentReport, PipelineVersion
+from .retriever import build_query_from_alert, get_retriever
+from .schemas import (
+    AnalyzeRequest,
+    ChatRequest,
+    ChatResponse,
+    IncidentReport,
+    PipelineVersion,
+    RetrieveRequest,
+    RetrieveResponse,
+)
 from .settings import get_settings
 
 app = FastAPI(
@@ -31,10 +40,11 @@ app = FastAPI(
 app.add_middleware(RequestLimitsMiddleware)
 register_error_handlers(app)
 
-# The pipeline and chat engine are chosen once, when the app starts
-# (PIPELINE=fake by default).
+# The engines are chosen once, when the app starts
+# (PIPELINE=fake and RETRIEVER=fake by default).
 pipeline = get_pipeline()
 chat_engine = get_chat_engine()
+retriever = get_retriever()
 
 
 async def run_with_timeout(function, *args):
@@ -85,4 +95,26 @@ async def chat(request: ChatRequest) -> ChatResponse:
     """
     return await run_with_timeout(
         chat_engine.answer, request.report, request.question, request.history, request.language
+    )
+
+
+@app.post("/retrieve", response_model=RetrieveResponse)
+async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
+    """Search the knowledge base (ATT&CK + Sigma) for a text or an alert.
+
+    Same checks as /analyze (size, depth, content type, timeout, one error
+    format). With an alert, the search text is built from a few of its fields
+    and returned as query_used. Results are related documents, not proof:
+    a Sigma rule found here is never a detection.
+    """
+    query_text = request.query if request.query is not None else build_query_from_alert(request.alert)
+    if not query_text.strip():  # an alert with nothing to search: honest "nothing found"
+        results = []
+    else:
+        results = await run_with_timeout(retriever.retrieve, query_text, request.top_k, request.sources)
+    return RetrieveResponse(
+        query_used=query_text,
+        corpus_version=retriever.corpus_version,
+        attack_version=retriever.attack_version,
+        results=results,
     )
