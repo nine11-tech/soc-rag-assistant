@@ -37,6 +37,24 @@ pytest -v
 
 Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (corps : `source` = `sysmon`|`json`, `language` = `fr`|`en`|`both`, `alert` = objet JSON ≤ 64 Ko et ≤ 10 niveaux d'imbrication).
 
+### Lancer l'interface Streamlit (How to run the UI)
+
+L'interface (`src/ui/app.py`) parle **uniquement** à l'API en HTTP : il faut donc démarrer l'API d'abord. Utiliser deux terminaux PowerShell, depuis la racine du dépôt :
+
+```powershell
+# Terminal 1 — l'API
+.\.venv\Scripts\Activate.ps1
+uvicorn src.api.main:app --reload
+
+# Terminal 2 — l'interface
+.\.venv\Scripts\Activate.ps1
+streamlit run src/ui/app.py
+# S'ouvre sur http://localhost:8501
+# Autre adresse d'API (optionnel) : $env:API_URL = "http://127.0.0.1:8000"
+```
+
+`.streamlit/config.toml` désactive l'envoi de statistiques d'usage à Streamlit, n'écoute que sur `127.0.0.1` (pas d'accès depuis le réseau) et limite les fichiers importés à 1 Mo.
+
 ## Finalité
 
 Le projet vise à concevoir un assistant pour analystes SOC de niveau 1. À partir d'alertes JSON/Sysmon, il devra à terme produire des rapports d'incident structurés en français et en anglais, fondés sur des sources vérifiables : MITRE ATT&CK Enterprise et règles Sigma pertinentes. Les recommandations restent soumises à la revue d'un analyste humain.

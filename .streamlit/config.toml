@@ -1,0 +1,41 @@
+# Streamlit settings (read when you run `streamlit run` from the project root).
+
+[browser]
+# Do not send anonymous usage statistics to Streamlit's servers:
+# this project must not call external services.
+gatherUsageStats = false
+
+[server]
+# Only reachable from this computer (Streamlit listens on all interfaces by default).
+address = "127.0.0.1"
+# Max upload size in MB. Alerts are small; the API itself refuses > 64 KB.
+maxUploadSize = 1
+
+[client]
+# Hide the developer menu entries a SOC analyst does not need.
+toolbarMode = "minimal"
+
+[theme]
+# Dark SOC console: near-black navy, slightly lighter panels, ONE teal accent.
+base = "dark"
+primaryColor = "#2dd4bf"             # buttons, links, active tab
+backgroundColor = "#0b1220"          # page
+secondaryBackgroundColor = "#111a2e" # panels, inputs, sidebar
+textColor = "#c9d1d9"
+linkColor = "#2dd4bf"
+borderColor = "#1f2a44"              # thin borders everywhere
+showWidgetBorder = true
+dataframeBorderColor = "#1f2a44"
+dataframeHeaderBackgroundColor = "#0e1729"
+codeBackgroundColor = "#0e1729"
+orangeColor = "#f59e0b"              # amber (MEDIUM badge)
+baseRadius = "0.2rem"                # sharp corners
+buttonRadius = "0.2rem"
+baseFontSize = 14
+# "sans-serif" and "monospace" are served by Streamlit itself (no CDN);
+# src/ui/style.py then switches them to the operating system's fonts.
+font = "sans-serif"
+codeFont = "monospace"
+
+[theme.sidebar]
+backgroundColor = "#0e1626"
