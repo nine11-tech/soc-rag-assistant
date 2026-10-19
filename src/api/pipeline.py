@@ -115,6 +115,11 @@ def observed_facts(alert: dict[str, Any]) -> list[ObservedFact]:
     return facts
 
 
+def _items(*pairs: tuple[str, str]) -> list[BilingualText]:
+    """Bilingual list items (report contract v0.2): _items(("fr", "en"), ...)."""
+    return [BilingualText(fr=fr, en=en) for fr, en in pairs]
+
+
 PIPELINE_VERSION = PipelineVersion(model="none-fake", prompt_version="v0-fake", corpus_version="fake-0")
 
 
@@ -204,16 +209,22 @@ class FakePipeline(Pipeline):
                     fr=f"Collecter l'arborescence des processus de {source} et tout fichier .dmp créé.",
                     en=f"Collect the process tree of {source} and any .dmp file created.")),
             ],
-            "missing_evidence": [
-                "Command line of the source process (Sysmon Event ID 1)",
-                "Dump file creation (Sysmon Event ID 11, .dmp file)",
-                "Accounts logged on to the host at that time",
-                "Signature and origin of the source binary",
-            ],
-            "benign_alternatives": [
-                "Documented troubleshooting by IT with a dump tool (should be ticketed and approved)",
-                "Security product scanning LSASS (normally signed and allow-listed)",
-            ],
+            "missing_evidence": _items(
+                ("Ligne de commande du processus source (Sysmon Event ID 1)",
+                 "Command line of the source process (Sysmon Event ID 1)"),
+                ("Création d'un fichier de dump (Sysmon Event ID 11, fichier .dmp)",
+                 "Dump file creation (Sysmon Event ID 11, .dmp file)"),
+                ("Comptes connectés au poste à ce moment-là",
+                 "Accounts logged on to the host at that time"),
+                ("Signature et origine du binaire source",
+                 "Signature and origin of the source binary"),
+            ),
+            "benign_alternatives": _items(
+                ("Dépannage documenté par l'IT avec un outil de dump (doit être tracé dans un ticket et approuvé)",
+                 "Documented troubleshooting by IT with a dump tool (should be ticketed and approved)"),
+                ("Produit de sécurité qui analyse LSASS (normalement signé et autorisé)",
+                 "Security product scanning LSASS (normally signed and allow-listed)"),
+            ),
             "sources": [
                 Source(type="attack", id="T1003.001", version="fake-0"),
                 # Placeholder: no real Sigma rule has been selected or verified yet.
@@ -274,16 +285,22 @@ class FakePipeline(Pipeline):
                     fr="Envisager l'isolement réseau du poste après validation par un analyste.",
                     en="Consider network isolation of the host after analyst validation.")),
             ],
-            "missing_evidence": [
-                "Decoded content of the EncodedCommand",
-                "Network connections from powershell.exe (Sysmon Event ID 3)",
-                "File creations after execution (Sysmon Event ID 11)",
-                "Origin of the document (email, download)",
-            ],
-            "benign_alternatives": [
-                "Legitimate Office add-in or macro used by IT that calls PowerShell",
-                "Internal automation script deployed through Office templates",
-            ],
+            "missing_evidence": _items(
+                ("Contenu décodé de l'EncodedCommand",
+                 "Decoded content of the EncodedCommand"),
+                ("Connexions réseau de powershell.exe (Sysmon Event ID 3)",
+                 "Network connections from powershell.exe (Sysmon Event ID 3)"),
+                ("Créations de fichiers après l'exécution (Sysmon Event ID 11)",
+                 "File creations after execution (Sysmon Event ID 11)"),
+                ("Origine du document (e-mail, téléchargement)",
+                 "Origin of the document (email, download)"),
+            ),
+            "benign_alternatives": _items(
+                ("Complément ou macro Office légitime de l'IT qui appelle PowerShell",
+                 "Legitimate Office add-in or macro used by IT that calls PowerShell"),
+                ("Script d'automatisation interne déployé via des modèles Office",
+                 "Internal automation script deployed through Office templates"),
+            ),
             "sources": [
                 Source(type="attack", id="T1059.001", version="fake-0"),
                 # Placeholder: no real Sigma rule has been selected or verified yet.
@@ -338,15 +355,20 @@ class FakePipeline(Pipeline):
                     fr=f"Vérifier que le compte {user} est un compte d'administration autorisé et que la tâche planifiée est documentée.",
                     en=f"Verify that the account {user} is an authorised admin account and that the scheduled task is documented.")),
             ],
-            "missing_evidence": [
-                "Content and hash of the script",
-                "Scheduled task definition: author and creation date (Windows Event ID 4698)",
-                "Whether this admin account is expected on this server",
-            ],
-            "benign_alternatives": [
-                "Documented IT maintenance task (for example a disk report)",
-                "Monitoring or inventory script run by the IT team",
-            ],
+            "missing_evidence": _items(
+                ("Contenu et empreinte du script",
+                 "Content and hash of the script"),
+                ("Définition de la tâche planifiée : auteur et date de création (Windows Event ID 4698)",
+                 "Scheduled task definition: author and creation date (Windows Event ID 4698)"),
+                ("Ce compte d'administration est-il attendu sur ce serveur ?",
+                 "Whether this admin account is expected on this server"),
+            ),
+            "benign_alternatives": _items(
+                ("Tâche de maintenance IT documentée (par exemple un rapport disque)",
+                 "Documented IT maintenance task (for example a disk report)"),
+                ("Script de supervision ou d'inventaire exécuté par l'équipe IT",
+                 "Monitoring or inventory script run by the IT team"),
+            ),
             "sources": [Source(type="attack", id="T1059.001", version="fake-0")],
             "abstained": False,
             "abstention_reason": None,
@@ -370,11 +392,12 @@ class FakePipeline(Pipeline):
                     fr="Faire examiner l'alerte manuellement par un analyste L2.",
                     en="Have an L2 analyst review the alert manually.")),
             ],
-            "missing_evidence": [
-                "Process image and command line (Sysmon Event ID 1)",
-                "Parent process",
-                "Host and user context",
-            ],
+            "missing_evidence": _items(
+                ("Image et ligne de commande du processus (Sysmon Event ID 1)",
+                 "Process image and command line (Sysmon Event ID 1)"),
+                ("Processus parent", "Parent process"),
+                ("Contexte de l'hôte et de l'utilisateur", "Host and user context"),
+            ),
             "benign_alternatives": [],
             "sources": [],
             "abstained": True,

@@ -122,8 +122,10 @@ class IncidentReport(BaseModel):
     hypotheses: list[Hypothesis]
     potential_impact: BilingualText
     recommendations: list[Recommendation]
-    missing_evidence: list[str]
-    benign_alternatives: list[str]
+    # Contract v0.2: these two lists are bilingual like the other text fields
+    # (they were plain English strings in v0).
+    missing_evidence: list[BilingualText]
+    benign_alternatives: list[BilingualText]
     sources: list[Source]
     abstained: bool  # True when evidence is too weak to conclude
     abstention_reason: str | None = None

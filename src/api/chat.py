@@ -40,8 +40,10 @@ def detect_topic(question: str) -> str:
 CONFIDENCE_FR = {"low": "faible", "medium": "moyenne", "high": "élevée"}
 
 
-def _bullets(items: list[str]) -> str:
-    return "\n".join(f"- {item}" for item in items)
+def _bilingual_bullets(items: list[BilingualText]) -> tuple[str, str]:
+    """Bullet lists of bilingual items (contract v0.2): returns (fr, en)."""
+    return ("\n".join(f"- {item.fr}" for item in items),
+            "\n".join(f"- {item.en}" for item in items))
 
 
 class ChatEngine:
@@ -98,21 +100,21 @@ class FakeChat(ChatEngine):
         if not report.missing_evidence:
             return ("Le rapport ne signale aucune preuve manquante.",
                     "The report does not list any missing evidence.")
-        items = _bullets(report.missing_evidence)
-        return (f"Pour confirmer ou écarter l'hypothèse, il manque :\n{items}",
-                f"To confirm or rule out the hypothesis, the following is missing:\n{items}")
+        fr, en = _bilingual_bullets(report.missing_evidence)
+        return (f"Pour confirmer ou écarter l'hypothèse, il manque :\n{fr}",
+                f"To confirm or rule out the hypothesis, the following is missing:\n{en}")
 
     def _answer_verify(self, report):
         if not report.missing_evidence:
             return ("Le rapport ne liste aucune vérification complémentaire.",
                     "The report does not list any further check.")
-        items = _bullets(report.missing_evidence)
+        fr, en = _bilingual_bullets(report.missing_evidence)
         return (
             "Pour vérifier, collectez chaque élément ci-dessous (journaux Sysmon, EDR, SIEM), "
-            f"comparez-le à l'alerte et joignez-le au ticket :\n{items}\n"
+            f"comparez-le à l'alerte et joignez-le au ticket :\n{fr}\n"
             "Aucune de ces étapes n'est exécutée automatiquement.",
             "To check, collect each item below (Sysmon, EDR, SIEM logs), compare it with the alert "
-            f"and attach it to the ticket:\n{items}\n"
+            f"and attach it to the ticket:\n{en}\n"
             "None of these steps is executed automatically.",
         )
 
@@ -127,11 +129,11 @@ class FakeChat(ChatEngine):
             fr = [f"Confiance actuelle pour {h.mitre_id} : {CONFIDENCE_FR.get(h.confidence, h.confidence)}."]
             en = [f"Current confidence for {h.mitre_id}: {h.confidence}."]
             if up:
-                fr.append(f"Elle augmenterait si cet élément confirme une activité malveillante : {up}.")
-                en.append(f"It would go up if this item confirms malicious activity: {up}.")
+                fr.append(f"Elle augmenterait si cet élément confirme une activité malveillante : {up.fr}.")
+                en.append(f"It would go up if this item confirms malicious activity: {up.en}.")
             if down:
-                fr.append(f"Elle baisserait si cette explication est confirmée : {down}.")
-                en.append(f"It would go down if this explanation is confirmed: {down}.")
+                fr.append(f"Elle baisserait si cette explication est confirmée : {down.fr}.")
+                en.append(f"It would go down if this explanation is confirmed: {down.en}.")
             fr_parts.append("\n".join(fr))
             en_parts.append("\n".join(en))
         return ("\n\n".join(fr_parts), "\n\n".join(en_parts))
@@ -140,9 +142,9 @@ class FakeChat(ChatEngine):
         if not report.benign_alternatives:
             return ("Le rapport ne propose aucune explication bénigne.",
                     "The report does not propose any benign explanation.")
-        items = _bullets(report.benign_alternatives)
-        return (f"Explications bénignes possibles à vérifier :\n{items}",
-                f"Possible benign explanations to check:\n{items}")
+        fr, en = _bilingual_bullets(report.benign_alternatives)
+        return (f"Explications bénignes possibles à vérifier :\n{fr}",
+                f"Possible benign explanations to check:\n{en}")
 
     def _answer_recommendations(self, report):
         if not report.recommendations:

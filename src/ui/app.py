@@ -1,24 +1,25 @@
-"""Streamlit chat UI for the SOC Assistant (SOC triage console).
+"""Streamlit UI for the SOC Assistant.
 
 Run it (with the API already running) from the project root:
     streamlit run src/ui/app.py
 
 How it works:
-- The analyst pastes an alert (JSON) in the chat box, or picks a sample /
-  uploads a file in the sidebar  ->  POST /analyze  ->  the report is shown
-  inside an assistant message.
-- Any other text is a follow-up question  ->  POST /chat about that report.
+- Empty state: an alert queue built from the sample alerts (neutral facts
+  only). Clicking a row triages it: POST /analyze -> report in the chat.
+- The chat bar also accepts a pasted JSON alert or an attached .json file,
+  and follow-up questions -> POST /chat about the current report.
+- The sidebar lists the conversations of this session (memory only).
 - Every input goes through conversation.py: one pending request at a time,
   and the question + its answer are saved together (see that file).
-- The conversation lives only in st.session_state (nothing saved to disk).
 
 This page ONLY talks to our FastAPI API over HTTP, through helpers.py.
 
 Safety rules:
-- Alert, report and chat text are shown with st.text / st.code / st.json,
-  never as Markdown or HTML (log fields may contain markup).
+- Alert, report and chat text are shown with st.text / st.code, never as
+  Markdown or HTML (log fields may contain markup).
 - The only unsafe_allow_html is the static stylesheet in style.py.
-- Badges, buttons and links only use our own fixed words and checked MITRE ids.
+- Button labels, badges and links only use our own words, generated ids
+  and checked MITRE ids, never alert or report text.
 - Questions and alerts are data sent to the API, never instructions.
 """
 
@@ -32,16 +33,16 @@ import conversation
 import helpers
 import style
 
-# The analyst-review notice: always visible, one line, in both languages.
-REVIEW_LINE = ("Revue analyste obligatoire, aucune action automatique  ·  "
-               "Analyst review required, no automatic action")
-
-st.set_page_config(page_title="SOC Triage Console", layout="wide")
+st.set_page_config(page_title="SOC Assistant", layout="wide")
 style.apply_style()
 
 state = st.session_state
 if "messages" not in state:
     conversation.reset(state)
+
+# One language at a time: every interface text comes from this dictionary.
+ui_language = state.get("ui_language", "fr")
+L = helpers.load_labels(ui_language)
 
 # ---------------------------------------------------------------------------
 # Callbacks: they run BEFORE the page is redrawn, and only queue a request.
@@ -53,7 +54,7 @@ def current_source() -> str:
 
 
 def current_language() -> str:
-    return state.get("report_language", "both")
+    return state.get("report_language", ui_language)
 
 
 def on_chat_submit() -> None:
@@ -75,26 +76,10 @@ def on_chat_submit() -> None:
     conversation.submit(state, request)
 
 
-def close_alert_menu() -> None:
-    state["alert_menu"] = False  # closes the "+ Alert" popover
-
-
-def on_sample_click(name: str) -> None:
-    """A sample card (welcome screen or "+ Alert" menu)."""
+def on_queue_triage(name: str) -> None:
+    """A row of the alert queue."""
     alert = helpers.load_sample_alert(name)
     conversation.submit(state, conversation.alert_request(alert, name, current_source(), current_language()))
-    close_alert_menu()
-
-
-def on_menu_upload() -> None:
-    """A .json file imported from the "+ Alert" menu."""
-    uploaded = state.get(f"menu_upload_{state.get('upload_round', 0)}")
-    if uploaded is None:
-        return
-    request = conversation.request_from_file(uploaded.name, uploaded.getvalue(), current_source(), current_language())
-    conversation.submit(state, request)
-    state["upload_round"] = state.get("upload_round", 0) + 1  # next time the uploader starts empty
-    close_alert_menu()
 
 
 def on_suggestion_click(message_index: int, suggestion_id: str, text: str) -> None:
@@ -103,104 +88,34 @@ def on_suggestion_click(message_index: int, suggestion_id: str, text: str) -> No
         conversation.mark_suggestions_used(state, message_index)
 
 
-def on_new_conversation() -> None:
-    if not conversation.is_busy(state):
-        conversation.reset(state)
+def on_new_triage() -> None:
+    conversation.start_new(state)
+
+
+def on_open_conversation(conversation_id: str) -> None:
+    conversation.switch_to(state, conversation_id)
 
 
 busy = conversation.is_busy(state)  # True while a request is being answered
 
-# ---------------------------------------------------------------------------
-# Sidebar
-# ---------------------------------------------------------------------------
-
-with st.sidebar:
-    ui_language = st.radio(
-        "Langue / Language",
-        options=["fr", "en"],
-        format_func=lambda code: {"fr": "Français", "en": "English"}[code],
-        horizontal=True,
-    )
-
-# L["key"] gives the label in the chosen interface language.
-L = helpers.load_labels(ui_language)
-
-
-def section(key: str, label: str) -> None:
-    """Small uppercase section label (styled by style.py)."""
-    with st.container(key=f"section-{key}"):
-        st.text(label)
-
-
-with st.sidebar:
-    section("conversation", L["conversation"])
-    st.button(L["new_conversation"], width="stretch", on_click=on_new_conversation, disabled=busy)
-
-    section("settings", L["settings"])
-    st.selectbox(L["source"], ["sysmon", "json"], key="source")
-    report_language = st.radio(
-        L["report_language"],
-        options=["fr", "en", "both"],
-        index=2,
-        format_func=lambda code: L[f"lang_{code}"],
-        horizontal=True,
-        key="report_language",
-    )
-
-    health = helpers.get_health()
-    online = health["ok"] and health["data"].get("status") == "ok"
-
-    with st.expander(L["technical_details"], expanded=False):
-        st.caption(L["conversation_id"])
-        st.code(state["conversation_id"], language=None)
-        st.caption(L["api_url"])
-        st.code(helpers.get_api_url(), language=None)
-        if online:
-            version = helpers.get_version()
-            if version["ok"]:
-                st.caption(L["pipeline_version"])
-                lines = [f"{name:<15}{value}" for name, value in version["data"].items()]
-                st.code("\n".join(lines), language=None)
-        st.button(L["refresh"], width="stretch")  # any click re-runs the page
-
-# ---------------------------------------------------------------------------
-# Composer (pinned at the bottom): "+ Alert" menu next to the chat bar.
-# Both are disabled while a request is answered (no double send).
-# ---------------------------------------------------------------------------
-
-with st.bottom:
-    with st.container(key="composer", horizontal=True, vertical_alignment="bottom", gap="small"):
-        menu = st.popover(L["alert_menu"], key="alert_menu", on_change="rerun", disabled=busy)
-        with menu:
-            section("menu-samples", L["menu_samples"])
-            for card in helpers.sample_cards(ui_language):
-                with st.container(key=f"card-menu-{card['file'].removesuffix('.json')}"):
-                    # Our own title (fixed catalogue): the button covers the whole card.
-                    st.button(card["title"], key=f"mbtn-{card['file']}", on_click=on_sample_click,
-                              args=(card["file"],), disabled=busy)
-                    st.text(card["desc"])
-            section("menu-import", L["menu_import"])
-            st.file_uploader(L["menu_import"], type=["json"], key=f"menu_upload_{state.get('upload_round', 0)}",
-                             on_change=on_menu_upload, label_visibility="collapsed", disabled=busy)
-            with st.container(key="menu-hint"):
-                st.text(L["menu_hint"])
-        st.chat_input(
-            L["chat_placeholder"],
-            key="chat_box",
-            on_submit=on_chat_submit,
-            disabled=busy,
-            accept_file=True,          # one file, attach button or drag-and-drop
-            file_type=["json"],
-            max_upload_size=1,         # MB, checked by Streamlit in the browser
-        )
+health = helpers.get_health()
+online = health["ok"] and health["data"].get("status") == "ok"
+version = helpers.get_version() if online else {"ok": False}
+version_data = version["data"] if version["ok"] else None
 
 # ---------------------------------------------------------------------------
 # Small display helpers
 # ---------------------------------------------------------------------------
 
 
+def section(key: str, label: str) -> None:
+    """Small muted section label (styled by style.py)."""
+    with st.container(key=f"section-{key}"):
+        st.text(label)
+
+
 def show_bilingual(bilingual: dict, language: str) -> None:
-    """Show FR and/or EN text. With 'both', the two are side by side (no labels)."""
+    """Show FR and/or EN report text. With 'both', the two are side by side."""
     texts = helpers.pick_text(bilingual, language)
     columns = st.columns(len(texts))
     for column, text in zip(columns, texts.values()):
@@ -208,8 +123,9 @@ def show_bilingual(bilingual: dict, language: str) -> None:
             st.text(text)  # plain text, never Markdown
 
 
-def show_list(items: list[str]) -> None:
-    st.text("\n".join(f"- {item}" for item in items) if items else L["none"])
+def show_list(items: list[dict], language: str) -> None:
+    """Bilingual report list (contract v0.2) in the report language, as plain text."""
+    st.text(helpers.bilingual_list_text(items, language, L["none"]))
 
 
 def show_text_table(rows: list[dict], key: str, weights: list[float]) -> None:
@@ -238,8 +154,78 @@ def show_text_table(rows: list[dict], key: str, weights: list[float]) -> None:
 
 def suggestion_language() -> str:
     """Suggestions use the report language; with FR + EN, the interface language."""
-    return report_language if report_language in ("fr", "en") else ui_language
+    language = current_language()
+    return language if language in ("fr", "en") else ui_language
 
+
+# ---------------------------------------------------------------------------
+# Sidebar: session history, then Settings and Technical details
+# ---------------------------------------------------------------------------
+
+with st.sidebar:
+    st.button(L["new_triage"], type="primary", width="stretch", on_click=on_new_triage, disabled=busy)
+
+    section("history", L["history"])
+    items = conversation.history_list(state)
+    if not items:
+        with st.container(key="history-empty"):
+            st.text(L["history_empty"])
+    for number, item in enumerate(items):
+        entry = helpers.history_entry(item["messages"], L, ui_language)
+        if entry is None:
+            continue
+        active = "on" if item["active"] else "off"
+        with st.container(key=f"hist-{entry['verdict']}-{active}-{number}"):
+            # Label = our own words + generated alert id (never alert text).
+            st.button(entry["title"], key=f"hbtn-{number}", on_click=on_open_conversation,
+                      args=(item["id"],), disabled=busy or item["active"])
+            st.text(entry["host"])  # alert data: plain text
+
+    with st.container(key="sidebar-bottom"):
+        with st.expander(L["settings"], expanded=False):
+            st.radio(
+                L["language_label"],
+                options=["fr", "en"],
+                format_func=lambda code: {"fr": "Français", "en": "English"}[code],
+                horizontal=True,
+                key="ui_language",
+            )
+            st.selectbox(L["source"], ["sysmon", "json"], key="source")
+            st.radio(
+                L["report_language"],
+                options=["fr", "en", "both"],
+                index=["fr", "en", "both"].index(ui_language),
+                format_func=lambda code: L[f"lang_{code}"],
+                horizontal=True,
+                key="report_language",
+            )
+        with st.expander(L["technical_details"], expanded=False):
+            st.caption(L["conversation_id"])
+            st.code(state["conversation_id"], language=None)
+            st.caption(L["api_url"])
+            st.code(helpers.get_api_url(), language=None)
+            if version_data:
+                st.caption(L["pipeline_version"])
+                lines = [f"{name:<15}{value}" for name, value in version_data.items()]
+                st.code("\n".join(lines), language=None)
+            st.button(L["refresh"], width="stretch")  # any click re-runs the page
+
+# ---------------------------------------------------------------------------
+# Bottom: chat bar (attach inside it) + thin status bar
+# ---------------------------------------------------------------------------
+
+with st.bottom:
+    st.chat_input(
+        L["chat_placeholder"],
+        key="chat_box",
+        on_submit=on_chat_submit,
+        disabled=busy,            # no double send while a request runs
+        accept_file=True,         # one file, attach button or drag-and-drop
+        file_type=["json"],
+        max_upload_size=1,        # MB, checked by Streamlit in the browser
+    )
+    with st.container(key="statusbar"):
+        st.text(helpers.status_line(version_data, helpers.get_api_url(), L))
 
 # ---------------------------------------------------------------------------
 # Drawing messages
@@ -263,49 +249,39 @@ def render_alert(alert: dict, origin: str | None, index) -> None:
 
 
 def render_header_card(report: dict, index) -> None:
-    """Verdict strip + 4 stat tiles, built from report fields only.
-
-    The verdict key and the confidence level are mapped to OUR words (locale
-    files); values in the tiles are plain text; the MITRE tag only links a
-    checked id.
-    """
+    """Verdict + thin severity bar, then 4 KPI tiles (report fields only)."""
     verdict = helpers.verdict(report)
     with st.container(key=f"headcard-{index}"):
-        render_header_content(report, verdict, index)
+        with st.container(key=f"verdict-{verdict}-{index}"):
+            st.text(L[f"verdict_{verdict}"])
+            with st.container(key=f"vbar-{verdict}-{index}"):
+                st.empty()  # the bar itself is drawn by style.py
 
-
-def render_header_content(report: dict, verdict: str, index) -> None:
-    """Inside the glowing header card: verdict + thin severity bar, then 4 KPI tiles."""
-    with st.container(key=f"verdict-{verdict}-{index}"):
-        st.text(L[f"verdict_{verdict}"])
-        with st.container(key=f"vbar-{verdict}-{index}"):
-            st.empty()  # the bar itself is drawn by style.py
-
-    tiles = helpers.report_tiles(report)
-    columns = st.columns(4, gap="small")
-    with columns[0], st.container(key=f"tile-{index}-technique"):
-        st.caption(L["tile_technique"])
-        url = helpers.mitre_url(tiles["technique"])
-        if url:
-            st.link_button(tiles["technique"], url, key=f"mitre-tile-{index}")
-        else:
-            st.text("-")
-    with columns[1], st.container(key=f"tile-{index}-confidence"):
-        st.caption(L["tile_confidence"])
-        level = tiles["confidence"]
-        st.text(helpers.level_badge(level, L)[0] if level in helpers.LEVEL_COLORS else "-")
-        filled = helpers.confidence_segments(level)
-        with st.container(key=f"meter-{index}", horizontal=True):
-            for segment in range(3):
-                state_class = f"on-{verdict}" if segment < filled else "off"
-                with st.container(key=f"seg-{state_class}-{index}-{segment}"):
-                    st.empty()
-    with columns[2], st.container(key=f"tile-{index}-host"):
-        st.caption(L["tile_host"])
-        st.text(tiles["host"])
-    with columns[3], st.container(key=f"tile-{index}-process"):
-        st.caption(L["tile_process"])
-        st.text(tiles["process"])
+        tiles = helpers.report_tiles(report)
+        columns = st.columns(4, gap="small")
+        with columns[0], st.container(key=f"tile-{index}-technique"):
+            st.caption(L["tile_technique"])
+            url = helpers.mitre_url(tiles["technique"])
+            if url:
+                st.link_button(tiles["technique"], url, key=f"mitre-tile-{index}")
+            else:
+                st.text("-")
+        with columns[1], st.container(key=f"tile-{index}-confidence"):
+            st.caption(L["tile_confidence"])
+            level = tiles["confidence"]
+            st.text(helpers.level_badge(level, L)[0] if level in helpers.LEVEL_COLORS else "-")
+            filled = helpers.confidence_segments(level)
+            with st.container(key=f"meter-{index}", horizontal=True):
+                for segment in range(3):
+                    state_class = f"on-{verdict}" if segment < filled else "off"
+                    with st.container(key=f"seg-{state_class}-{index}-{segment}"):
+                        st.empty()
+        with columns[2], st.container(key=f"tile-{index}-host"):
+            st.caption(L["tile_host"])
+            st.text(tiles["host"])
+        with columns[3], st.container(key=f"tile-{index}-process"):
+            st.caption(L["tile_process"])
+            st.text(tiles["process"])
 
 
 def render_report(report: dict, lang: str, index, replay: bool = False) -> None:
@@ -360,10 +336,10 @@ def render_report(report: dict, lang: str, index, replay: bool = False) -> None:
         col_missing, col_benign = st.columns(2)
         with col_missing:
             st.caption(L["missing_evidence"])
-            show_list(report["missing_evidence"])
+            show_list(report["missing_evidence"], lang)
         with col_benign:
             st.caption(L["benign_alternatives"])
-            show_list(report["benign_alternatives"])
+            show_list(report["benign_alternatives"], lang)
 
     with st.expander(L["sec_sources"]):
         rows = []
@@ -445,50 +421,53 @@ def render_message(index, message: dict, is_last: bool = False) -> None:
             render_suggestions(index, message)
 
 
+def render_queue() -> None:
+    """Alert queue: neutral facts from the alerts, a 'Triage' button per row."""
+    section("queue", L["queue_title"])
+    rows = helpers.queue_rows(state["triaged"], L, ui_language)
+    if not rows:
+        st.text(L["no_samples"])
+        return
+    weights = [1.0, 1.55, 1.9, 1.3, 2.3, 0.85, 1.0, 1.15]
+    with st.container(key="qhead"):
+        names = ["q_id", "q_time", "q_host", "q_user", "q_event", "q_source", "q_status"]
+        for column, name in zip(st.columns(weights, gap="small"), names + [None]):
+            with column:
+                st.text(L[name] if name else "")
+    for number, row in enumerate(rows):
+        with st.container(key=f"qrow-{number}"):
+            columns = st.columns(weights, gap="small")
+            for column, field in zip(columns[:6], ["id", "time", "host", "user", "event", "source"]):
+                with column:
+                    st.text(row[field])  # alert data / our labels: plain text
+            with columns[6], st.container(key=f"qstatus-{row['verdict'] or 'new'}-{number}"):
+                st.text(L["status_triaged"] if row["status"] == "triaged" else L["status_new"])
+            with columns[7]:
+                # The button covers the whole row, so clicking the row triages it.
+                st.button(L["triage_button"], key=f"qbtn-{number}", on_click=on_queue_triage,
+                          args=(row["file"],), disabled=busy)
+    with st.container(key="queue-hint"):
+        st.text(L["queue_hint"])
+
+
 # ---------------------------------------------------------------------------
-# Page: header, review bar, conversation
+# Page: header, review notice, queue or conversation
 # ---------------------------------------------------------------------------
 
-# Slim top bar: product name + subtitle on the left, API status pill on the right.
 with st.container(key="topbar", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-    with st.container(key="topbar-left", width="content"):
-        with st.container(key="topbar-name"):
+    with st.container(key="wordmark", horizontal=True, width="content", vertical_alignment="center"):
+        with st.container(key="wordmark-name", width="content"):
             st.text(L["app_name"])
-        with st.container(key="topbar-sub"):
-            st.text(L["app_subtitle"])
-    with st.container(key="topbar-status", width="content"):
-        if online:
-            st.badge(L["status_online"], color="green")
-        else:
-            st.badge(L["status_offline"], color="red")
+        with st.container(key="wordmark-tag", width="content"):
+            st.text(L["version_tag"])
+    with st.container(key="api-ok" if online else "api-off", width="content"):
+        st.text(L["api_connected"] if online else L["api_offline"])
 
-with st.container(key="review-line"):
-    st.text(REVIEW_LINE)
+with st.container(key="review-notice"):
+    st.text(L["review_notice"])
 
-# Session stats (this conversation only), shown once an alert was analysed.
-stats = helpers.session_stats(state["messages"])
-if stats["total"]:
-    with st.container(key="stats", horizontal=True):
-        for name in ("total", *helpers.VERDICTS):
-            with st.container(key=f"stat-{name}", width="content"):
-                st.text(f"{L[f'stat_{name}']} {stats[name]}")
-
-if not state["messages"] and not busy:
-    # Welcome screen (drawn, not stored): title, one sentence, sample cards.
-    with st.container(key="welcome"):
-        with st.container(key="welcome-title"):
-            st.text(L["welcome_title"])
-        with st.container(key="welcome-text"):
-            st.text(L["welcome_text"])
-    cards = helpers.sample_cards(ui_language)
-    for row_start in range(0, len(cards), 2):
-        columns = st.columns(2, gap="small")
-        for column, card in zip(columns, cards[row_start:row_start + 2]):
-            with column, st.container(key=f"card-{row_start}-{card['file'].removesuffix('.json')}"):
-                # Our own title (fixed catalogue): the button covers the whole card.
-                st.button(card["title"], key=f"cbtn-{card['file']}", on_click=on_sample_click,
-                          args=(card["file"],), disabled=busy)
-                st.text(card["desc"])
+if state["report"] is None and not busy:
+    render_queue()
 
 last_index = len(state["messages"]) - 1
 for index, message in enumerate(state["messages"]):

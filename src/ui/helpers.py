@@ -5,6 +5,7 @@ plain pytest. The UI only talks to our FastAPI API over HTTP (never to a
 pipeline or an LLM directly).
 """
 
+import hashlib
 import json
 import os
 import re
@@ -452,20 +453,6 @@ def verdict(report: dict[str, Any]) -> str:
     return "investigate"
 
 
-def session_stats(messages: list[dict[str, Any]]) -> dict[str, int]:
-    """Counts for the stats row, from THIS conversation only.
-
-    Each analysed alert counts once; "Show the report again" does not count.
-    Returns {"total": N, "malicious": N, "investigate": N, "legitimate": N, "insufficient": N}.
-    """
-    stats = {"total": 0, **{key: 0 for key in VERDICTS}}
-    for message in messages:
-        if message.get("kind") == "report" and not message.get("replay"):
-            stats["total"] += 1
-            stats[verdict(message["report"])] += 1
-    return stats
-
-
 def confidence_segments(level: str) -> int:
     """How many of the 3 meter segments are filled: low 1, medium 2, high 3, else 0."""
     return {"low": 1, "medium": 2, "high": 3}.get(level, 0)
@@ -491,45 +478,111 @@ def report_tiles(report: dict[str, Any]) -> dict[str, str]:
     }
 
 
-# Welcome-screen cards: our own titles and one-line descriptions per sample.
-SAMPLE_CARDS = {
-    "sysmon_lsass_access.json": {
-        "title": {"fr": "Accès mémoire LSASS", "en": "LSASS memory access"},
-        "desc": {"fr": "rundll32 + comsvcs.dll lit lsass.exe : vol d'identifiants probable.",
-                 "en": "rundll32 + comsvcs.dll reads lsass.exe: likely credential theft."},
-    },
-    "sysmon_suspicious_powershell.json": {
-        "title": {"fr": "PowerShell encodé depuis Word", "en": "Encoded PowerShell from Word"},
-        "desc": {"fr": "WINWORD.EXE lance PowerShell caché avec une commande encodée.",
-                 "en": "WINWORD.EXE starts hidden PowerShell with an encoded command."},
-    },
-    "sysmon_benign_admin.json": {
-        "title": {"fr": "Script d'administration planifié", "en": "Scheduled admin script"},
-        "desc": {"fr": "Le Planificateur de tâches exécute un script de rapport disque.",
-                 "en": "The Task Scheduler runs a disk report script."},
-    },
-    "sysmon_network_unknown.json": {
-        "title": {"fr": "Connexion réseau isolée", "en": "Isolated network connection"},
-        "desc": {"fr": "Un logiciel de mise à jour se connecte vers Internet : contexte insuffisant.",
-                 "en": "An updater connects to the Internet: not enough context."},
-    },
+# ---------------------------------------------------------------------------
+# Alert queue (empty state): neutral facts only, never a verdict or MITRE id
+# ---------------------------------------------------------------------------
+
+# Sysmon event ids we name; anything else is shown as "Event <id>".
+EVENT_NAMES = {
+    1: {"fr": "Création de processus", "en": "Process creation"},
+    3: {"fr": "Connexion réseau", "en": "Network connection"},
+    10: {"fr": "Accès à un processus", "en": "Process access"},
+    11: {"fr": "Création de fichier", "en": "File creation"},
 }
 
 
-def sample_cards(language: str) -> list[dict[str, str]]:
-    """Cards for the welcome screen: [{file, title, desc}], catalogue order first."""
-    lang = language if language in ("fr", "en") else "en"
-    files = list_samples()
-    ordered = [f for f in SAMPLE_CARDS if f in files] + [f for f in files if f not in SAMPLE_CARDS]
-    cards = []
-    for name in ordered:
-        info = SAMPLE_CARDS.get(name)
-        cards.append({
+def _lang(language: str) -> str:
+    return language if language in ("fr", "en") else "en"
+
+
+def alert_id(alert: dict[str, Any]) -> str:
+    """A stable, short id for an alert: 'ALR-' + 4 digits from its SHA-256."""
+    canonical = json.dumps(alert, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    number = int(hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:8], 16) % 9000 + 1000
+    return f"ALR-{number}"
+
+
+def alert_source(alert: dict[str, Any]) -> str:
+    """'Sysmon' when the event comes from the Sysmon channel, else 'JSON'."""
+    return "Sysmon" if "sysmon" in str(alert.get("Channel", "")).lower() else "JSON"
+
+
+def event_label(alert: dict[str, Any], labels: dict[str, str], language: str) -> str:
+    """'Sysmon 10 · Process access' (our own words), '-' when there is no EventID."""
+    try:
+        event = int(alert.get("EventID"))
+    except (TypeError, ValueError):
+        return "-"
+    name = EVENT_NAMES.get(event, {}).get(_lang(language)) or f"{labels['event_unknown']} {event}"
+    prefix = f"{alert_source(alert)} {event}"
+    return f"{prefix} · {name}"
+
+
+def queue_rows(triaged: dict[str, str], labels: dict[str, str], language: str) -> list[dict[str, Any]]:
+    """One row per sample alert, built ONLY from the alert's own fields.
+
+    Before analysis the status is 'new' and nothing from a report is shown.
+    `triaged` maps a sample file name to the verdict key found in this
+    session; then the status becomes 'triaged' with that verdict (colour).
+    """
+    rows = []
+    for name in list_samples():
+        alert = load_sample_alert(name)
+        card = alert_card(alert)
+        rows.append({
             "file": name,
-            "title": info["title"][lang] if info else name,
-            "desc": info["desc"][lang] if info else "",
+            "id": alert_id(alert),
+            "time": card["time"][:19],
+            "host": card["host"],
+            "user": card["user"],
+            "event": event_label(alert, labels, language),
+            "source": alert_source(alert),
+            "status": "triaged" if name in triaged else "new",
+            "verdict": triaged.get(name),
         })
-    return cards
+    return rows
+
+
+def status_line(version: dict[str, Any] | None, api_url: str, labels: dict[str, str]) -> str:
+    """Honest status bar: 'Pipeline: mock · ATT&CK corpus: not loaded · Sigma: not loaded · 127.0.0.1'.
+
+    `version` is the /version result (None when the API is offline). A model
+    named 'none-*' is the mock pipeline; a corpus named 'fake-*' is not loaded.
+    """
+    host = api_url.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0] or "-"
+    if not version:
+        return f"{labels['status_pipeline']}: {labels['value_offline']} · {host}"
+    model = str(version.get("model", ""))
+    corpus = str(version.get("corpus_version", ""))
+    pipeline = labels["value_mock"] if model.startswith("none") else model[:40]
+    loaded = not corpus.startswith("fake")
+    corpus_text = corpus[:40] if loaded else labels["value_not_loaded"]
+    sigma_text = labels["value_not_loaded"]  # no Sigma rule set is selected or verified yet
+    return (f"{labels['status_pipeline']}: {pipeline} · {labels['status_attack']}: {corpus_text} · "
+            f"{labels['status_sigma']}: {sigma_text} · {host}")
+
+
+def history_entry(messages: list[dict[str, Any]], labels: dict[str, str], language: str) -> dict[str, Any] | None:
+    """Sidebar summary of one conversation: last analysed alert + its verdict.
+
+    'title' is built from OUR words only (alert id + event label), so it can be
+    used as a button label; 'host' is alert data and is shown as plain text.
+    None when the conversation has no report yet.
+    """
+    alert = next((m["alert"] for m in reversed(messages) if m.get("kind") == "alert"), None)
+    report = next((m["report"] for m in reversed(messages) if m.get("kind") == "report"), None)
+    if report is None:
+        return None
+    host = alert_card(alert)["host"] if alert else report_tiles(report)["host"]
+    title = f"{alert_id(alert)} · {EVENT_NAMES.get(_event_id(alert), {}).get(_lang(language), '-')}" if alert else "-"
+    return {"title": title, "host": host, "verdict": verdict(report)}
+
+
+def _event_id(alert: dict[str, Any] | None) -> int | None:
+    try:
+        return int((alert or {}).get("EventID"))
+    except (TypeError, ValueError):
+        return None
 
 
 def human_size(size: int) -> str:
@@ -594,6 +647,21 @@ def pick_text(bilingual: dict[str, str], language: str) -> dict[str, str]:
     """
     wanted = ["fr", "en"] if language == "both" else [language]
     return {lang: bilingual.get(lang, "") for lang in wanted}
+
+
+def bilingual_list_text(items: list[dict[str, str]], language: str, empty: str) -> str:
+    """Bullet list of bilingual items (report contract v0.2) in the report language.
+
+    'fr' / 'en' -> "- item"; 'both' -> "- item in French" + "  item in English".
+    """
+    if not items:
+        return empty
+    lines = []
+    for item in items:
+        texts = list(pick_text(item, language).values())
+        lines.append(f"- {texts[0]}")
+        lines.extend(f"  {text}" for text in texts[1:])
+    return "\n".join(lines)
 
 
 def facts_table(report: dict[str, Any]) -> list[dict[str, str]]:

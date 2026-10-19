@@ -71,7 +71,10 @@ def test_answers_come_from_the_report(report):
 
     # Missing-evidence question: lists the report's missing evidence.
     data = client.post("/chat", json=chat_body(report, "What evidence is missing?")).json()
-    assert report["missing_evidence"][0] in data["answer"]["en"]
+    first = report["missing_evidence"][0]  # contract v0.2: {fr, en}
+    assert first["en"] in data["answer"]["en"]
+    assert first["fr"] in data["answer"]["fr"]
+    assert first["en"] not in data["answer"]["fr"]  # each answer uses its own language
 
 
 def test_response_says_which_topic_it_answered(report):
@@ -82,14 +85,33 @@ def test_response_says_which_topic_it_answered(report):
 def test_verify_and_confidence_answers_come_from_the_report(report):
     data = client.post("/chat", json=chat_body(report, "How do I check that?")).json()
     assert data["topic"] == "verify"
-    assert report["missing_evidence"][0] in data["answer"]["en"]
+    assert report["missing_evidence"][0]["en"] in data["answer"]["en"]
+    assert report["missing_evidence"][0]["fr"] in data["answer"]["fr"]
     assert "executed automatically" in data["answer"]["en"]
 
     data = client.post("/chat", json=chat_body(report, "Does it change the confidence?")).json()
     assert data["topic"] == "confidence"
     assert "T1059.001" in data["answer"]["en"] and "medium" in data["answer"]["en"]
     assert "moyenne" in data["answer"]["fr"] and "medium" not in data["answer"]["fr"]
-    assert report["benign_alternatives"][0] in data["answer"]["en"]
+    assert report["benign_alternatives"][0]["en"] in data["answer"]["en"]
+    assert report["benign_alternatives"][0]["fr"] in data["answer"]["fr"]
+
+
+def test_benign_answer_is_bilingual(report):
+    data = client.post("/chat", json=chat_body(report, "Could it be a false positive?")).json()
+    assert data["topic"] == "benign"
+    for item in report["benign_alternatives"]:
+        assert item["en"] in data["answer"]["en"] and item["fr"] in data["answer"]["fr"]
+
+
+def test_v0_plain_string_lists_are_rejected(report):
+    """Contract v0.2: a report with v0-style plain strings is refused (422)."""
+    old = dict(report, missing_evidence=["Decoded content of the EncodedCommand"])
+    assert client.post("/chat", json=chat_body(old)).status_code == 422
+    old = dict(report, benign_alternatives=["Legitimate IT script"])
+    assert client.post("/chat", json=chat_body(old)).status_code == 422
+    half = dict(report, missing_evidence=[{"en": "only English"}])
+    assert client.post("/chat", json=chat_body(half)).status_code == 422
 
 
 def test_recommendation_answer_keeps_analyst_approval(report):

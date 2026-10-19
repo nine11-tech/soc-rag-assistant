@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from src.api.pipeline import FakePipeline, classify_alert
 
 SAMPLES = Path(__file__).resolve().parent.parent / "data" / "samples"
@@ -78,6 +80,18 @@ def test_network_sample_abstains():
     assert report.abstained is True
     facts = {f.field for f in report.observed_facts}
     assert {"DestinationIp", "DestinationPort", "Image"} <= facts
+
+
+@pytest.mark.parametrize("name", sorted(p.name for p in SAMPLES.glob("*.json")))
+def test_lists_are_bilingual_for_every_sample(name):
+    """Contract v0.2: missing_evidence and benign_alternatives are {fr, en} items."""
+    report = analyze(sample_alert(name))
+    for item in report.missing_evidence + report.benign_alternatives:
+        assert item.fr.strip() and item.en.strip()
+        assert item.fr != item.en, f"not translated: {item.en!r}"
+    assert report.missing_evidence, "every template lists missing evidence"
+    dumped = report.model_dump(mode="json")
+    assert all(set(i) == {"fr", "en"} for i in dumped["missing_evidence"] + dumped["benign_alternatives"])
 
 
 def test_unknown_alert_abstains_with_a_reason():

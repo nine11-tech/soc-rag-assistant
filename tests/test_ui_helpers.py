@@ -249,7 +249,18 @@ def test_chat_through_the_api(api_via_testclient):
     history = [{"role": "analyst", "text": "[alert submitted]"}]
     result = helpers.chat("conv-1", report, "What evidence is missing?", "en", history)
     assert result["ok"] is True
-    assert report["missing_evidence"][0] in result["data"]["answer"]["en"]
+    assert report["missing_evidence"][0]["en"] in result["data"]["answer"]["en"]
+    assert report["missing_evidence"][0]["fr"] in result["data"]["answer"]["fr"]
+
+
+def test_bilingual_list_text():
+    items = [{"fr": "Processus parent", "en": "Parent process"},
+             {"fr": "Contexte de l'hôte", "en": "Host context"}]
+    assert helpers.bilingual_list_text(items, "fr", "Aucun.") == "- Processus parent\n- Contexte de l'hôte"
+    assert helpers.bilingual_list_text(items, "en", "None.") == "- Parent process\n- Host context"
+    assert helpers.bilingual_list_text(items, "both", "-") == \
+        "- Processus parent\n  Parent process\n- Contexte de l'hôte\n  Host context"
+    assert helpers.bilingual_list_text([], "en", "None.") == "None."
 
 
 # --- Suggested questions --------------------------------------------------
@@ -446,13 +457,110 @@ def test_report_tiles():
     assert tiles["technique"] == "-" and tiles["host"] == "WS-LAB-023.lab.local"
 
 
-def test_sample_cards_cover_every_sample_in_both_languages():
+# --- Alert queue: neutral facts only ---------------------------------------
+
+
+def _all_verdict_words() -> set[str]:
+    words = set()
     for lang in ("fr", "en"):
-        cards = helpers.sample_cards(lang)
-        assert [c["file"] for c in cards][:1] == ["sysmon_lsass_access.json"]
-        assert sorted(c["file"] for c in cards) == helpers.list_samples()
-        assert all(c["title"] and c["desc"] for c in cards)
-    assert helpers.sample_cards("fr")[0]["title"] != helpers.sample_cards("en")[0]["title"]
+        labels = helpers.load_labels(lang)
+        words |= {labels[f"verdict_{v}"] for v in helpers.VERDICTS}
+        words |= {labels[f"level_{v}"] for v in ("high", "medium", "low")}
+    return words
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_queue_rows_show_neutral_facts_only(lang):
+    import re
+
+    labels = helpers.load_labels(lang)
+    rows = helpers.queue_rows({}, labels, lang)
+    assert sorted(r["file"] for r in rows) == helpers.list_samples()
+    forbidden = _all_verdict_words()
+    for row in rows:
+        assert row["status"] == "new" and row["verdict"] is None
+        text = " ".join(str(v) for k, v in row.items() if k != "file")
+        assert not re.search(r"\bT\d{4}", text), f"MITRE id before analysis: {text}"
+        assert not any(word in text for word in forbidden), f"verdict word before analysis: {text}"
+        assert "credential" not in text.lower() and "malveill" not in text.lower()
+
+
+def test_queue_row_fields_come_from_the_alert():
+    labels = helpers.load_labels("en")
+    row = next(r for r in helpers.queue_rows({}, labels, "en") if r["file"] == "sysmon_lsass_access.json")
+    assert row == {
+        "file": "sysmon_lsass_access.json",
+        "id": helpers.alert_id(helpers.load_sample_alert("sysmon_lsass_access.json")),
+        "time": "2026-10-02 22:41:07",
+        "host": "WS-LAB-017.lab.local",
+        "user": "LAB\\user07",
+        "event": "Sysmon 10 · Process access",
+        "source": "Sysmon",
+        "status": "new",
+        "verdict": None,
+    }
+    fr = helpers.load_labels("fr")
+    row_fr = next(r for r in helpers.queue_rows({}, fr, "fr") if r["file"] == "sysmon_lsass_access.json")
+    assert row_fr["event"] == "Sysmon 10 · Accès à un processus"
+
+
+def test_queue_status_after_triage():
+    labels = helpers.load_labels("en")
+    rows = helpers.queue_rows({"sysmon_benign_admin.json": "legitimate"}, labels, "en")
+    by_file = {r["file"]: r for r in rows}
+    assert (by_file["sysmon_benign_admin.json"]["status"], by_file["sysmon_benign_admin.json"]["verdict"]) == \
+        ("triaged", "legitimate")
+    assert by_file["sysmon_lsass_access.json"]["status"] == "new"
+
+
+def test_alert_ids_are_stable_and_unique():
+    alerts = [helpers.load_sample_alert(name) for name in helpers.list_samples()]
+    ids = [helpers.alert_id(a) for a in alerts]
+    assert len(set(ids)) == len(ids)
+    assert all(i.startswith("ALR-") and len(i) == 8 for i in ids)
+    assert ids == [helpers.alert_id(a) for a in alerts]  # same alert -> same id
+
+
+def test_event_label_for_unknown_or_missing_event():
+    labels = helpers.load_labels("fr")
+    assert helpers.event_label({"EventID": 7, "Channel": "x"}, labels, "fr") == "JSON 7 · Événement 7"
+    assert helpers.event_label({"host": "srv"}, labels, "fr") == "-"
+
+
+def test_status_line_is_honest():
+    en = helpers.load_labels("en")
+    version = {"model": "none-fake", "prompt_version": "v0-fake", "corpus_version": "fake-0"}
+    assert helpers.status_line(version, "http://127.0.0.1:8000", en) == \
+        "Pipeline: mock · ATT&CK corpus: not loaded · Sigma: not loaded · 127.0.0.1"
+    assert helpers.status_line(None, "http://127.0.0.1:8000", en) == "Pipeline: API offline · 127.0.0.1"
+    fr = helpers.load_labels("fr")
+    assert helpers.status_line(version, "http://127.0.0.1:8000", fr) == \
+        "Pipeline: simulé · Corpus ATT&CK: non chargé · Sigma: non chargé · 127.0.0.1"
+
+
+def test_history_entry_title_uses_only_our_words():
+    report = _sample_report("sysmon_lsass_access.json")
+    alert = helpers.load_sample_alert("sysmon_lsass_access.json")
+    alert_with_markup = dict(alert, Computer="[click](http://evil.example)")
+    messages = [{"role": "analyst", "kind": "alert", "alert": alert_with_markup},
+                {"role": "assistant", "kind": "report", "report": report}]
+    entry = helpers.history_entry(messages, helpers.load_labels("en"), "en")
+    assert entry["verdict"] == "malicious"
+    assert entry["title"] == f"{helpers.alert_id(alert_with_markup)} · Process access"
+    assert "evil" not in entry["title"]           # alert text never goes into the button label
+    assert entry["host"] == "[click](http://evil.example)"  # shown as plain text only
+    assert helpers.history_entry([], helpers.load_labels("en"), "en") is None
+
+
+def test_every_label_used_in_the_app_exists_in_both_languages():
+    import re
+
+    source = (helpers.LOCALES_DIR.parent / "app.py").read_text(encoding="utf-8")
+    used = set(re.findall(r'L\["([a-z_]+)"\]', source)) | set(re.findall(r"L\['([a-z_]+)'\]", source))
+    used |= {f"verdict_{v}" for v in helpers.VERDICTS} | {f"card_{n}" for n in ("host", "process", "user", "time")}
+    for lang in ("fr", "en"):
+        missing = used - set(helpers.load_labels(lang))
+        assert not missing, f"{lang}: {missing}"
 
 
 def test_palette_matches_streamlit_theme():
@@ -489,18 +597,6 @@ def test_no_teal_left_in_the_css():
 
     assert "teal" not in style.PALETTE
     assert "#2dd4bf" not in style.CSS.lower() and "45, 212, 191" not in style.CSS
-
-
-def test_session_stats_count_this_conversation_only():
-    reports = {name: _sample_report(name) for name in helpers.list_samples()}
-    messages = [{"role": "assistant", "kind": "report", "report": report} for report in reports.values()]
-    messages.append({"role": "assistant", "kind": "report", "report": reports["sysmon_lsass_access.json"],
-                     "replay": True})  # "Show the report again": not counted
-    messages.append({"role": "assistant", "kind": "answer", "topic": "missing"})
-    assert helpers.session_stats(messages) == {"total": 4, "malicious": 1, "investigate": 1,
-                                               "legitimate": 1, "insufficient": 1}
-    assert helpers.session_stats([]) == {"total": 0, "malicious": 0, "investigate": 0,
-                                         "legitimate": 0, "insufficient": 0}
 
 
 def test_css_uses_only_palette_colours():

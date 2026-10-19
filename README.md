@@ -55,18 +55,39 @@ streamlit run src/ui/app.py
 
 Utilisation :
 
-1. Fournir une alerte depuis la barre de saisie → `POST /analyze` → le rapport s'affiche dans la réponse de l'assistant :
-   - coller le JSON de l'alerte ;
-   - joindre ou glisser un fichier `.json` (1 Mo max) sur la barre, avec ou sans question : avec une question, l'alerte est analysée puis la question reçoit une réponse sur ce nouveau rapport ;
-   - ou ouvrir le menu « + Alerte » à gauche de la barre : exemples synthétiques et import d'un fichier.
+1. Choisir une alerte → `POST /analyze` → le rapport s'affiche dans la réponse de l'assistant :
+   - dans la « File d'alertes » (écran d'accueil) : les alertes synthétiques de `data/samples/` avec leurs seuls faits neutres (ID, heure, hôte, utilisateur, événement, source, statut). Aucun verdict ni technique MITRE n'est affiché avant l'analyse ; après, le statut passe à « Traitée » avec la couleur du verdict ;
+   - ou coller le JSON d'une alerte dans la barre de saisie ;
+   - ou joindre / glisser un fichier `.json` (1 Mo max) sur la barre, avec ou sans question : avec une question, l'alerte est analysée puis la question reçoit une réponse sur ce nouveau rapport.
 2. Poser ensuite des questions en texte libre (« Pourquoi T1059.001 ? », « Quelles preuves manquent ? », « Que faire ? ») → `POST /chat` sur le rapport courant.
 3. Après chaque réponse, 3 à 4 questions suggérées (adaptées au rapport et à la conversation, jamais une question déjà posée) peuvent être cliquées ; la zone de saisie reste toujours disponible. « Afficher à nouveau le rapport » apparaît quand le rapport est remonté d'au moins 3 messages.
    Une seule requête à la fois : pendant le traitement, la saisie et les boutons sont désactivés, et chaque message de l'analyste reçoit toujours une réponse ou une erreur claire.
-4. « Nouvelle conversation » efface tout. La conversation n'existe qu'en mémoire (rien n'est écrit sur disque).
+4. La barre latérale est l'historique de la session : « Nouveau triage » revient à la file d'alertes, et chaque alerte traitée peut être rouverte. Les paramètres (langue de l'interface, source, langue du rapport) sont dans « Paramètres ». Tout reste en mémoire (rien n'est écrit sur disque).
+5. L'interface est affichée dans une seule langue à la fois (FR ou EN). La barre d'état en bas indique honnêtement ce qui est simulé : « Pipeline : simulé · Corpus ATT&CK : non chargé · Sigma : non chargé ».
 
 `POST /chat` (corps : `conversation_id`, `report` complet, `question` ≤ 1000 caractères, `language`, `history` ≤ 10 tours de ≤ 2000 caractères) renvoie `{answer: {fr, en}, sources}`. Pour l'instant, `FakeChat` répond uniquement à partir des champs du rapport.
 
 `.streamlit/config.toml` désactive l'envoi de statistiques d'usage à Streamlit, n'écoute que sur `127.0.0.1` (pas d'accès depuis le réseau) et limite les fichiers importés à 1 Mo.
+
+### Évolutions du contrat de rapport (Report contract changes)
+
+Le contrat `IncidentReport` est défini dans `src/api/schemas.py`. À l'attention de l'équipe data : tout producteur (futur pipeline RAG) et tout consommateur du rapport doit suivre la version courante.
+
+| Version | Changement |
+| --- | --- |
+| v0.2 | `missing_evidence` et `benign_alternatives` deviennent bilingues, comme les autres champs texte : listes d'objets `{fr, en}` au lieu de listes de chaînes. Un rapport v0 (chaînes simples) ou un élément sans `fr`/`en` est refusé (HTTP 422). Les autres champs sont inchangés. |
+| v0 | Version initiale. |
+
+Exemple v0.2 :
+
+```json
+"missing_evidence": [
+  {"fr": "Processus parent", "en": "Parent process"}
+],
+"benign_alternatives": [
+  {"fr": "Script de supervision exécuté par l'équipe IT", "en": "Monitoring script run by the IT team"}
+]
+```
 
 ## Finalité
 

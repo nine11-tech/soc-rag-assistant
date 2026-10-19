@@ -253,6 +253,62 @@ def test_text_only_still_works_as_before(api):
     assert state["messages"][-1]["label"] == "invalid_json"
 
 
+# --- Session history --------------------------------------------------------
+
+
+def test_history_two_triages_newest_first_and_reopen(api):
+    state = new_state()
+    analyze_sample(state, api, "sysmon_lsass_access.json")
+    ask(state, api, "What is missing?")
+    first_id, first_messages = state["conversation_id"], list(state["messages"])
+
+    assert conversation.start_new(state) is True
+    assert state["messages"] == [] and state["report"] is None
+    analyze_sample(state, api, "sysmon_benign_admin.json")
+    second_id = state["conversation_id"]
+
+    items = conversation.history_list(state)
+    assert [i["id"] for i in items] == [second_id, first_id]  # newest first
+    assert [i["active"] for i in items] == [True, False]
+
+    assert conversation.switch_to(state, first_id) is True
+    assert state["conversation_id"] == first_id
+    assert [m["kind"] for m in state["messages"]] == [m["kind"] for m in first_messages]
+    assert state["report"]["hypotheses"][0]["mitre_id"] == "T1003.001"
+    # Both conversations are still listed, the reopened one is now active.
+    assert {i["id"]: i["active"] for i in conversation.history_list(state)} == {second_id: False, first_id: True}
+
+
+def test_history_does_not_list_conversations_without_a_report(api):
+    state = new_state()
+    ask(state, api, "Why?")  # no report: "need alert" notice only
+    assert conversation.history_list(state) == []
+    conversation.start_new(state)
+    assert state["history"] == []
+
+
+def test_switching_is_refused_while_busy(api):
+    state = new_state()
+    analyze_sample(state, api)
+    first_id = state["conversation_id"]
+    conversation.start_new(state)
+    conversation.submit(state, conversation.question_request("Why?", "en"))
+    assert conversation.switch_to(state, first_id) is False
+    assert conversation.start_new(state) is False
+    conversation.process(state, api)
+    assert conversation.switch_to(state, first_id) is True
+
+
+def test_triaged_samples_are_recorded_for_the_queue(api):
+    state = new_state()
+    analyze_sample(state, api, "sysmon_lsass_access.json")
+    analyze_sample(state, api, "sysmon_network_unknown.json")
+    assert state["triaged"] == {"sysmon_lsass_access.json": "malicious",
+                                "sysmon_network_unknown.json": "insufficient"}
+    conversation.start_new(state)
+    assert "sysmon_lsass_access.json" in state["triaged"]  # kept for the whole session
+
+
 def test_new_alert_replaces_the_current_report(api):
     state = new_state()
     analyze_sample(state, api, "sysmon_suspicious_powershell.json")

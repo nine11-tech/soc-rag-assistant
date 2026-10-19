@@ -1,19 +1,17 @@
-"""Static CSS for the SOC console look (modern AI-security product style).
+"""Static CSS for the SOC Assistant (calm, professional SOC product look).
 
 Safety rule: this is the ONLY place where the UI uses unsafe_allow_html, and
 the string below is a constant written by us. Alert and report content must
 never be added to it.
 
 No external fonts or files: only fonts already on the machine, and no
-"@import" / "url(" / "http" (a test checks this). The dotted background is
-drawn with CSS gradients, not an image.
+"@import" / "url(" / "http" (a test checks this).
 
 All colours come from PALETTE below (defined once). .streamlit/config.toml
 repeats some of them for Streamlit's own theme; a test checks they match.
 
-Glow (gradient border + soft shadow) is used ONLY on four key items: the
-report header card, the "+ Alert" button on hover, the focused chat bar and
-a suggestion chip on hover. Everything else stays flat.
+Typography: interface font everywhere; monospace only for alert data, ids,
+hashes, paths and JSON. Sizes: title 18px, body 14px, labels 11-12px.
 
 Containers created with st.container(key="xyz") get the CSS class
 "st-key-xyz", which is how we target them below.
@@ -29,9 +27,9 @@ PALETTE = {
     # Neutrals
     "bg": "#0a0a0b",          # page background (near-black)
     "surface": "#111113",     # cards, assistant messages, report sections, sidebar
-    "raised": "#18181b",      # analyst bubble, tiles, chat bar, menu cards
+    "raised": "#18181b",      # analyst bubble, tiles, chat bar, table header
     "border": "#26262b",      # thin, subtle borders
-    "text": "#f4f4f5",        # main text and big values
+    "text": "#f4f4f5",        # main text and values
     "muted": "#8b8b93",       # small labels, captions
     # Accent: gradient pink -> violet -> blue; violet is the solid accent
     "pink": "#ec4899",
@@ -65,56 +63,82 @@ GRADIENT = f"linear-gradient(90deg, {P['pink']}, {P['violet']}, {P['blue']})"
 
 
 def glow(fill: str) -> str:
-    """Gradient border (pink -> violet -> blue) + soft shadow, on a `fill` background."""
+    """Thin gradient border + very soft shadow (report header, focused chat bar only)."""
     return (
         "border: 1px solid transparent !important;\n"
         f"    background: linear-gradient({P[fill]}, {P[fill]}) padding-box, {GRADIENT} border-box !important;\n"
-        f"    box-shadow: 0 0 0 1px {rgba('violet', 0.12)}, 0 10px 36px {rgba('violet', 0.20)}, "
-        f"0 0 28px {rgba('pink', 0.08)} !important;"
+        f"    box-shadow: 0 8px 28px {rgba('violet', 0.10)} !important;"
     )
 
 
 def _verdict_rules() -> str:
-    """Per verdict: label colour, thin severity bar, filled meter segments."""
+    """Per verdict: label colour, thin severity bar, meter, queue status, history bar."""
     rules = []
     for key, color in VERDICT_COLORS.items():
         rules.append(f"""
 [class*="st-key-verdict-{key}-"] [data-testid="stText"] {{ color: {P[color]}; }}
-[class*="st-key-vbar-{key}-"] {{ background: {P[color]}; box-shadow: 0 0 10px {rgba(color, 0.45)}; }}
+[class*="st-key-vbar-{key}-"] {{ background: {P[color]}; }}
 [class*="st-key-seg-on-{key}-"] {{ background: {P[color]}; }}
-.st-key-stat-{key} [data-testid="stText"] {{ color: {P[color]}; }}""")
+[class*="st-key-qstatus-{key}-"] [data-testid="stText"] {{ color: {P[color]}; }}
+[class*="st-key-hist-{key}-"] {{ border-left-color: {P[color]} !important; }}""")
     return "\n".join(rules)
 
 
+# Monospace: alert data, ids, hashes, paths (queue cells 1-4, cards, tiles, chips).
+_MONO_BLOCKS = ", ".join([
+    '[class*="st-key-qrow-"] [data-testid="stColumn"]:nth-child(-n+4) [data-testid="stText"]',
+    '[class*="st-key-alert-card-"] [data-testid="stText"]',
+    '[class*="st-key-tile-"][class*="-host"] [data-testid="stText"]',
+    '[class*="st-key-tile-"][class*="-process"] [data-testid="stText"]',
+    '[class*="st-key-chip-"] [data-testid="stText"]',
+    '[class*="st-key-hist-"] [data-testid="stText"]',
+    '.st-key-wordmark-tag [data-testid="stText"]',
+    '.st-key-statusbar [data-testid="stText"]',
+])
+
 CSS = f"""
 <style>
-/* ======================= Base: fonts, text, background ======================= */
+/* ======================= Base: fonts, sizes, background ======================= */
 html, body, [data-testid="stAppViewContainer"], [data-testid="stSidebar"],
-[data-testid="stMarkdownContainer"], [data-testid="stText"], button, input, textarea {{
+[data-testid="stMarkdownContainer"], [data-testid="stText"], button, input, textarea,
+[data-testid="stChatInput"] textarea {{
     font-family: {SANS};
 }}
-code, pre, [data-testid="stCode"] *, textarea {{
+code, pre, [data-testid="stCode"] *, {_MONO_BLOCKS} {{
     font-family: {MONO} !important;
 }}
-/* Line height only: the text colour comes from the theme (textColor), so the
-   coloured labels below (verdict, stats, roles) are not overridden. */
-.stMain [data-testid="stText"], .stMain [data-testid="stMarkdownContainer"] p {{
-    line-height: 1.6;
+/* st.text wraps its text in an inner <span> that has its own colour and font.
+   Make it inherit, so our colour / font / size rules on the container apply. */
+.stMain [data-testid="stText"] *, [data-testid="stSidebar"] [data-testid="stText"] *,
+[data-testid="stBottom"] [data-testid="stText"] * {{
+    color: inherit;
+    font: inherit;
+    white-space: inherit;
 }}
-/* Subtle dotted grid on the main area (radial-gradient dots). */
+/* Line height and size only: the colour comes from the theme (textColor). */
+.stMain [data-testid="stText"], .stMain [data-testid="stMarkdownContainer"] p,
+[data-testid="stSidebar"] [data-testid="stText"] {{
+    line-height: 1.55;
+    font-size: 14px;
+    font-weight: 400;   /* normal by default; only a few items use 500-600 */
+}}
+.stMain button p, [data-testid="stSidebar"] button p {{
+    font-weight: 500;
+}}
 [data-testid="stAppViewContainer"] {{
     background-color: {P["bg"]};
-    background-image: radial-gradient({rgba("muted", 0.16)} 1px, transparent 1.3px);
-    background-size: 22px 22px;
+    background-image: radial-gradient({rgba("muted", 0.08)} 1px, transparent 1.3px);
+    background-size: 24px 24px;
 }}
 [data-testid="stHeader"] {{
     background: transparent;
 }}
-button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
+button, a, [data-testid="stChatInput"] {{
     transition: background-color {EASE}, border-color {EASE}, box-shadow {EASE}, color {EASE};
 }}
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{
     color: {P["muted"]};
+    font-size: 12px;
 }}
 
 /* ======================= Layout: centred column, no sideways scroll ======================= */
@@ -129,7 +153,7 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
 [data-testid="stMainBlockContainer"],
 [data-testid="stBottomBlockContainer"] {{
     width: 100%;
-    max-width: 900px;
+    max-width: 960px;
     margin-left: auto;
     margin-right: auto;
     padding-left: 1.25rem;
@@ -163,63 +187,138 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     word-break: break-all;
     overflow-wrap: anywhere;
     max-width: 100%;
+    font-size: 12.5px;
 }}
 
-/* ======================= Top bar, review line, session stats ======================= */
+/* ======================= Header: wordmark, version tag, API status ======================= */
 .st-key-topbar {{
     border-bottom: 1px solid {P["border"]};
-    padding: 0.2rem 0 0.7rem 0;
+    padding: 0.1rem 0 0.6rem 0;
     align-items: center;
 }}
-.st-key-topbar-name [data-testid="stText"] {{
-    font-size: 1.05rem;
-    font-weight: 700;
-    line-height: 1.3;
-    letter-spacing: -0.01em;
+.st-key-wordmark {{
+    gap: 0.6rem;
+    align-items: baseline;
 }}
-.st-key-topbar-sub [data-testid="stText"] {{
-    font-size: 0.75rem;
+.st-key-wordmark-name [data-testid="stText"] {{
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+}}
+.st-key-wordmark-tag [data-testid="stText"] {{
+    font-size: 11px;
     color: {P["muted"]} !important;
     line-height: 1.3;
 }}
-.st-key-topbar-left {{
-    gap: 0.1rem;
+.st-key-api-ok [data-testid="stText"],
+.st-key-api-off [data-testid="stText"] {{
+    font-size: 12px;
+    line-height: 1.3;
 }}
-.st-key-review-line {{
-    border-left: 2px solid {P["medium"]};
-    background: {rgba("medium", 0.06)};
-    border-radius: 0 6px 6px 0;
-    padding: 0.2rem 0.7rem;
-    margin-bottom: 0.3rem;
-}}
-.st-key-review-line [data-testid="stText"] {{
-    color: {P["medium"]} !important;
-    font-size: 0.75rem;
+.st-key-api-ok [data-testid="stText"] {{ color: {P["muted"]} !important; }}
+.st-key-api-off [data-testid="stText"] {{ color: {P["critical"]} !important; }}
+.st-key-review-notice [data-testid="stText"] {{
+    font-size: 12px;
+    color: {P["muted"]} !important;
     line-height: 1.4;
 }}
-.st-key-stats {{
-    flex-wrap: wrap;
-    gap: 0.3rem 1.2rem;
+.st-key-review-notice {{
     padding: 0.1rem 0 0.4rem 0;
 }}
-[class*="st-key-stat-"] [data-testid="stText"] {{
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.4;
-    white-space: nowrap;
-}}
-.st-key-stat-total [data-testid="stText"] {{
-    color: {P["text"]};
-}}
 
-/* ======================= Small muted section labels ======================= */
+/* ======================= Section labels ======================= */
 [class*="st-key-section-"] [data-testid="stText"] {{
     text-transform: uppercase;
-    font-size: 0.68rem;
-    font-weight: 600;
-    letter-spacing: 0.1em;
+    font-size: 11px !important;
+    font-weight: 500;
+    letter-spacing: 0.08em;
     color: {P["muted"]} !important;
-    margin-top: 0.8rem;
+    margin-top: 0.7rem;
+}}
+
+/* ======================= Alert queue (empty state) ======================= */
+.st-key-qhead {{
+    background: {P["raised"]};
+    border: 1px solid {P["border"]};
+    border-radius: 10px 10px 0 0;
+    padding: 0.4rem 0.75rem;
+}}
+.st-key-qhead [data-testid="stText"] {{
+    font-size: 11px !important;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: {P["muted"]} !important;
+}}
+[class*="st-key-qrow-"] {{
+    position: relative;
+    background: {P["surface"]};
+    border: 1px solid {P["border"]};
+    border-top: none;
+    padding: 0.55rem 0.75rem;
+}}
+[class*="st-key-qrow-"]:hover {{
+    background: {P["raised"]};
+}}
+[class*="st-key-qrow-"] [data-testid="stText"] {{
+    font-size: 13px !important;
+    line-height: 1.45;
+}}
+/* Alert ids stay on one line. */
+[class*="st-key-qrow-"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(1) [data-testid="stText"] {{
+    white-space: nowrap;
+}}
+[class*="st-key-qrow-"] [data-testid="stHorizontalBlock"],
+.st-key-qhead [data-testid="stHorizontalBlock"] {{
+    align-items: center;
+}}
+[class*="st-key-qstatus-new-"] [data-testid="stText"] {{
+    color: {P["muted"]} !important;
+}}
+/* The "Triage" button covers the whole row, so the full row is clickable. */
+[class*="st-key-qrow-"] [data-testid="stElementContainer"],
+[class*="st-key-qrow-"] [data-testid="stButton"],
+[class*="st-key-qrow-"] [data-testid="stColumn"] {{
+    position: static;
+}}
+[class*="st-key-qrow-"] button {{
+    position: static;
+    background: transparent;
+    border: 1px solid {P["border"]};
+    border-radius: 6px;
+    color: {P["text"]};
+    min-height: 0;
+    padding: 0.15rem 0.6rem;
+}}
+[class*="st-key-qrow-"] button::after {{
+    content: "";
+    position: absolute;
+    inset: 0;
+}}
+[class*="st-key-qrow-"]:hover button {{
+    border-color: {P["violet"]};
+    color: {P["violet"]};
+}}
+[class*="st-key-qrow-"] button p {{
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}}
+[class*="st-key-qrow-"] [data-testid="stButton"] button {{
+    min-width: max-content;
+}}
+/* Narrow screens: drop the Source column (the event label already says "Sysmon ..."). */
+@media (max-width: 1200px) {{
+    .st-key-qhead [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(6),
+    [class*="st-key-qrow-"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(6) {{
+        display: none;
+    }}
+}}
+.st-key-queue-hint [data-testid="stText"] {{
+    font-size: 12px;
+    color: {P["muted"]} !important;
+    padding-top: 0.5rem;
 }}
 
 /* ======================= Messages as cards ======================= */
@@ -229,8 +328,8 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     display: none !important;
 }}
 [data-testid="stChatMessage"] {{
-    padding: 1.1rem 1.25rem;
-    margin-bottom: 0.9rem;
+    padding: 1rem 1.15rem;
+    margin-bottom: 0.8rem;
     gap: 0;
     max-width: 100%;
     min-width: 0;
@@ -242,12 +341,10 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     max-width: 100%;
     overflow-wrap: anywhere;
 }}
-/* Assistant: card on the surface colour, full column width. */
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {{
     background: {P["surface"]};
     width: 100%;
 }}
-/* Analyst: raised bubble on the right. */
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {{
     background: {P["raised"]};
     width: fit-content;
@@ -258,9 +355,9 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     width: 85%;
 }}
 [class*="st-key-role-"] [data-testid="stText"] {{
-    font-size: 0.66rem;
-    font-weight: 700;
-    letter-spacing: 0.14em;
+    font-size: 11px !important;
+    font-weight: 500;
+    letter-spacing: 0.08em;
     color: {P["muted"]} !important;
     white-space: nowrap;
     overflow: visible;
@@ -268,7 +365,6 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
 [class*="st-key-role-analyst-"] [data-testid="stText"] {{
     color: {P["violet"]} !important;
 }}
-/* Alert card in the analyst message. */
 [class*="st-key-alert-card-"] {{
     background: {P["bg"]};
     border: 1px solid {P["border"]};
@@ -277,51 +373,47 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     gap: 0.2rem;
 }}
 [class*="st-key-alert-card-"] [data-testid="stText"] {{
-    font-family: {MONO};
-    font-size: 0.82rem;
+    font-size: 13px !important;
 }}
 [class*="st-key-alert-origin-"] [data-testid="stText"],
 [class*="st-key-answer-sources-"] [data-testid="stText"] {{
-    font-size: 0.75rem;
+    font-size: 12px !important;
     color: {P["muted"]} !important;
 }}
 /* Report sections: separate cards (surface, thin border, 12px). */
 [data-testid="stChatMessage"] [data-testid="stExpander"] details {{
     background: {P["surface"]};
     border: 1px solid {P["border"]};
-    border-radius: 12px;
-    margin-top: 0.5rem;
+    border-radius: 10px;
+    margin-top: 0.45rem;
 }}
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary {{
-    padding: 0.55rem 0.9rem;
+    padding: 0.5rem 0.85rem;
 }}
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary p {{
-    font-size: 0.74rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+    font-size: 12px;
+    font-weight: 500;
     color: {P["muted"]} !important;
 }}
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary:hover p {{
     color: {P["text"]} !important;
 }}
 
-/* ======================= Report header card (GLOW) ======================= */
+/* ======================= Report header card ======================= */
 [class*="st-key-headcard-"] {{
     border-radius: 12px;
-    padding: 0.9rem 1rem 1rem 1rem;
-    gap: 0.7rem;
+    padding: 0.85rem 0.95rem 0.95rem 0.95rem;
+    gap: 0.65rem;
     {glow("surface")}
 }}
 [class*="st-key-verdict-"] {{
     gap: 0.35rem;
 }}
 [class*="st-key-verdict-"] [data-testid="stText"] {{
-    font-size: 0.82rem;
-    font-weight: 700;
-    letter-spacing: 0.12em;
+    font-size: 12px !important;
+    font-weight: 600;
+    letter-spacing: 0.08em;
 }}
-/* Thin severity bars (verdict strip and confidence meter). */
 [class*="st-key-vbar-"] {{
     height: 3px;
     min-height: 3px;
@@ -339,57 +431,52 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     border-radius: 2px;
     background: {P["border"]};
 }}
-/* KPI tiles: small muted label, big bold value. */
+/* KPI tiles: small muted label, larger value. */
 [class*="st-key-tile-"] {{
     background: {P["raised"]};
     border: 1px solid {P["border"]};
-    border-radius: 12px;
-    padding: 0.65rem 0.8rem;
+    border-radius: 10px;
+    padding: 0.6rem 0.75rem;
     gap: 0.3rem;
     height: 100%;
 }}
 [class*="st-key-tile-"] [data-testid="stCaptionContainer"] p {{
-    font-size: 0.64rem;
+    font-size: 11px;
     text-transform: uppercase;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.06em;
 }}
 [class*="st-key-tile-"] [data-testid="stText"] {{
-    font-size: 1.15rem;
-    font-weight: 700;
-    line-height: 1.25;
-    letter-spacing: -0.01em;
+    font-size: 15px !important;
+    font-weight: 600;
+    line-height: 1.3;
 }}
 [class*="st-key-summary-"] [data-testid="stText"] {{
-    color: {P["text"]};
+    font-size: 14.5px !important;
 }}
 
 /* MITRE technique id: monospace violet tag (flat). */
 [class*="st-key-mitre-"] a {{
     font-family: {MONO} !important;
-    font-size: 0.82rem;
-    padding: 0.05rem 0.55rem;
+    padding: 0.05rem 0.5rem;
     min-height: 0;
-    border: 1px solid {rgba("violet", 0.55)};
+    border: 1px solid {rgba("violet", 0.5)};
     border-radius: 6px;
     color: {P["violet"]} !important;
-    background: {rgba("violet", 0.10)};
+    background: {rgba("violet", 0.08)};
 }}
 [class*="st-key-mitre-"] a:hover {{
     border-color: {P["violet"]};
 }}
 [class*="st-key-mitre-"] a p {{
     font-family: {MONO} !important;
-}}
-[class*="st-key-mitre-tile-"] a p {{
-    font-size: 1.05rem;
-    font-weight: 700;
+    font-size: 13px;
 }}
 
-/* Light text tables (recommendations, sources): rows that wrap. */
+/* Light text tables (recommendations, sources). */
 [class*="st-key-tbl-head-"] [data-testid="stText"] {{
-    font-size: 0.66rem;
+    font-size: 11px !important;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     color: {P["muted"]} !important;
 }}
 [class*="st-key-tbl-"] {{
@@ -397,34 +484,104 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     padding: 0.35rem 0;
 }}
 
-/* ======================= Welcome screen and menu cards (flat) ======================= */
-.st-key-welcome {{
-    text-align: center;
-    padding: 2.2rem 0 0.6rem 0;
-    gap: 0.3rem;
+/* ======================= Suggestions: flat chips ======================= */
+[class*="st-key-suggestions-"] {{
+    flex-wrap: wrap;
+    gap: 0.4rem;
 }}
-.st-key-welcome-title [data-testid="stText"] {{
-    font-size: 1.6rem;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+[class*="st-key-suggestions-"] button {{
+    background: {P["raised"]};
+    border: 1px solid {P["border"]};
+    border-radius: 999px;
+    color: {P["text"]};
+    min-height: 0;
+    padding: 0.2rem 0.8rem;
+    max-width: 100%;
 }}
-.st-key-welcome-text [data-testid="stText"] {{
-    color: {P["muted"]} !important;
+[class*="st-key-suggestions-"] button p {{
+    font-size: 13px;
+    white-space: normal;
+    text-align: left;
 }}
-[class*="st-key-card-"] {{
-    position: relative;
-    background: {P["surface"]};
+[class*="st-key-suggestions-"] button:hover:not(:disabled) {{
+    border-color: {P["violet"]};
+    color: {P["text"]};
+}}
+[class*="st-key-suggestions-"] button:disabled {{
+    opacity: 0.4;
+}}
+
+/* ======================= Chat bar + status bar ======================= */
+[data-testid="stBottom"] > div {{
+    background: transparent;
+}}
+[data-testid="stBottomBlockContainer"] {{
+    background: linear-gradient(180deg, transparent, {P["bg"]} 30%);
+    padding-bottom: 0.35rem;
+    gap: 0.25rem;
+}}
+[data-testid="stChatInput"] {{
+    background: {P["raised"]};
     border: 1px solid {P["border"]};
     border-radius: 12px;
-    padding: 0.9rem 1rem;
-    gap: 0.2rem;
-    height: 100%;
 }}
-[class*="st-key-card-"]:hover {{
-    border-color: {rgba("violet", 0.55)};
+[data-testid="stChatInput"]:focus-within {{
+    {glow("raised")}
 }}
-/* The title button covers the whole card, so the full card is clickable. */
-[class*="st-key-card-"] button {{
+[data-testid="stChatInput"] textarea {{
+    background: transparent;
+    font-size: 14px;
+}}
+/* Streamlit's attach tooltip is English-only: hide it (the placeholder says it). */
+[data-testid="stChatInputFileUploadButton"] [data-testid="stTooltipHoverTarget"] + div,
+[data-testid="stTooltipContent"] {{
+    display: none !important;
+}}
+.st-key-statusbar [data-testid="stText"] {{
+    font-size: 11px !important;
+    color: {P["muted"]} !important;
+    line-height: 1.4;
+    text-align: center;
+}}
+/* Attached-file chip in the analyst message. */
+[class*="st-key-chip-"] {{
+    background: {rgba("unknown", 0.18)};
+    border: 1px solid {rgba("unknown", 0.40)};
+    border-radius: 999px;
+    padding: 0.05rem 0.65rem;
+    margin-bottom: 0.3rem;
+}}
+[class*="st-key-chip-"] [data-testid="stText"] {{
+    font-size: 12px !important;
+    line-height: 1.5;
+}}
+
+/* ======================= Sidebar: session history + settings ======================= */
+[data-testid="stSidebar"] {{
+    background: {P["surface"]};
+    border-right: 1px solid {P["border"]};
+}}
+[data-testid="stSidebar"] [class*="st-key-section-"] [data-testid="stText"] {{
+    margin-top: 1rem;
+}}
+[class*="st-key-hist-"] {{
+    position: relative;
+    border-left: 3px solid {P["border"]};
+    border-radius: 6px;
+    padding: 0.35rem 0.6rem;
+    gap: 0.05rem;
+}}
+[class*="st-key-hist-"]:hover {{
+    background: {P["raised"]};
+}}
+[class*="st-key-hist-"][class*="-on-"] {{
+    background: {P["raised"]};
+}}
+[class*="st-key-hist-"] [data-testid="stElementContainer"],
+[class*="st-key-hist-"] [data-testid="stButton"] {{
+    position: static;
+}}
+[class*="st-key-hist-"] button {{
     position: static;
     background: transparent;
     border: none;
@@ -433,154 +590,31 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     justify-content: flex-start;
     color: {P["text"]};
 }}
-[class*="st-key-card-"] button::after {{
+[class*="st-key-hist-"] button:disabled {{
+    color: {P["text"]};
+    opacity: 1;
+}}
+[class*="st-key-hist-"] button::after {{
     content: "";
     position: absolute;
     inset: 0;
-    border-radius: 12px;
 }}
-[class*="st-key-card-"] button p {{
-    font-weight: 600;
-    font-size: 0.92rem;
+[class*="st-key-hist-"] button p {{
+    font-size: 13px;
+    font-weight: 500;
     text-align: left;
 }}
-[class*="st-key-card-"] [data-testid="stText"] {{
-    font-size: 0.8rem;
+[class*="st-key-hist-"] [data-testid="stText"] {{
+    font-size: 11px !important;
     color: {P["muted"]} !important;
-    line-height: 1.45;
 }}
-[class*="st-key-card-"] [data-testid="stElementContainer"],
-[class*="st-key-card-"] [data-testid="stButton"] {{
-    position: static;
-}}
-
-/* ======================= Suggestions: pill chips (GLOW on hover) ======================= */
-[class*="st-key-suggestions-"] {{
-    flex-wrap: wrap;
-    gap: 0.45rem;
-}}
-[class*="st-key-suggestions-"] button {{
-    background: {P["raised"]};
-    border: 1px solid {P["border"]};
-    border-radius: 999px;
-    color: {P["text"]};
-    min-height: 0;
-    padding: 0.25rem 0.9rem;
-    max-width: 100%;
-}}
-[class*="st-key-suggestions-"] button p {{
-    font-size: 0.8rem;
-    white-space: normal;
-    text-align: left;
-}}
-[class*="st-key-suggestions-"] button:hover:not(:disabled) {{
-    color: {P["text"]};
-    {glow("raised")}
-}}
-[class*="st-key-suggestions-"] button:disabled {{
-    opacity: 0.4;
-}}
-
-/* ======================= Composer: "+ Alert" (GLOW on hover) + chat bar (GLOW on focus) ======================= */
-[data-testid="stBottom"] > div {{
-    background: transparent;
-}}
-[data-testid="stBottomBlockContainer"] {{
-    background: linear-gradient(180deg, transparent, {P["bg"]} 35%);
-    padding-bottom: 1rem;
-}}
-.st-key-composer {{
-    align-items: flex-end;
-    flex-wrap: nowrap;
-}}
-.st-key-composer [data-testid="stPopover"] {{
-    flex: 0 0 auto;
-    margin-bottom: 0.35rem;
-}}
-.st-key-composer [data-testid="stPopover"] button {{
-    background: {P["raised"]};
-    border: 1px solid {P["border"]};
-    border-radius: 999px;
-    color: {P["text"]};
-    padding: 0.35rem 0.95rem;
-    min-height: 0;
-    white-space: nowrap;
-}}
-.st-key-composer [data-testid="stPopover"] button:hover:not(:disabled) {{
-    {glow("raised")}
-}}
-.st-key-composer [data-testid="stPopover"] button p {{
-    font-weight: 600;
-    font-size: 0.85rem;
-}}
-.st-key-composer > [data-testid="stElementContainer"]:has([data-testid="stChatInput"]),
-.st-key-composer [data-testid="stChatInput"] {{
-    flex: 1 1 auto;
-    min-width: 0;
-}}
-[data-testid="stChatInput"] {{
-    background: {P["raised"]};
-    border: 1px solid {P["border"]};
-    border-radius: 14px;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
-}}
-[data-testid="stChatInput"]:focus-within {{
-    {glow("raised")}
-}}
-[data-testid="stChatInput"] textarea {{
-    background: transparent;
-}}
-/* No icons: hide the popover chevron and the uploader's upload arrow
-   (only the chat bar's own attach symbol is kept). */
-.st-key-composer [data-testid="stPopoverButton"] svg,
-.st-key-composer [data-testid="stPopoverButton"] [data-testid="stIconMaterial"],
-[data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"] svg,
-[data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"] [data-testid="stIconMaterial"] {{
-    display: none !important;
-}}
-[data-testid="stPopoverBody"] {{
-    background: {P["surface"]};
-    border: 1px solid {P["border"]};
-    border-radius: 12px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
-    max-width: min(420px, 92vw);
-}}
-[data-testid="stPopoverBody"] [class*="st-key-card-"] {{
-    background: {P["raised"]};
-    padding: 0.6rem 0.8rem;
-}}
-[data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"] {{
-    background: {P["raised"]};
-    border: 1px dashed {rgba("violet", 0.40)};
-    border-radius: 12px;
-}}
-.st-key-menu-hint [data-testid="stText"] {{
-    font-size: 0.75rem;
+.st-key-history-empty [data-testid="stText"] {{
+    font-size: 12px;
     color: {P["muted"]} !important;
-    line-height: 1.45;
 }}
-/* Attached-file chip in the analyst message. */
-[class*="st-key-chip-"] {{
-    background: {rgba("unknown", 0.20)};
-    border: 1px solid {rgba("unknown", 0.45)};
-    border-radius: 999px;
-    padding: 0.1rem 0.7rem;
-    margin-bottom: 0.3rem;
-}}
-[class*="st-key-chip-"] [data-testid="stText"] {{
-    font-family: {MONO};
-    font-size: 0.75rem;
-    line-height: 1.5;
-}}
-
-/* ======================= Sidebar: calm, flat groups ======================= */
-[data-testid="stSidebar"] {{
-    background: {P["surface"]};
-    border-right: 1px solid {P["border"]};
-}}
-[data-testid="stSidebar"] [class*="st-key-section-"] [data-testid="stText"] {{
-    margin-top: 1.1rem;
-    padding-bottom: 0.1rem;
+.st-key-sidebar-bottom {{
+    margin-top: 1.5rem;
+    gap: 0;
 }}
 [data-testid="stSidebar"] [data-testid="stExpander"] details {{
     border: none;
@@ -589,10 +623,8 @@ button, a, [data-testid="stChatInput"], [class*="st-key-card-"] {{
     background: transparent;
 }}
 [data-testid="stSidebar"] [data-testid="stExpander"] summary p {{
-    font-size: 0.68rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
+    font-size: 12px;
+    font-weight: 500;
     color: {P["muted"]};
 }}
 

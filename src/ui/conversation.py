@@ -29,15 +29,81 @@ except ImportError:  # imported by `streamlit run src/ui/app.py`
 
 
 def reset(state) -> None:
-    """Start a new, empty conversation."""
+    """Start a new, empty conversation (the session history is kept)."""
     state["messages"] = []
     state["report"] = None       # the report questions are about
     state["pending"] = None      # the request being processed, if any
     state["conversation_id"] = str(uuid.uuid4())
+    if "history" not in state:
+        state["history"] = []    # earlier conversations of this session (memory only)
+    if "triaged" not in state:
+        state["triaged"] = {}    # sample file name -> verdict key, for the alert queue
 
 
 def is_busy(state) -> bool:
     return state.get("pending") is not None
+
+
+# ---------------------------------------------------------------------------
+# Session history (like ChatGPT): several conversations, one shown at a time
+# ---------------------------------------------------------------------------
+
+
+def _has_report(messages: list[dict[str, Any]]) -> bool:
+    return any(m.get("kind") == "report" for m in messages)
+
+
+def save_current(state) -> None:
+    """Store the current conversation in the history (if it has a report)."""
+    if not _has_report(state["messages"]):
+        return
+    entry = {"id": state["conversation_id"], "messages": state["messages"], "report": state["report"]}
+    history = [e for e in state["history"] if e["id"] != entry["id"]]
+    position = next((i for i, e in enumerate(state["history"]) if e["id"] == entry["id"]), None)
+    if position is None:
+        history.insert(0, entry)          # newest first
+    else:
+        history.insert(position, entry)   # keep its place
+    state["history"] = history
+
+
+def start_new(state) -> bool:
+    """'New triage': save the current conversation, show the empty alert queue."""
+    if is_busy(state):
+        return False
+    save_current(state)
+    reset(state)
+    return True
+
+
+def switch_to(state, conversation_id: str) -> bool:
+    """Reopen a conversation from the history. Refused while a request runs."""
+    if is_busy(state) or conversation_id == state["conversation_id"]:
+        return False
+    target = next((e for e in state["history"] if e["id"] == conversation_id), None)
+    if target is None:
+        return False
+    save_current(state)
+    state["messages"] = target["messages"]
+    state["report"] = target["report"]
+    state["conversation_id"] = target["id"]
+    state["pending"] = None
+    return True
+
+
+def history_list(state) -> list[dict[str, Any]]:
+    """All conversations with a report, newest first; the current one is live."""
+    entries = []
+    current_saved = False
+    for entry in state["history"]:
+        if entry["id"] == state["conversation_id"]:
+            entries.append({"id": entry["id"], "messages": state["messages"], "active": True})
+            current_saved = True
+        else:
+            entries.append({"id": entry["id"], "messages": entry["messages"], "active": False})
+    if not current_saved and _has_report(state["messages"]):
+        entries.insert(0, {"id": state["conversation_id"], "messages": state["messages"], "active": True})
+    return entries
 
 
 # ---------------------------------------------------------------------------
@@ -212,9 +278,15 @@ def process(state, api) -> None:
         topic = "report" if reply["kind"] == "report" else reply["topic"]
         reply["suggestions"] = helpers.suggest_questions(report, new_messages, topic)
 
+    # The alert queue shows which samples were triaged (and the verdict colour).
+    triaged = dict(state.get("triaged") or {})
+    if new_report is not None and request.get("origin"):
+        triaged[request["origin"]] = helpers.verdict(new_report)
+
     # --- one step: all messages, the report and the cleared queue --------
     state["messages"] = new_messages
     state["report"] = report
+    state["triaged"] = triaged
     state["pending"] = None
 
 
