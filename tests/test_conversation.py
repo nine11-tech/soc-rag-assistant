@@ -13,11 +13,11 @@ def api(monkeypatch):
     client = TestClient(app)
     calls = {"chat": 0}
 
-    def fake_request(method, url, json=None, timeout=None):
+    def fake_request(method, url, content=None, headers=None, timeout=None):
         path = url.removeprefix(helpers.get_api_url())
         if path == "/chat":
             calls["chat"] += 1
-        return client.request(method, path, json=json)
+        return client.request(method, path, content=content, headers=headers)
 
     monkeypatch.setattr(helpers.httpx, "request", fake_request)
     helpers.calls = calls  # test-only counter
@@ -220,12 +220,12 @@ def test_oversized_file_is_refused_before_parsing(api):
 
 
 def test_file_too_big_for_the_api_plus_question(api):
-    """Valid JSON but > 64 KB: the API answers 422; the question still gets a reply."""
+    """Valid JSON but > 64 KB: refused before sending; the question still gets a reply."""
     state = new_state()
     data = json.dumps({"data": "A" * 70000}).encode()
     attach(state, api, "big.json", data, "What is missing?")
     kinds = [(m["role"], m["kind"], m.get("label")) for m in state["messages"]]
-    assert kinds == [("analyst", "alert", None), ("assistant", "notice", "error_validation"),
+    assert kinds == [("analyst", "alert", None), ("assistant", "notice", "error_payload_too_large"),
                      ("analyst", "question", None), ("assistant", "notice", "followup_skipped")]
     assert conversation.every_analyst_message_is_answered(state["messages"])
 
@@ -316,3 +316,43 @@ def test_new_alert_replaces_the_current_report(api):
     analyze_sample(state, api, "sysmon_benign_admin.json")
     assert state["report"]["report_id"] != first
     assert state["report"]["hypotheses"][0]["confidence"] == "low"
+
+
+@pytest.mark.parametrize("result, label", [
+    ({"ok": False, "error": "timeout", "message": "x"}, "error_timeout"),
+    ({"ok": False, "error": "too_large", "size": 70000, "max": 65536}, "error_payload_too_large"),
+    ({"ok": False, "error": "api", "code": "invalid_json", "status": 400}, "error_invalid_json"),
+    ({"ok": False, "error": "api", "code": "invalid_alert", "status": 422}, "error_invalid_alert"),
+    ({"ok": False, "error": "api", "code": "payload_too_large", "status": 413}, "error_payload_too_large"),
+    ({"ok": False, "error": "api", "code": "unsupported_media_type", "status": 415}, "error_unsupported_media_type"),
+    ({"ok": False, "error": "api", "code": "timeout", "status": 504}, "error_timeout"),
+    ({"ok": False, "error": "api", "code": "internal_error", "status": 500}, "error_internal_error"),
+    ({"ok": False, "error": "api", "code": "unknown", "status": 502}, "error_http"),
+])
+def test_each_api_error_has_its_own_label(result, label):
+    reply = conversation.api_error_notice(result)
+    assert reply["label"] == label and reply["error"] is True
+    for lang in ("fr", "en"):
+        assert helpers.load_labels(lang)[label]
+
+
+def test_api_error_message_never_shows_the_request(api):
+    """A too-deep alert is refused by the API: the reply has our label, not the alert."""
+    state = new_state()
+    deep: dict = {"marker": "SECRET-ALERT-TEXT"}
+    for _ in range(25):
+        deep = {"child": deep}
+    send(state, api, conversation.alert_request(deep, None, "json", "en"))
+    reply = state["messages"][-1]
+    assert reply["label"] == "error_invalid_alert"
+    assert reply["details"] == "HTTP 422"
+    assert "SECRET-ALERT-TEXT" not in str(reply)
+
+
+def test_slow_api_gives_a_timeout_message(api, monkeypatch):
+    state = new_state()
+    monkeypatch.setattr(helpers.httpx, "request",
+                        lambda *a, **k: (_ for _ in ()).throw(helpers.httpx.ReadTimeout("slow")))
+    send(state, api, conversation.alert_request({"EventID": 1}, None, "sysmon", "en"))
+    assert state["messages"][-1]["label"] == "error_timeout"
+    assert conversation.every_analyst_message_is_answered(state["messages"])

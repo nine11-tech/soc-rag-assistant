@@ -206,11 +206,19 @@ def notice(label: str, details: str | None = None, error: bool = True) -> dict[s
 
 
 def api_error_notice(result: dict[str, Any]) -> dict[str, Any]:
-    if result["error"] == "unreachable":
+    """The message for a failed API call. The text comes from our FR/EN labels,
+    never from the API response (so nothing from the request is echoed)."""
+    error = result["error"]
+    if error == "unreachable":
         return notice("error_unreachable", result["message"])
-    if result["error"] == "validation":
-        return notice("error_validation", "\n".join(result["messages"]))
-    return notice("error_http", result["message"])
+    if error == "timeout":
+        return notice("error_timeout")
+    if error == "too_large":  # checked by the UI: the request was not sent
+        return notice("error_payload_too_large",
+                      f"{helpers.human_size(result['size'])} > {helpers.human_size(result['max'])}")
+    if result.get("code") in helpers.API_ERROR_CODES:
+        return notice(f"error_{result['code']}", f"HTTP {result['status']}")
+    return notice("error_http", f"HTTP {result.get('status', '?')}")
 
 
 def _answer(state, request: dict[str, Any], api) -> tuple[dict[str, Any], dict | None]:

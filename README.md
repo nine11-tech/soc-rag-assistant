@@ -35,7 +35,45 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
 pytest -v
 ```
 
-Points d'accès : `GET /health`, `GET /version`, `POST /chat` (voir ci-dessous), `POST /analyze` (corps : `source` = `sysmon`|`json`, `language` = `fr`|`en`|`both`, `alert` = objet JSON ≤ 64 Ko et ≤ 10 niveaux d'imbrication).
+Points d'accès : `GET /health`, `GET /version`, `POST /chat` (voir ci-dessous), `POST /analyze` (corps : `source` = `sysmon`|`json`, `language` = `fr`|`en`|`both`, `alert` = objet JSON). Il n'y a aucune autre route : l'API n'a aucun outil d'action SOC (pas d'isolement, pas de commande) et chaque recommandation exige la validation d'un analyste.
+
+### Limites et erreurs (Input limits and errors)
+
+Avant même la lecture du JSON, un middleware ASGI (`src/api/limits.py`) vérifie chaque `POST /analyze` et `POST /chat` : type de contenu `application/json` (avec ou sans `; charset=utf-8`), taille annoncée (`Content-Length`) **et** octets réellement reçus, puis profondeur d'imbrication. Toutes les limites sont dans `src/api/settings.py` et se règlent par variables d'environnement (valeurs par défaut ci-dessous) :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `MAX_ALERT_BYTES` | `65536` (64 Ko) | taille max du corps de `POST /analyze` |
+| `MAX_CHAT_BYTES` | `262144` (256 Ko) | taille max du corps de `POST /chat` |
+| `MAX_QUESTION_CHARS` | `1000` | longueur max d'une question de chat |
+| `MAX_JSON_DEPTH` | `20` | niveaux d'imbrication max du corps (l'objet racine compte pour 1) |
+| `ANALYZE_TIMEOUT_SECONDS` | `30` | durée max du pipeline / du chat, sinon `504` |
+
+```powershell
+# Exemple : limites plus strictes pour une démo (avant de lancer l'API ET l'interface)
+$env:MAX_ALERT_BYTES = "32768"
+$env:ANALYZE_TIMEOUT_SECONDS = "10"
+```
+
+Une valeur invalide (non numérique, nulle ou négative) empêche l'API de démarrer. L'interface lit les mêmes variables : elle mesure le corps complet de la requête avant l'envoi et attend `ANALYZE_TIMEOUT_SECONDS + 5` s, pour que l'erreur `504` claire de l'API arrive en premier.
+
+Toutes les erreurs ont le même format, sans jamais renvoyer le contenu de la requête ni de trace Python (les détails d'une erreur interne vont seulement dans le journal du serveur) :
+
+```json
+{"error": {"code": "payload_too_large", "message": {"fr": "La requête est trop volumineuse.", "en": "The request is too large."}}}
+```
+
+| HTTP | `code` | Quand |
+| --- | --- | --- |
+| 400 | `invalid_json` | corps vide, JSON cassé ou UTF-8 invalide |
+| 422 | `invalid_alert` | mauvaise structure, `source`/`language` inconnus, question > 1000 caractères, imbrication > 20 niveaux |
+| 413 | `payload_too_large` | corps > 64 Ko (`/analyze`) ou > 256 Ko (`/chat`) |
+| 415 | `unsupported_media_type` | type de contenu autre que JSON |
+| 504 | `timeout` | pipeline ou chat plus long que `ANALYZE_TIMEOUT_SECONDS` |
+| 500 | `internal_error` | erreur inattendue (détails dans le journal du serveur uniquement) |
+| 404 / 405 | `not_found` / `method_not_allowed` | route inconnue / mauvaise méthode |
+
+Tests : `tests/api/test_invalid_inputs.py`.
 
 ### Lancer l'interface de chat Streamlit (How to run the UI)
 
@@ -58,7 +96,7 @@ Utilisation :
 1. Choisir une alerte → `POST /analyze` → le rapport s'affiche dans la réponse de l'assistant :
    - dans la « File d'alertes » (écran d'accueil) : les alertes synthétiques de `data/samples/` avec leurs seuls faits neutres (ID, heure, hôte, utilisateur, événement, source, statut). Aucun verdict ni technique MITRE n'est affiché avant l'analyse ; après, le statut passe à « Traitée » avec la couleur du verdict ;
    - ou coller le JSON d'une alerte dans la barre de saisie ;
-   - ou joindre / glisser un fichier `.json` (1 Mo max) sur la barre, avec ou sans question : avec une question, l'alerte est analysée puis la question reçoit une réponse sur ce nouveau rapport.
+   - ou joindre / glisser un fichier `.json` sur la barre (JSON valide, et requête complète ≤ 64 Ko, vérifiés avant l'envoi ; Streamlit refuse déjà tout fichier > 1 Mo), avec ou sans question : avec une question, l'alerte est analysée puis la question reçoit une réponse sur ce nouveau rapport.
 2. Poser ensuite des questions en texte libre (« Pourquoi T1059.001 ? », « Quelles preuves manquent ? », « Que faire ? ») → `POST /chat` sur le rapport courant.
 3. Après chaque réponse, 3 à 4 questions suggérées (adaptées au rapport et à la conversation, jamais une question déjà posée) peuvent être cliquées ; la zone de saisie reste toujours disponible. « Afficher à nouveau le rapport » apparaît quand le rapport est remonté d'au moins 3 messages.
    Une seule requête à la fois : pendant le traitement, la saisie et les boutons sont désactivés, et chaque message de l'analyste reçoit toujours une réponse ou une erreur claire.
@@ -77,6 +115,8 @@ Le contrat `IncidentReport` est défini dans `src/api/schemas.py`. À l'attentio
 | --- | --- |
 | v0.2 | `missing_evidence` et `benign_alternatives` deviennent bilingues, comme les autres champs texte : listes d'objets `{fr, en}` au lieu de listes de chaînes. Un rapport v0 (chaînes simples) ou un élément sans `fr`/`en` est refusé (HTTP 422). Les autres champs sont inchangés. |
 | v0 | Version initiale. |
+
+Format des erreurs (S4-10) : toute erreur de l'API est désormais `{"error": {"code", "message": {"fr", "en"}}}` (voir « Limites et erreurs ») ; l'ancien format FastAPI `{"detail": [...]}` n'est plus renvoyé. Une alerte trop grande donne `413` (et non plus `422`), et la profondeur maximale passe de 10 niveaux (alerte seule) à 20 niveaux (corps complet).
 
 Exemple v0.2 :
 

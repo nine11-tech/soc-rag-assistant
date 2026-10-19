@@ -66,17 +66,19 @@ def test_invalid_mitre_id_is_rejected():
 def test_too_large_alert_is_rejected():
     big_alert = {"data": "A" * (65 * 1024)}  # a bit more than 64 KB
     response = client.post("/analyze", json={"source": "json", "language": "en", "alert": big_alert})
-    assert response.status_code == 422
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "payload_too_large"
 
 
 def test_too_deep_alert_is_rejected():
     deep_alert: dict = {}
     current = deep_alert
-    for _ in range(11):  # 12 levels of dicts in total
+    for _ in range(20):  # 21 levels in the alert, 22 in the whole body (max 20)
         current["child"] = {}
         current = current["child"]
     response = client.post("/analyze", json={"source": "json", "language": "en", "alert": deep_alert})
     assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_alert"
 
 
 def test_unknown_source_is_rejected():

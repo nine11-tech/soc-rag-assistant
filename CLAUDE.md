@@ -17,8 +17,11 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
     The engine is chosen with the `PIPELINE` env var (`fake` today; the real pipeline plugs in here).
   - `schemas.py`: report contract **v0.2** (`IncidentReport`). Every text field is `{fr, en}`,
     including `missing_evidence` and `benign_alternatives` lists. MITRE IDs match `^T\d{4}(\.\d{3})?$`.
-    `requires_analyst_approval` is always `True`. Limits: alert 64 KB / depth 10, question 1000 chars,
-    history 10 turns × 2000 chars.
+    `requires_analyst_approval` is always `True`. History 10 turns × 2000 chars.
+  - `settings.py`: limits from env vars — `MAX_ALERT_BYTES` 64 KB, `MAX_CHAT_BYTES` 256 KB,
+    `MAX_QUESTION_CHARS` 1000, `MAX_JSON_DEPTH` 20, `ANALYZE_TIMEOUT_SECONDS` 30 (504 after).
+  - `limits.py`: pure ASGI middleware (content type, Content-Length + real bytes, depth) before parsing.
+  - `errors.py`: every error is `{"error": {"code", "message": {fr, en}}}`; no input echo, no traceback.
   - `pipeline.py`: `FakePipeline` — simple rules on alert fields, no LLM, no vector DB.
   - `chat.py`: `FakeChat` — keyword topics, answers only from the report fields.
 - `src/ui/` — Streamlit chat UI, talks to the API only over HTTP (`API_URL`, default `http://127.0.0.1:8000`)

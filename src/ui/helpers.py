@@ -17,11 +17,29 @@ import httpx
 # Where the API runs. Can be changed with the API_URL environment variable.
 DEFAULT_API_URL = "http://127.0.0.1:8000"
 
-# How long to wait for the API before giving up (seconds).
-TIMEOUT_SECONDS = 10.0
 
-# Refuse to even parse uploads bigger than this. The API has its own,
-# stricter 64 KB limit on the alert; this one just protects the UI.
+
+def _env_number(name: str, default: float, cast=int):
+    """Read a limit from the same environment variables as the API (src/api/settings.py)."""
+    try:
+        value = cast(os.getenv(name, "").strip() or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# Same limits as the API. The UI checks the request body it will send, so
+# the analyst gets a clear message without a round trip to the API.
+MAX_ALERT_BYTES = _env_number("MAX_ALERT_BYTES", 64 * 1024)   # whole POST /analyze body
+MAX_CHAT_BYTES = _env_number("MAX_CHAT_BYTES", 256 * 1024)    # whole POST /chat body
+
+# How long to wait for the API before giving up (seconds): a bit more than
+# the API's own analysis timeout, so the API's clear 504 arrives first.
+API_TIMEOUT_SECONDS = _env_number("ANALYZE_TIMEOUT_SECONDS", 30.0, float)
+TIMEOUT_SECONDS = API_TIMEOUT_SECONDS + 5
+
+# Refuse to even parse uploads bigger than this. The request body limit
+# above is stricter; this one just protects the UI from huge files.
 MAX_UPLOAD_BYTES = 1024 * 1024  # 1 MB
 
 # Same rule as the API: T#### or T####.###
@@ -111,49 +129,52 @@ def build_request(alert: dict[str, Any], source: str, language: str) -> dict[str
 # ---------------------------------------------------------------------------
 
 
-def format_validation_errors(detail: Any) -> list[str]:
-    """Turn FastAPI's 422 'detail' into short readable lines.
-
-    FastAPI sends a list like:
-      [{"loc": ["body", "alert"], "msg": "Value error, alert is too large ..."}]
-    which becomes:  "alert: alert is too large ..."
-    """
-    if not isinstance(detail, list):
-        return [str(detail)]
-    lines = []
-    for error in detail:
-        if not isinstance(error, dict):
-            lines.append(str(error))
-            continue
-        # Drop the "body" prefix, it is the same for every error.
-        location = [str(part) for part in error.get("loc", []) if part != "body"]
-        message = str(error.get("msg", "invalid value")).removeprefix("Value error, ")
-        lines.append(f"{'.'.join(location)}: {message}" if location else message)
-    return lines
+# Error codes of the API (src/api/errors.py). Each one has an "error_<code>"
+# label in src/ui/i18n/, so the message is shown in the UI language.
+API_ERROR_CODES = {"invalid_json", "invalid_alert", "payload_too_large", "unsupported_media_type",
+                   "timeout", "internal_error", "not_found", "method_not_allowed"}
 
 
-def call_api(method: str, path: str, body: dict | None = None) -> dict[str, Any]:
+def encode_body(body: dict[str, Any]) -> bytes:
+    """The exact bytes sent to the API (so the size we check is the size sent)."""
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def api_error_code(response: httpx.Response) -> str:
+    """The code of an API error {"error": {"code": ...}}, or "unknown"."""
+    try:
+        code = response.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return "unknown"
+    return code if code in API_ERROR_CODES else "unknown"
+
+
+def call_api(method: str, path: str, body: dict | None = None, max_bytes: int | None = None) -> dict[str, Any]:
     """Call the API and always return a dict with the same shape:
 
-      {"ok": True,  "data": <json>}                        on success
-      {"ok": False, "error": "unreachable", "message": ...} API not running
-      {"ok": False, "error": "validation", "messages": [...]} 422
-      {"ok": False, "error": "http", "message": ...}         other HTTP errors
+      {"ok": True,  "data": <json>}                               on success
+      {"ok": False, "error": "too_large", "size": n, "max": m}    body too big, NOT sent
+      {"ok": False, "error": "timeout", "message": ...}           no answer in time
+      {"ok": False, "error": "unreachable", "message": ...}       API not running
+      {"ok": False, "error": "api", "code": ..., "status": n}     error returned by the API
     """
     url = get_api_url() + path
+    content = headers = None
+    if body is not None:
+        content = encode_body(body)
+        if max_bytes is not None and len(content) > max_bytes:
+            return {"ok": False, "error": "too_large", "size": len(content), "max": max_bytes}
+        headers = {"Content-Type": "application/json"}
     try:
-        response = httpx.request(method, url, json=body, timeout=TIMEOUT_SECONDS)
-    except httpx.HTTPError as exc:  # connection refused, timeout, ...
+        response = httpx.request(method, url, content=content, headers=headers, timeout=TIMEOUT_SECONDS)
+    except httpx.TimeoutException:
+        return {"ok": False, "error": "timeout", "message": f"{url}: no answer after {TIMEOUT_SECONDS:g} s"}
+    except httpx.HTTPError as exc:  # connection refused, ...
         return {"ok": False, "error": "unreachable", "message": f"{url}: {exc}"}
 
-    if response.status_code == 422:
-        try:
-            detail = response.json().get("detail")
-        except ValueError:
-            detail = response.text
-        return {"ok": False, "error": "validation", "messages": format_validation_errors(detail)}
     if response.status_code >= 400:
-        return {"ok": False, "error": "http", "message": f"HTTP {response.status_code}: {response.text[:500]}"}
+        # Only the code is kept: the UI shows its own FR/EN label for it.
+        return {"ok": False, "error": "api", "code": api_error_code(response), "status": response.status_code}
     return {"ok": True, "data": response.json()}
 
 
@@ -166,16 +187,16 @@ def get_version() -> dict[str, Any]:
 
 
 def analyze(alert: dict[str, Any], source: str, language: str) -> dict[str, Any]:
-    return call_api("POST", "/analyze", build_request(alert, source, language))
+    return call_api("POST", "/analyze", build_request(alert, source, language), MAX_ALERT_BYTES)
 
 
 # ---------------------------------------------------------------------------
 # Chat: input detection, history, requests
 # ---------------------------------------------------------------------------
 
-# Same limits as the API (src/api/schemas.py). The UI checks them first so
-# the analyst gets a clear message instead of a 422.
-MAX_QUESTION_CHARS = 1000
+# Same limits as the API (src/api/settings.py and schemas.py). The UI checks
+# them first so the analyst gets a clear message instead of an API error.
+MAX_QUESTION_CHARS = _env_number("MAX_QUESTION_CHARS", 1000)
 MAX_HISTORY_TURNS = 10
 MAX_TURN_CHARS = 2000
 
@@ -259,7 +280,7 @@ def chat(
     history: list[dict[str, str]],
 ) -> dict[str, Any]:
     body = build_chat_request(conversation_id, report, question, language, history)
-    return call_api("POST", "/chat", body)
+    return call_api("POST", "/chat", body, MAX_CHAT_BYTES)
 
 
 # ---------------------------------------------------------------------------

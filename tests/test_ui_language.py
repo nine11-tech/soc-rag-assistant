@@ -28,8 +28,8 @@ NATIVE_NAMES = {"Français", "English"}
 def page(monkeypatch):
     client = TestClient(api_app)
 
-    def fake_request(method, url, json=None, timeout=None):
-        return client.request(method, url.removeprefix(page_helpers.get_api_url()), json=json)
+    def fake_request(method, url, content=None, headers=None, timeout=None):
+        return client.request(method, url.removeprefix(page_helpers.get_api_url()), content=content, headers=headers)
 
     monkeypatch.setattr(page_helpers.httpx, "request", fake_request)
     return AppTest.from_file(APP_PATH, default_timeout=30)

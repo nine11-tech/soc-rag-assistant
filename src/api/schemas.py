@@ -4,29 +4,19 @@ These models are the "contract" between the API and its users (UI, tests,
 other teams). The real RAG pipeline must keep returning this same shape.
 """
 
-import json
 from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-# Limits applied to incoming alerts. Alerts are untrusted data, so we refuse
-# anything too big or too deeply nested before it reaches the pipeline.
-MAX_ALERT_BYTES = 64 * 1024  # 64 KB
-MAX_ALERT_DEPTH = 10
+from .settings import get_settings
+
+# Size, nesting depth and content type of the request body are checked
+# before parsing, by the middleware in limits.py (see settings.py for the values).
 
 # A MITRE ATT&CK technique id: "T" + 4 digits, optionally "." + 3 digits.
 # Examples: T1059 (technique) or T1059.001 (sub-technique).
 MITRE_ID_PATTERN = r"^T\d{4}(\.\d{3})?$"
-
-
-def _depth(value: Any) -> int:
-    """Return how many levels of dicts/lists are nested inside `value`."""
-    if isinstance(value, dict):
-        return 1 + max((_depth(v) for v in value.values()), default=0)
-    if isinstance(value, list):
-        return 1 + max((_depth(v) for v in value), default=0)
-    return 0  # a plain value (string, number, bool, null) adds no level
 
 
 # ---------------------------------------------------------------------------
@@ -40,20 +30,6 @@ class AnalyzeRequest(BaseModel):
     source: Literal["sysmon", "json"]
     language: Literal["fr", "en", "both"] = "both"
     alert: dict[str, Any]
-
-    @field_validator("alert")
-    @classmethod
-    def check_alert_limits(cls, alert: dict[str, Any]) -> dict[str, Any]:
-        # Size check: measure the alert once serialized to JSON (UTF-8 bytes).
-        size = len(json.dumps(alert, ensure_ascii=False).encode("utf-8"))
-        if size > MAX_ALERT_BYTES:
-            raise ValueError(f"alert is too large ({size} bytes, max {MAX_ALERT_BYTES})")
-
-        # Depth check: the alert dict itself counts as level 1.
-        depth = _depth(alert)
-        if depth > MAX_ALERT_DEPTH:
-            raise ValueError(f"alert is nested too deeply ({depth} levels, max {MAX_ALERT_DEPTH})")
-        return alert
 
 
 # ---------------------------------------------------------------------------
@@ -137,7 +113,7 @@ class IncidentReport(BaseModel):
 # ---------------------------------------------------------------------------
 
 # Limits for chat requests. Questions and history are untrusted data.
-MAX_QUESTION_CHARS = 1000
+# The question length limit is MAX_QUESTION_CHARS in settings.py.
 MAX_HISTORY_TURNS = 10
 MAX_TURN_CHARS = 2000
 
@@ -158,15 +134,17 @@ class ChatRequest(BaseModel):
 
     conversation_id: str = Field(pattern=r"^[A-Za-z0-9-]{1,64}$")
     report: IncidentReport
-    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    question: str = Field(min_length=1)
     language: Literal["fr", "en", "both"] = "both"
     history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
 
     @field_validator("question")
     @classmethod
-    def question_not_blank(cls, question: str) -> str:
+    def check_question(cls, question: str) -> str:
         if not question.strip():
             raise ValueError("question is empty")
+        if len(question) > get_settings().max_question_chars:
+            raise ValueError("question is too long")
         return question
 
 

@@ -1,5 +1,7 @@
 """Tests for src/ui/helpers.py (no Streamlit, no running server needed)."""
 
+import json
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -63,15 +65,14 @@ def test_pick_text():
     assert helpers.pick_text(text, "both") == {"fr": "bonjour", "en": "hello"}
 
 
-def test_format_validation_errors():
-    detail = [
-        {"loc": ["body", "alert"], "msg": "Value error, alert is too large (70000 bytes, max 65536)"},
-        {"loc": ["body", "source"], "msg": "Input should be 'sysmon' or 'json'"},
-    ]
-    assert helpers.format_validation_errors(detail) == [
-        "alert: alert is too large (70000 bytes, max 65536)",
-        "source: Input should be 'sysmon' or 'json'",
-    ]
+def test_every_api_error_code_has_a_label_in_both_languages():
+    from src.api.errors import ERRORS
+
+    assert helpers.API_ERROR_CODES == set(ERRORS)
+    for lang in ("fr", "en"):
+        labels = helpers.load_labels(lang)
+        for code in ERRORS:
+            assert labels[f"error_{code}"].strip()
 
 
 def test_labels_have_the_same_keys_in_fr_and_en():
@@ -172,8 +173,14 @@ def test_build_chat_request_trims_history():
 
 def test_ui_limits_match_the_api():
     from src.api import schemas
+    from src.api.settings import get_settings
 
-    assert helpers.MAX_QUESTION_CHARS == schemas.MAX_QUESTION_CHARS
+    api = get_settings()
+    assert helpers.MAX_QUESTION_CHARS == api.max_question_chars
+    assert helpers.MAX_ALERT_BYTES == api.max_alert_bytes
+    assert helpers.MAX_CHAT_BYTES == api.max_chat_bytes
+    # The UI waits a bit longer than the API, so the API's 504 arrives first.
+    assert helpers.TIMEOUT_SECONDS > api.analyze_timeout_seconds
     assert helpers.MAX_HISTORY_TURNS == schemas.MAX_HISTORY_TURNS
     assert helpers.MAX_TURN_CHARS == schemas.MAX_TURN_CHARS
 
@@ -225,9 +232,9 @@ def api_via_testclient(monkeypatch):
     """Send helpers' HTTP calls to our FastAPI app in memory instead of the network."""
     client = TestClient(app)
 
-    def fake_request(method, url, json=None, timeout=None):
+    def fake_request(method, url, content=None, headers=None, timeout=None):
         path = url.removeprefix(helpers.get_api_url())
-        return client.request(method, path, json=json)
+        return client.request(method, path, content=content, headers=headers)
 
     monkeypatch.setattr(helpers.httpx, "request", fake_request)
 
@@ -617,11 +624,63 @@ def test_file_chip():
     assert helpers.file_chip(None) == ""
 
 
-def test_analyze_422_is_reported_nicely(api_via_testclient):
+def test_too_big_request_is_not_sent(monkeypatch):
+    sent = []
+    monkeypatch.setattr(helpers.httpx, "request", lambda *a, **k: sent.append(a))
     result = helpers.analyze({"data": "A" * (65 * 1024)}, "json", "en")
-    assert result["ok"] is False
-    assert result["error"] == "validation"
-    assert result["messages"][0].startswith("alert: alert is too large")
+    assert result == {"ok": False, "error": "too_large", "size": result["size"], "max": helpers.MAX_ALERT_BYTES}
+    assert sent == []  # checked by the UI, the API was never called
+
+
+def test_size_check_counts_the_whole_body_not_only_the_alert(monkeypatch):
+    sent = []
+    monkeypatch.setattr(helpers.httpx, "request", lambda *a, **k: sent.append(a))
+    # The alert alone fits, but with "source" and "language" around it the body does not.
+    alert = {"d": "A" * (helpers.MAX_ALERT_BYTES - 20)}
+    assert len(helpers.encode_body(alert)) <= helpers.MAX_ALERT_BYTES
+    body = helpers.build_request(alert, "json", "en")
+    assert len(helpers.encode_body(body)) > helpers.MAX_ALERT_BYTES
+    assert helpers.analyze(alert, "json", "en")["error"] == "too_large"
+
+    report = {"summary": {"fr": "a" * helpers.MAX_CHAT_BYTES, "en": ""}}
+    assert helpers.chat("c-1", report, "Why?", "en", [])["error"] == "too_large"
+    assert sent == []
+
+
+def test_api_errors_come_back_as_codes(api_via_testclient):
+    deep: dict = {}
+    for _ in range(25):
+        deep = {"child": deep}
+    result = helpers.analyze(deep, "json", "en")
+    assert result == {"ok": False, "error": "api", "code": "invalid_alert", "status": 422}
+    assert helpers.call_api("GET", "/nope") == {"ok": False, "error": "api", "code": "not_found", "status": 404}
+
+
+def test_sent_bytes_are_json_with_the_right_content_type(monkeypatch):
+    seen = {}
+
+    def record(method, url, content=None, headers=None, timeout=None):
+        seen.update(content=content, headers=headers, timeout=timeout)
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setattr(helpers.httpx, "request", record)
+    helpers.analyze({"CommandLine": "é"}, "json", "fr")
+    assert seen["headers"] == {"Content-Type": "application/json"}
+    assert json.loads(seen["content"]) == {"source": "json", "language": "fr", "alert": {"CommandLine": "é"}}
+    assert seen["timeout"] == helpers.TIMEOUT_SECONDS
+
+
+def test_api_error_without_our_format_is_unknown(monkeypatch):
+    monkeypatch.setattr(helpers.httpx, "request", lambda *a, **k: httpx.Response(502, text="<html>proxy</html>"))
+    assert helpers.get_health() == {"ok": False, "error": "api", "code": "unknown", "status": 502}
+
+
+def test_api_timeout(monkeypatch):
+    def too_slow(*args, **kwargs):
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(helpers.httpx, "request", too_slow)
+    assert helpers.get_health()["error"] == "timeout"
 
 
 def test_api_not_running(monkeypatch):

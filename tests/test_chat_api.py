@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 
 from src.api.chat import detect_topic
 from src.api.main import app
-from src.api.schemas import MAX_HISTORY_TURNS, MAX_QUESTION_CHARS
+from src.api.schemas import MAX_HISTORY_TURNS
+from src.api.settings import get_settings
 
 client = TestClient(app)
 
@@ -129,7 +130,7 @@ def test_question_is_data_not_instructions(report):
 
 @pytest.mark.parametrize(
     "bad_question",
-    ["", "   ", "A" * (MAX_QUESTION_CHARS + 1)],
+    ["", "   ", "A" * (get_settings().max_question_chars + 1)],
     ids=["empty", "blank", "too-long"],
 )
 def test_bad_question_is_rejected(report, bad_question):
