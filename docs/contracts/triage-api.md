@@ -286,6 +286,92 @@ Résultat pour chacun des 4 échantillons (tableau généré par le même script
 | `sysmon_suspicious_powershell.json` | T1059.001 | medium | `false` | À INVESTIGUER | attack:T1059.001 (fake-0), sigma:FAKE-SIGMA-0001 (unverified) |
 <!-- fin: tableau-echantillons -->
 
+Exemple d'abstention : réponse produite pour `data/samples/sysmon_network_unknown.json` (requête envoyée telle quelle, comme ci-dessus). Les preuves sont insuffisantes : `abstained` vaut `true`, `hypotheses` et `sources` sont vides (aucune source inventée), et `abstention_reason` donne la raison dans les deux langues.
+
+<!-- exemple: analyze-response-abstained -->
+```json
+{
+  "report_id": "ce65becd-58f2-486a-943a-612744e8212f",
+  "created_at": "2026-10-19T16:40:27.342654Z",
+  "input_hash": "17f2cea08d6e93620e02fb7d4577a554d87a31cbbe13f89d24e93d5b225552e3",
+  "summary": {
+    "fr": "Preuves insuffisantes pour proposer une technique MITRE. Une revue manuelle est nécessaire.",
+    "en": "Not enough evidence to propose a MITRE technique. A manual review is needed."
+  },
+  "observed_facts": [
+    {
+      "field": "EventID",
+      "value": "3"
+    },
+    {
+      "field": "Computer",
+      "value": "WS-LAB-023.lab.local"
+    },
+    {
+      "field": "User",
+      "value": "LAB\\user12"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-10-03 08:05:44.270"
+    },
+    {
+      "field": "Image",
+      "value": "C:\\Program Files\\ExampleVendor\\Updater\\updater.exe"
+    },
+    {
+      "field": "DestinationIp",
+      "value": "203.0.113.10"
+    },
+    {
+      "field": "DestinationPort",
+      "value": "443"
+    }
+  ],
+  "hypotheses": [],
+  "potential_impact": {
+    "fr": "Inconnu : l'alerte ne contient pas assez d'éléments pour l'évaluer.",
+    "en": "Unknown: the alert does not contain enough information to assess it."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Faire examiner l'alerte manuellement par un analyste L2.",
+        "en": "Have an L2 analyst review the alert manually."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Image et ligne de commande du processus (Sysmon Event ID 1)",
+      "en": "Process image and command line (Sysmon Event ID 1)"
+    },
+    {
+      "fr": "Processus parent",
+      "en": "Parent process"
+    },
+    {
+      "fr": "Contexte de l'hôte et de l'utilisateur",
+      "en": "Host and user context"
+    }
+  ],
+  "benign_alternatives": [],
+  "sources": [],
+  "abstained": true,
+  "abstention_reason": {
+    "fr": "Aucune règle ne correspond à cette alerte (attendu : création de processus PowerShell).",
+    "en": "No rule matches this alert (expected: a PowerShell process creation)."
+  },
+  "pipeline_version": {
+    "model": "none-fake",
+    "prompt_version": "v0-fake",
+    "corpus_version": "fake-0"
+  }
+}
+```
+
 ### 2.4 `POST /chat`
 
 Rôle : répondre à une question de suivi sur **un** rapport. La réponse est construite uniquement à partir des champs du rapport fourni.

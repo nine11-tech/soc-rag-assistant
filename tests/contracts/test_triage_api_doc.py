@@ -42,6 +42,7 @@ MODELS = {
     "version-response": PipelineVersion,
     "analyze-request": AnalyzeRequest,
     "analyze-response": IncidentReport,
+    "analyze-response-abstained": IncidentReport,
     "chat-request": ChatRequest,
     "chat-response": ChatResponse,
 }
@@ -105,6 +106,18 @@ def test_analyze_example_matches_the_code():
     assert stable_part(produced) == stable_part(EXAMPLES["analyze-response"])
 
 
+def test_abstention_example_matches_the_code():
+    example = EXAMPLES["analyze-response-abstained"]
+    produced = client.post("/analyze", json=generator.load_sample(generator.ABSTAIN_SAMPLE)).json()
+    assert stable_part(produced) == stable_part(example)
+    # What the example is there to show: a real abstention, reason in both languages.
+    assert example["abstained"] is True
+    assert example["hypotheses"] == [] and example["sources"] == []
+    reason = example["abstention_reason"]
+    assert set(reason) == {"fr", "en"} and reason["fr"].strip() and reason["en"].strip()
+    assert reason == produced["abstention_reason"]
+
+
 def test_chat_example_matches_the_code():
     assert EXAMPLES["chat-request"]["report"] == EXAMPLES["analyze-response"]
     produced = client.post("/chat", json=EXAMPLES["chat-request"]).json()
@@ -124,7 +137,7 @@ def test_samples_table_matches_the_code():
 
 def test_running_the_generator_would_change_nothing_but_the_wording():
     """Same check as above for every generated example, in one place."""
-    expected = generator.build_examples(EXAMPLES.get("analyze-response"))
+    expected = generator.build_examples(EXAMPLES)
     for name in ("health-response", "version-response", "analyze-request") + tuple(sorted(ERROR_EXAMPLES)):
         assert EXAMPLES[name] == expected[name], f"{name} is out of date"
 

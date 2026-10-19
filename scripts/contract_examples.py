@@ -34,8 +34,9 @@ DOC = ROOT / "docs" / "contracts" / "triage-api.md"
 SAMPLES_DIR = ROOT / "data" / "samples"
 
 ANALYZE_SAMPLE = "sysmon_suspicious_powershell.json"  # fills every list, ATT&CK + Sigma sources
+ABSTAIN_SAMPLE = "sysmon_network_unknown.json"        # abstains: shows abstention_reason {fr, en}
 CHAT_QUESTION = "Quelles preuves manquent ?"
-    
+
 # A generated example: the marker line, then a ```json block.
 EXAMPLE_RE = re.compile(r"<!-- exemple: (?P<name>[\w-]+) -->\n```json\n(?P<body>.*?)\n```", re.DOTALL)
 TABLE_RE = re.compile(r"(<!-- debut: tableau-echantillons -->)(?P<body>.*?)(<!-- fin: tableau-echantillons -->)",
@@ -50,19 +51,26 @@ def load_sample(name: str) -> dict[str, Any]:
     return json.loads((SAMPLES_DIR / name).read_text(encoding="utf-8"))
 
 
-def build_examples(previous_report: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_examples(previous: dict[str, Any] | None = None) -> dict[str, Any]:
     """Every generated example, by marker name.
 
-    `previous_report` is the analyze-response already in the doc (if any):
-    its report_id and created_at are reused, everything else is new.
+    `previous` holds the examples already in the doc (if any): the report_id
+    and created_at of each report example are reused, everything else is new.
     """
     client = TestClient(app)
+    previous = previous or {}
+
+    def analyze(body: dict[str, Any], example_name: str) -> dict[str, Any]:
+        report = client.post("/analyze", json=body).json()
+        old = previous.get(example_name)
+        for field in VOLATILE_FIELDS:
+            if isinstance(old, dict) and field in old:
+                report[field] = old[field]
+        return report
 
     analyze_request = load_sample(ANALYZE_SAMPLE)
-    report = client.post("/analyze", json=analyze_request).json()
-    for field in VOLATILE_FIELDS:
-        if previous_report and field in previous_report:
-            report[field] = previous_report[field]
+    report = analyze(analyze_request, "analyze-response")
+    abstained_report = analyze(load_sample(ABSTAIN_SAMPLE), "analyze-response-abstained")
 
     chat_request = {"conversation_id": "demo-conv-1", "report": report,
                     "question": CHAT_QUESTION, "language": "fr", "history": []}
@@ -77,6 +85,7 @@ def build_examples(previous_report: dict[str, Any] | None = None) -> dict[str, A
         "version-response": client.get("/version").json(),
         "analyze-request": analyze_request,
         "analyze-response": report,
+        "analyze-response-abstained": abstained_report,
         "chat-request": chat_request,
         "chat-response": chat_response,
         "error-invalid_alert": client.post("/analyze", json=bad_language).json(),
@@ -124,8 +133,7 @@ def doc_examples(text: str) -> dict[str, Any]:
 
 def main() -> None:
     text = DOC.read_text(encoding="utf-8") if DOC.exists() else ""
-    previous = doc_examples(text).get("analyze-response")
-    examples, table = build_examples(previous if isinstance(previous, dict) else None), samples_table()
+    examples, table = build_examples(doc_examples(text)), samples_table()
     if "--write" in sys.argv:
         DOC.write_text(update_doc(text, examples, table), encoding="utf-8")
         print(f"Updated {DOC.relative_to(ROOT)}")
