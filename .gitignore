@@ -42,3 +42,6 @@ qdrant_storage/
 .DS_Store
 .idea/
 .vscode/
+
+# Claude Code personal context (not shared)
+CLAUDE.local.md
