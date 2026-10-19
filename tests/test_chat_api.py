@@ -88,6 +88,7 @@ def test_verify_and_confidence_answers_come_from_the_report(report):
     data = client.post("/chat", json=chat_body(report, "Does it change the confidence?")).json()
     assert data["topic"] == "confidence"
     assert "T1059.001" in data["answer"]["en"] and "medium" in data["answer"]["en"]
+    assert "moyenne" in data["answer"]["fr"] and "medium" not in data["answer"]["fr"]
     assert report["benign_alternatives"][0] in data["answer"]["en"]
 
 

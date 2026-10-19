@@ -399,8 +399,8 @@ def is_show_report_request(text: str) -> bool:
 # Where to find each card field: Sysmon names first, then common JSON names.
 CARD_FIELDS = {
     "host": ["Computer", "ComputerName", "host", "hostname", "device"],
-    "process": ["Image", "process", "process_name", "ProcessName"],
-    "user": ["User", "user", "username", "UserName", "account"],
+    "process": ["Image", "SourceImage", "process", "process_name", "ProcessName"],
+    "user": ["User", "SourceUser", "user", "username", "UserName", "account"],
     "time": ["UtcTime", "timestamp", "@timestamp", "time", "TimeCreated"],
 }
 MAX_CARD_CHARS = 80
@@ -421,6 +421,119 @@ def alert_card(alert: dict[str, Any]) -> dict[str, str]:
             text = text.replace("/", "\\").rsplit("\\", 1)[-1]
         card[name] = text[:MAX_CARD_CHARS]
     return card
+
+
+# ---------------------------------------------------------------------------
+# Report header card: verdict, confidence meter, stat tiles
+# ---------------------------------------------------------------------------
+
+# The verdict is one of these FIXED keys; the words shown come from the
+# locale files (verdict_<key>), never from the report text.
+VERDICTS = ("malicious", "investigate", "legitimate", "insufficient")
+
+
+def verdict(report: dict[str, Any]) -> str:
+    """Pick the verdict key from report fields only.
+
+    abstained                         -> insufficient  (grey)
+    top confidence high               -> malicious     (red)
+    top confidence medium             -> investigate   (amber)
+    low + benign alternatives listed  -> legitimate    (green)
+    anything else (low alone, odd)    -> investigate   (amber: a human must look)
+    """
+    if report.get("abstained") or not report.get("hypotheses"):
+        return "insufficient"
+    order = {"low": 1, "medium": 2, "high": 3}
+    top = max((h.get("confidence") for h in report["hypotheses"]), key=lambda c: order.get(c, 0))
+    if top == "high":
+        return "malicious"
+    if top == "low" and report.get("benign_alternatives"):
+        return "legitimate"
+    return "investigate"
+
+
+def confidence_segments(level: str) -> int:
+    """How many of the 3 meter segments are filled: low 1, medium 2, high 3, else 0."""
+    return {"low": 1, "medium": 2, "high": 3}.get(level, 0)
+
+
+def report_tiles(report: dict[str, Any]) -> dict[str, str]:
+    """Values for the 4 stat tiles, from report fields only ('-' when missing).
+
+    'technique' is a MITRE id only if it passes the T####(.###) check.
+    'confidence' is the raw level ('low'/'medium'/'high'); the UI maps it to
+    its own words. Host / process come from the observed facts.
+    """
+    hypotheses = report.get("hypotheses") or []
+    top = hypotheses[0] if hypotheses else {}
+    technique = top.get("mitre_id", "")
+    facts = {f["field"]: f["value"] for f in report.get("observed_facts", [])}
+    card = alert_card(facts)
+    return {
+        "technique": technique if MITRE_ID_RE.match(technique) else "-",
+        "confidence": top.get("confidence", "-"),
+        "host": card["host"],
+        "process": card["process"],
+    }
+
+
+# Welcome-screen cards: our own titles and one-line descriptions per sample.
+SAMPLE_CARDS = {
+    "sysmon_lsass_access.json": {
+        "title": {"fr": "Accès mémoire LSASS", "en": "LSASS memory access"},
+        "desc": {"fr": "rundll32 + comsvcs.dll lit lsass.exe : vol d'identifiants probable.",
+                 "en": "rundll32 + comsvcs.dll reads lsass.exe: likely credential theft."},
+    },
+    "sysmon_suspicious_powershell.json": {
+        "title": {"fr": "PowerShell encodé depuis Word", "en": "Encoded PowerShell from Word"},
+        "desc": {"fr": "WINWORD.EXE lance PowerShell caché avec une commande encodée.",
+                 "en": "WINWORD.EXE starts hidden PowerShell with an encoded command."},
+    },
+    "sysmon_benign_admin.json": {
+        "title": {"fr": "Script d'administration planifié", "en": "Scheduled admin script"},
+        "desc": {"fr": "Le Planificateur de tâches exécute un script de rapport disque.",
+                 "en": "The Task Scheduler runs a disk report script."},
+    },
+    "sysmon_network_unknown.json": {
+        "title": {"fr": "Connexion réseau isolée", "en": "Isolated network connection"},
+        "desc": {"fr": "Un logiciel de mise à jour se connecte vers Internet : contexte insuffisant.",
+                 "en": "An updater connects to the Internet: not enough context."},
+    },
+}
+
+
+def sample_cards(language: str) -> list[dict[str, str]]:
+    """Cards for the welcome screen: [{file, title, desc}], catalogue order first."""
+    lang = language if language in ("fr", "en") else "en"
+    files = list_samples()
+    ordered = [f for f in SAMPLE_CARDS if f in files] + [f for f in files if f not in SAMPLE_CARDS]
+    cards = []
+    for name in ordered:
+        info = SAMPLE_CARDS.get(name)
+        cards.append({
+            "file": name,
+            "title": info["title"][lang] if info else name,
+            "desc": info["desc"][lang] if info else "",
+        })
+    return cards
+
+
+def human_size(size: int) -> str:
+    """512 -> '512 B', 2150 -> '2.1 KB', 1572864 -> '1.5 MB'."""
+    if size < 1024:
+        return f"{size} B"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} KB"
+    return f"{size / (1024 * 1024):.1f} MB"
+
+
+def file_chip(file: dict[str, Any] | None) -> str:
+    """'alert.json · 2.1 KB' for an attached file ('' if there is none)."""
+    if not file or not file.get("name"):
+        return ""
+    name = str(file["name"])[:MAX_CARD_CHARS]
+    size = file.get("size")
+    return f"{name} · {human_size(size)}" if isinstance(size, int) else name
 
 
 SOURCE_NAMES = {"attack": "MITRE ATT&CK", "sigma": "Sigma"}

@@ -32,9 +32,9 @@ import conversation
 import helpers
 import style
 
-# The analyst-review notice is always shown in both languages.
-REVIEW_FR = "Les recommandations doivent être revues par un analyste. Aucune action n'est exécutée automatiquement."
-REVIEW_EN = "Recommendations must be reviewed by an analyst. No action is taken automatically."
+# The analyst-review notice: always visible, one line, in both languages.
+REVIEW_LINE = ("Revue analyste obligatoire, aucune action automatique  ·  "
+               "Analyst review required, no automatic action")
 
 st.set_page_config(page_title="SOC Triage Console", layout="wide")
 style.apply_style()
@@ -57,27 +57,44 @@ def current_language() -> str:
 
 
 def on_chat_submit() -> None:
-    text = state.get("chat_box") or ""
-    conversation.submit(state, conversation.request_from_text(text, current_source(), current_language()))
+    """The chat bar: text, an attached .json file, or both."""
+    value = state.get("chat_box")
+    if value is None:
+        return
+    # With accept_file, the value has .text and .files (at most one file here).
+    text = getattr(value, "text", value if isinstance(value, str) else "") or ""
+    files = list(getattr(value, "files", []) or [])
+    file = files[0] if files else None
+    request = conversation.request_from_submission(
+        text,
+        file.name if file else None,
+        file.getvalue() if file else None,
+        current_source(),
+        current_language(),
+    )
+    conversation.submit(state, request)
 
 
-def on_sample_click() -> None:
-    name = state.get("sample_name")
-    if name:
-        alert = helpers.load_sample_alert(name)
-        conversation.submit(state, conversation.alert_request(alert, name, current_source(), current_language()))
+def close_alert_menu() -> None:
+    state["alert_menu"] = False  # closes the "+ Alert" popover
 
 
-def on_file_click() -> None:
-    uploaded = state.get("upload")
+def on_sample_click(name: str) -> None:
+    """A sample card (welcome screen or "+ Alert" menu)."""
+    alert = helpers.load_sample_alert(name)
+    conversation.submit(state, conversation.alert_request(alert, name, current_source(), current_language()))
+    close_alert_menu()
+
+
+def on_menu_upload() -> None:
+    """A .json file imported from the "+ Alert" menu."""
+    uploaded = state.get(f"menu_upload_{state.get('upload_round', 0)}")
     if uploaded is None:
         return
-    try:
-        alert = helpers.parse_alert_text(uploaded.getvalue())
-    except (ValueError, UnicodeDecodeError) as exc:
-        conversation.submit(state, conversation.file_error_request(uploaded.name, str(exc)))
-        return
-    conversation.submit(state, conversation.alert_request(alert, uploaded.name, current_source(), current_language()))
+    request = conversation.request_from_file(uploaded.name, uploaded.getvalue(), current_source(), current_language())
+    conversation.submit(state, request)
+    state["upload_round"] = state.get("upload_round", 0) + 1  # next time the uploader starts empty
+    close_alert_menu()
 
 
 def on_suggestion_click(message_index: int, suggestion_id: str, text: str) -> None:
@@ -119,17 +136,6 @@ with st.sidebar:
     section("conversation", L["conversation"])
     st.button(L["new_conversation"], width="stretch", on_click=on_new_conversation, disabled=busy)
 
-    section("alert", L["alert_input"])
-    samples = helpers.list_samples()
-    if samples:
-        st.selectbox(L["sample_label"], samples, key="sample_name")
-        st.button(L["analyze_sample"], type="primary", width="stretch", on_click=on_sample_click, disabled=busy)
-    else:
-        st.text(L["no_samples"])
-    uploaded = st.file_uploader(L["upload_label"], type=["json"], key="upload")
-    if uploaded is not None:
-        st.button(L["analyze_file"], width="stretch", on_click=on_file_click, disabled=busy)
-
     section("settings", L["settings"])
     st.selectbox(L["source"], ["sysmon", "json"], key="source")
     report_language = st.radio(
@@ -141,13 +147,8 @@ with st.sidebar:
         key="report_language",
     )
 
-    section("api", L["api_status"])
     health = helpers.get_health()
     online = health["ok"] and health["data"].get("status") == "ok"
-    if online:
-        st.badge(L["status_online"], color="green")
-    else:
-        st.badge(L["status_offline"], color="red")
 
     with st.expander(L["technical_details"], expanded=False):
         st.caption(L["conversation_id"])
@@ -162,9 +163,36 @@ with st.sidebar:
                 st.code("\n".join(lines), language=None)
         st.button(L["refresh"], width="stretch")  # any click re-runs the page
 
-# The chat box always stays at the bottom; it is only disabled while a
-# request is being answered (so the same question cannot be sent twice).
-st.chat_input(L["chat_placeholder"], key="chat_box", on_submit=on_chat_submit, disabled=busy)
+# ---------------------------------------------------------------------------
+# Composer (pinned at the bottom): "+ Alert" menu next to the chat bar.
+# Both are disabled while a request is answered (no double send).
+# ---------------------------------------------------------------------------
+
+with st.bottom:
+    with st.container(key="composer", horizontal=True, vertical_alignment="bottom", gap="small"):
+        menu = st.popover(L["alert_menu"], key="alert_menu", on_change="rerun", disabled=busy)
+        with menu:
+            section("menu-samples", L["menu_samples"])
+            for card in helpers.sample_cards(ui_language):
+                with st.container(key=f"card-menu-{card['file'].removesuffix('.json')}"):
+                    # Our own title (fixed catalogue): the button covers the whole card.
+                    st.button(card["title"], key=f"mbtn-{card['file']}", on_click=on_sample_click,
+                              args=(card["file"],), disabled=busy)
+                    st.text(card["desc"])
+            section("menu-import", L["menu_import"])
+            st.file_uploader(L["menu_import"], type=["json"], key=f"menu_upload_{state.get('upload_round', 0)}",
+                             on_change=on_menu_upload, label_visibility="collapsed", disabled=busy)
+            with st.container(key="menu-hint"):
+                st.text(L["menu_hint"])
+        st.chat_input(
+            L["chat_placeholder"],
+            key="chat_box",
+            on_submit=on_chat_submit,
+            disabled=busy,
+            accept_file=True,          # one file, attach button or drag-and-drop
+            file_type=["json"],
+            max_upload_size=1,         # MB, checked by Streamlit in the browser
+        )
 
 # ---------------------------------------------------------------------------
 # Small display helpers
@@ -234,22 +262,55 @@ def render_alert(alert: dict, origin: str | None, index) -> None:
         st.code(json.dumps(alert, indent=2, ensure_ascii=False), language="json")
 
 
-def render_report(report: dict, lang: str, index, replay: bool = False) -> None:
-    """The incident report inside an assistant message: summary + expanders."""
-    section(f"report-{index}", L["report_again"] if replay else L["report_ready"])
-    st.code(
-        f"{L['report_meta']:<10}{report['report_id']}\n"
-        f"{'created':<10}{report['created_at']}\n"
-        f"{'sha256':<10}{report['input_hash']}",
-        language=None,
-    )
-    if report["abstained"]:
-        st.error(L["abstained"], icon=None)
-        if report.get("abstention_reason"):
-            st.caption(L["abstention_reason"])
-            st.text(report["abstention_reason"])
+def render_header_card(report: dict, index) -> None:
+    """Verdict strip + 4 stat tiles, built from report fields only.
 
-    show_bilingual(report["summary"], lang)
+    The verdict key and the confidence level are mapped to OUR words (locale
+    files); values in the tiles are plain text; the MITRE tag only links a
+    checked id.
+    """
+    verdict = helpers.verdict(report)
+    with st.container(key=f"verdict-{verdict}-{index}"):
+        st.text(L[f"verdict_{verdict}"])
+
+    tiles = helpers.report_tiles(report)
+    columns = st.columns(4, gap="small")
+    with columns[0], st.container(key=f"tile-{index}-technique"):
+        st.caption(L["tile_technique"])
+        url = helpers.mitre_url(tiles["technique"])
+        if url:
+            st.link_button(tiles["technique"], url, key=f"mitre-tile-{index}")
+        else:
+            st.text("-")
+    with columns[1], st.container(key=f"tile-{index}-confidence"):
+        st.caption(L["tile_confidence"])
+        level = tiles["confidence"]
+        st.text(helpers.level_badge(level, L)[0] if level in helpers.LEVEL_COLORS else "-")
+        filled = helpers.confidence_segments(level)
+        with st.container(key=f"meter-{index}", horizontal=True):
+            for segment in range(3):
+                state_class = f"on-{verdict}" if segment < filled else "off"
+                with st.container(key=f"seg-{state_class}-{index}-{segment}"):
+                    st.empty()
+    with columns[2], st.container(key=f"tile-{index}-host"):
+        st.caption(L["tile_host"])
+        st.text(tiles["host"])
+    with columns[3], st.container(key=f"tile-{index}-process"):
+        st.caption(L["tile_process"])
+        st.text(tiles["process"])
+
+
+def render_report(report: dict, lang: str, index, replay: bool = False) -> None:
+    """The incident report inside an assistant message: header card, briefing, sections."""
+    section(f"report-{index}", L["report_again"] if replay else L["report_ready"])
+    render_header_card(report, index)
+
+    if report["abstained"] and report.get("abstention_reason"):
+        st.caption(L["abstention_reason"])
+        st.text(report["abstention_reason"])
+
+    with st.container(key=f"summary-{index}"):
+        show_bilingual(report["summary"], lang)
 
     with st.expander(L["sec_mitre"], expanded=bool(report["hypotheses"])):
         if not report["hypotheses"]:
@@ -305,6 +366,12 @@ def render_report(report: dict, lang: str, index, replay: bool = False) -> None:
         show_text_table(rows, f"src-{index}", [1, 2, 1.5])
 
     with st.expander(L["sec_raw"]):
+        st.code(
+            f"{L['report_meta']:<10}{report['report_id']}\n"
+            f"{'created':<10}{report['created_at']}\n"
+            f"{'sha256':<10}{report['input_hash']}",
+            language=None,
+        )
         st.code(json.dumps(report, indent=2, ensure_ascii=False), language="json")
 
 
@@ -337,8 +404,17 @@ def render_message(index, message: dict, is_last: bool = False) -> None:
             st.text(L["role_analyst"] if is_analyst else L["role_assistant"])
 
         kind = message["kind"]
+        # Attached / imported file: small chip "alert.json · 2.1 KB" (plain text).
+        chip = helpers.file_chip(message.get("file"))
+        if chip:
+            with st.container(key=f"chip-{index}", width="content"):
+                st.text(chip)
+
         if kind == "alert":
-            render_alert(message["alert"], message.get("origin"), index)
+            # The file name is already in the chip; samples keep their name under the card.
+            render_alert(message["alert"], None if chip else message.get("origin"), index)
+        elif kind == "attachment":
+            pass  # the chip above is the whole message; the error is in the reply
         elif kind == "question":
             st.text(message["text"])
         elif kind == "report":
@@ -365,22 +441,38 @@ def render_message(index, message: dict, is_last: bool = False) -> None:
 # Page: header, review bar, conversation
 # ---------------------------------------------------------------------------
 
-with st.container(key="header-bar"):
-    with st.container(key="header-title"):
-        st.text(L["header_title"])
-    with st.container(key="header-subtitle"):
-        st.text(L["header_subtitle"])
+# Slim top bar: product name + subtitle on the left, API status pill on the right.
+with st.container(key="topbar", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+    with st.container(key="topbar-left", width="content"):
+        with st.container(key="topbar-name"):
+            st.text(L["app_name"])
+        with st.container(key="topbar-sub"):
+            st.text(L["app_subtitle"])
+    with st.container(key="topbar-status", width="content"):
+        if online:
+            st.badge(L["status_online"], color="green")
+        else:
+            st.badge(L["status_offline"], color="red")
 
-with st.container(key="review-bar"):
-    st.text("FR  " + REVIEW_FR)
-    st.text("EN  " + REVIEW_EN)
+with st.container(key="review-line"):
+    st.text(REVIEW_LINE)
 
 if not state["messages"] and not busy:
-    # Welcome message: drawn, not stored.
-    with st.chat_message("assistant"):
-        with st.container(key="role-assistant-welcome"):
-            st.text(L["role_assistant"])
-        st.text(L["welcome"])
+    # Welcome screen (drawn, not stored): title, one sentence, sample cards.
+    with st.container(key="welcome"):
+        with st.container(key="welcome-title"):
+            st.text(L["welcome_title"])
+        with st.container(key="welcome-text"):
+            st.text(L["welcome_text"])
+    cards = helpers.sample_cards(ui_language)
+    for row_start in range(0, len(cards), 2):
+        columns = st.columns(2, gap="small")
+        for column, card in zip(columns, cards[row_start:row_start + 2]):
+            with column, st.container(key=f"card-{row_start}-{card['file'].removesuffix('.json')}"):
+                # Our own title (fixed catalogue): the button covers the whole card.
+                st.button(card["title"], key=f"cbtn-{card['file']}", on_click=on_sample_click,
+                          args=(card["file"],), disabled=busy)
+                st.text(card["desc"])
 
 last_index = len(state["messages"]) - 1
 for index, message in enumerate(state["messages"]):

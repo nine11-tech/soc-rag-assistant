@@ -46,6 +46,40 @@ def test_benign_admin_script_from_task_scheduler():
     assert "Office" not in everything and "WINWORD" not in everything
 
 
+def test_lsass_access_is_credential_dumping_with_high_confidence():
+    alert = sample_alert("sysmon_lsass_access.json")
+    assert classify_alert(alert) == "lsass_access"
+    report = analyze(alert)
+    top = report.hypotheses[0]
+    assert (top.mitre_id, top.mitre_name, top.confidence) == \
+        ("T1003.001", "OS Credential Dumping: LSASS Memory", "high")
+    assert "rundll32.exe" in report.summary.en and "0x1010" in report.summary.en
+    assert "comsvcs.dll" in report.summary.en
+    facts = {f.field: f.value for f in report.observed_facts}
+    assert facts["TargetImage"].endswith("lsass.exe") and facts["GrantedAccess"] == "0x1010"
+    assert all(r.requires_analyst_approval for r in report.recommendations)
+
+
+def test_lsass_opened_by_a_system_process_is_not_flagged():
+    alert = {"EventID": 10, "SourceImage": "C:\\Windows\\System32\\svchost.exe",
+             "TargetImage": "C:\\Windows\\System32\\lsass.exe", "GrantedAccess": "0x1010"}
+    assert classify_alert(alert) == "unknown"
+
+
+def test_lsass_with_a_harmless_access_mask_is_not_flagged():
+    alert = {"EventID": 10, "SourceImage": "C:\\Tools\\monitor.exe",
+             "TargetImage": "C:\\Windows\\System32\\lsass.exe", "GrantedAccess": "0x1000",
+             "CallTrace": "C:\\Windows\\SYSTEM32\\ntdll.dll+9d204"}
+    assert classify_alert(alert) == "unknown"
+
+
+def test_network_sample_abstains():
+    report = analyze(sample_alert("sysmon_network_unknown.json"))
+    assert report.abstained is True
+    facts = {f.field for f in report.observed_facts}
+    assert {"DestinationIp", "DestinationPort", "Image"} <= facts
+
+
 def test_unknown_alert_abstains_with_a_reason():
     report = analyze({"EventID": 3, "DestinationIp": "203.0.113.7", "Image": "C:\\Tools\\app.exe"})
     assert report.abstained is True

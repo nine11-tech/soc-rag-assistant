@@ -6,7 +6,7 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 **Sprint 1 — Phase 1 : Security Understanding / cadrage uniquement.** Ce dépôt contient la structure de collaboration et les documents de conception initiaux. Aucun pipeline RAG, modèle, index vectoriel ou jeu de données privé n'est implémenté à ce stade.
 
-**Branche `feature/api-skeleton` :** un squelette FastAPI avec un pipeline **factice** (mock-first) est disponible dans `src/api/`. Il choisit un rapport modèle par des règles simples sur les champs de l'alerte (`Image`, `ParentImage`, `CommandLine`) : PowerShell lancé par Office ou encodé → `T1059.001` confiance moyenne ; script d'administration lancé par le Planificateur de tâches → confiance faible, activité probablement légitime ; autre alerte → abstention motivée. Ce n'est **pas** une analyse réelle (aucun LLM, aucune base de connaissances).
+**Branche `feature/api-skeleton` :** un squelette FastAPI avec un pipeline **factice** (mock-first) est disponible dans `src/api/`. Il choisit un rapport modèle par des règles simples sur les champs de l'alerte (`Image`, `ParentImage`, `CommandLine`, `TargetImage`, `GrantedAccess`, `CallTrace`) : accès à la mémoire de lsass.exe par un processus non système (Sysmon Event ID 10) → `T1003.001` confiance élevée ; PowerShell lancé par Office ou encodé → `T1059.001` confiance moyenne ; script d'administration lancé par le Planificateur de tâches → confiance faible, activité probablement légitime ; autre alerte → abstention motivée. Ce n'est **pas** une analyse réelle (aucun LLM, aucune base de connaissances).
 
 ## Lancer l'API (How to run the API)
 
@@ -55,7 +55,10 @@ streamlit run src/ui/app.py
 
 Utilisation :
 
-1. Coller une alerte JSON dans la zone de saisie, ou choisir un exemple (ou importer un `.json`) dans la barre latérale → `POST /analyze` → le rapport s'affiche dans la réponse de l'assistant.
+1. Fournir une alerte depuis la barre de saisie → `POST /analyze` → le rapport s'affiche dans la réponse de l'assistant :
+   - coller le JSON de l'alerte ;
+   - joindre ou glisser un fichier `.json` (1 Mo max) sur la barre, avec ou sans question : avec une question, l'alerte est analysée puis la question reçoit une réponse sur ce nouveau rapport ;
+   - ou ouvrir le menu « + Alerte » à gauche de la barre : exemples synthétiques et import d'un fichier.
 2. Poser ensuite des questions en texte libre (« Pourquoi T1059.001 ? », « Quelles preuves manquent ? », « Que faire ? ») → `POST /chat` sur le rapport courant.
 3. Après chaque réponse, 3 à 4 questions suggérées (adaptées au rapport et à la conversation, jamais une question déjà posée) peuvent être cliquées ; la zone de saisie reste toujours disponible. « Afficher à nouveau le rapport » apparaît quand le rapport est remonté d'au moins 3 messages.
    Une seule requête à la fois : pendant le traitement, la saisie et les boutons sont désactivés, et chaque message de l'analyste reçoit toujours une réponse ou une erreur claire.

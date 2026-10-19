@@ -28,7 +28,10 @@ showWidgetBorder = true
 dataframeBorderColor = "#1f2a44"
 dataframeHeaderBackgroundColor = "#0e1729"
 codeBackgroundColor = "#0e1729"
+# These must match PALETTE in src/ui/style.py (a test checks it).
 orangeColor = "#f59e0b"              # amber (MEDIUM badge)
+redColor = "#f87171"                 # OFFLINE pill, HIGH badge
+greenColor = "#34d399"               # ONLINE pill
 baseRadius = "0.2rem"                # sharp corners
 buttonRadius = "0.2rem"
 baseFontSize = 14

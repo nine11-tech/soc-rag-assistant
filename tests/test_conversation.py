@@ -155,6 +155,104 @@ def test_clicked_suggestions_are_disabled():
     assert state["messages"][0]["suggestions_used"] is True
 
 
+# --- Chat bar with an attached .json file ----------------------------------
+
+import json  # noqa: E402
+
+from src.ui.helpers import SAMPLES_DIR  # noqa: E402
+
+
+def sample_bytes(name: str) -> bytes:
+    """A sample file as the browser would send it (full request body)."""
+    return (SAMPLES_DIR / name).read_bytes()
+
+
+def attach(state, api, file_name, data, text=""):
+    return send(state, api, conversation.request_from_submission(text, file_name, data, "sysmon", "en"))
+
+
+def test_file_only_is_analyzed(api):
+    state = new_state()
+    data = sample_bytes("sysmon_lsass_access.json")
+    attach(state, api, "alert.json", data)
+    alert_msg, report_msg = state["messages"]
+    assert alert_msg["kind"] == "alert" and alert_msg["file"] == {"name": "alert.json", "size": len(data)}
+    assert report_msg["kind"] == "report"
+    assert state["report"]["hypotheses"][0]["mitre_id"] == "T1003.001"
+    assert helpers.file_chip(alert_msg["file"]).startswith("alert.json · ")
+
+
+def test_file_plus_question_answers_about_the_new_report(api):
+    state = new_state()
+    analyze_sample(state, api, "sysmon_suspicious_powershell.json")  # an older report
+    attach(state, api, "lsass.json", sample_bytes("sysmon_lsass_access.json"), "Why this technique?")
+
+    kinds = [m["kind"] for m in state["messages"][-4:]]
+    assert kinds == ["alert", "report", "question", "answer"]
+    answer = state["messages"][-1]
+    assert "T1003.001" in answer["answer"]["en"], "the question must be about the NEW report"
+    assert answer["suggestions"], "the last answer comes with suggestions"
+    assert conversation.every_analyst_message_is_answered(state["messages"])
+
+
+@pytest.mark.parametrize("data, expected", [
+    (b"{not json", "Invalid JSON"),
+    (b"[1, 2, 3]", "JSON object"),
+    (b"\xff\xfe\x00bad", None),  # not UTF-8
+], ids=["broken-json", "not-an-object", "not-utf8"])
+def test_invalid_file_gives_a_clear_error(api, data, expected):
+    state = new_state()
+    attach(state, api, "bad.json", data)
+    chip_msg, reply = state["messages"]
+    assert chip_msg["kind"] == "attachment" and chip_msg["file"]["name"] == "bad.json"
+    assert reply["label"] == "file_error" and reply["error"]
+    if expected:
+        assert expected in reply["details"]
+    assert state["report"] is None
+
+
+def test_oversized_file_is_refused_before_parsing(api):
+    state = new_state()
+    data = b"{" + b" " * helpers.MAX_UPLOAD_BYTES + b"}"
+    attach(state, api, "huge.json", data)
+    assert state["messages"][-1]["label"] == "file_error"
+    assert "too large" in state["messages"][-1]["details"]
+
+
+def test_file_too_big_for_the_api_plus_question(api):
+    """Valid JSON but > 64 KB: the API answers 422; the question still gets a reply."""
+    state = new_state()
+    data = json.dumps({"data": "A" * 70000}).encode()
+    attach(state, api, "big.json", data, "What is missing?")
+    kinds = [(m["role"], m["kind"], m.get("label")) for m in state["messages"]]
+    assert kinds == [("analyst", "alert", None), ("assistant", "notice", "error_validation"),
+                     ("analyst", "question", None), ("assistant", "notice", "followup_skipped")]
+    assert conversation.every_analyst_message_is_answered(state["messages"])
+
+
+def test_sample_from_the_alert_menu(api):
+    state = new_state()
+    alert = helpers.load_sample_alert("sysmon_benign_admin.json")
+    send(state, api, conversation.alert_request(alert, "sysmon_benign_admin.json", "sysmon", "en"))
+    assert state["messages"][0]["origin"] == "sysmon_benign_admin.json"
+    assert helpers.verdict(state["report"]) == "legitimate"
+
+
+def test_no_double_submit_with_a_file(api):
+    state = new_state()
+    request = conversation.request_from_submission("", "a.json", sample_bytes("sysmon_lsass_access.json"), "sysmon", "en")
+    assert conversation.submit(state, request) is True
+    assert conversation.submit(state, request) is False  # second send while busy: ignored
+    conversation.process(state, api)
+    assert [m["kind"] for m in state["messages"]] == ["alert", "report"]
+
+
+def test_text_only_still_works_as_before(api):
+    state = new_state()
+    send(state, api, conversation.request_from_submission('{"EventID": 1,', None, None, "sysmon", "en"))
+    assert state["messages"][-1]["label"] == "invalid_json"
+
+
 def test_new_alert_replaces_the_current_report(api):
     state = new_state()
     analyze_sample(state, api, "sysmon_suspicious_powershell.json")

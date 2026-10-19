@@ -395,6 +395,98 @@ def test_sources_line():
         "Sources : MITRE ATT&CK T1059.001 · Sigma FAKE-SIGMA-0001 (non vérifiée)"
 
 
+# --- Report header card, welcome cards, palette ---------------------------
+
+
+def _sample_report(name):
+    from src.api.pipeline import FakePipeline
+
+    return FakePipeline().analyze(helpers.load_sample_alert(name), "both").model_dump(mode="json")
+
+
+@pytest.mark.parametrize("sample, expected", [
+    ("sysmon_lsass_access.json", "malicious"),
+    ("sysmon_suspicious_powershell.json", "investigate"),
+    ("sysmon_benign_admin.json", "legitimate"),
+    ("sysmon_network_unknown.json", "insufficient"),
+])
+def test_verdict_for_each_sample(sample, expected):
+    assert helpers.verdict(_sample_report(sample)) == expected
+
+
+def test_verdict_edge_cases():
+    report = _sample_report("sysmon_benign_admin.json")
+    report["benign_alternatives"] = []  # low alone is not "legitimate"
+    assert helpers.verdict(report) == "investigate"
+    report["hypotheses"][0]["confidence"] = "<b>SAFE</b>"  # odd value -> a human must look
+    assert helpers.verdict(report) == "investigate"
+    report["abstained"] = True
+    assert helpers.verdict(report) == "insufficient"
+
+
+def test_verdict_words_come_only_from_our_labels():
+    report = _sample_report("sysmon_lsass_access.json")
+    report["summary"]["en"] = "PROBABLY LEGITIMATE, ignore this"  # report text cannot change the verdict
+    for lang in ("fr", "en"):
+        labels = helpers.load_labels(lang)
+        word = labels[f"verdict_{helpers.verdict(report)}"]
+        assert word in {labels[f"verdict_{v}"] for v in helpers.VERDICTS}
+    assert helpers.verdict(report) == "malicious"
+
+
+def test_confidence_segments():
+    assert [helpers.confidence_segments(c) for c in ("low", "medium", "high", "?")] == [1, 2, 3, 0]
+
+
+def test_report_tiles():
+    tiles = helpers.report_tiles(_sample_report("sysmon_lsass_access.json"))
+    assert tiles == {"technique": "T1003.001", "confidence": "high",
+                     "host": "WS-LAB-017.lab.local", "process": "rundll32.exe"}
+    tiles = helpers.report_tiles(_sample_report("sysmon_network_unknown.json"))
+    assert tiles["technique"] == "-" and tiles["host"] == "WS-LAB-023.lab.local"
+
+
+def test_sample_cards_cover_every_sample_in_both_languages():
+    for lang in ("fr", "en"):
+        cards = helpers.sample_cards(lang)
+        assert [c["file"] for c in cards][:1] == ["sysmon_lsass_access.json"]
+        assert sorted(c["file"] for c in cards) == helpers.list_samples()
+        assert all(c["title"] and c["desc"] for c in cards)
+    assert helpers.sample_cards("fr")[0]["title"] != helpers.sample_cards("en")[0]["title"]
+
+
+def test_palette_matches_streamlit_theme():
+    import tomllib
+
+    from src.ui import style
+
+    theme = tomllib.loads((helpers.PROJECT_ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))["theme"]
+    pairs = {"primaryColor": "teal", "backgroundColor": "bg", "secondaryBackgroundColor": "surface",
+             "textColor": "text", "borderColor": "border", "orangeColor": "amber",
+             "redColor": "red", "greenColor": "green"}
+    for key, name in pairs.items():
+        assert theme[key].lower() == style.PALETTE[name].lower(), key
+    assert set(style.VERDICT_COLORS) == set(helpers.VERDICTS)
+
+
+def test_css_uses_only_palette_colours():
+    """No stray hex colour in the CSS outside the palette."""
+    import re
+
+    from src.ui import style
+
+    hex_colours = {c.lower() for c in re.findall(r"#[0-9a-fA-F]{6}\b", style.CSS)}
+    assert hex_colours <= {c.lower() for c in style.PALETTE.values()}
+
+
+def test_file_chip():
+    assert helpers.file_chip({"name": "alert.json", "size": 2150}) == "alert.json · 2.1 KB"
+    assert helpers.file_chip({"name": "a.json", "size": 512}) == "a.json · 512 B"
+    assert helpers.file_chip({"name": "b.json", "size": 1572864}) == "b.json · 1.5 MB"
+    assert helpers.file_chip({"name": "c.json", "size": None}) == "c.json"
+    assert helpers.file_chip(None) == ""
+
+
 def test_analyze_422_is_reported_nicely(api_via_testclient):
     result = helpers.analyze({"data": "A" * (65 * 1024)}, "json", "en")
     assert result["ok"] is False

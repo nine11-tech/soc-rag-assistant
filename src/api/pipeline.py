@@ -35,8 +35,10 @@ def hash_alert(alert: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 # Fields copied into observed_facts when present, in this order.
-FACT_FIELDS = ["EventID", "Computer", "User", "UtcTime", "Image", "CommandLine",
-               "ParentImage", "ParentCommandLine", "Hashes"]
+FACT_FIELDS = ["EventID", "Computer", "User", "SourceUser", "UtcTime",
+               "Image", "SourceImage", "TargetImage", "GrantedAccess", "CallTrace",
+               "CommandLine", "ParentImage", "ParentCommandLine",
+               "DestinationIp", "DestinationPort", "Hashes"]
 MAX_FACT_CHARS = 500   # long values are cut in the report
 MAX_NAME_CHARS = 80    # names put inside sentences are cut too
 
@@ -45,6 +47,14 @@ POWERSHELL_PROCESSES = {"powershell.exe", "pwsh.exe"}
 # -e, -ec, -en, -enc, ..., -EncodedCommand (PowerShell accepts any prefix).
 ENCODED_RE = re.compile(r"\s-e(c|n[a-z]*)?\s", re.IGNORECASE)
 FILE_ARG_RE = re.compile(r"\s-file\s+(\"[^\"]+\"|\S+)", re.IGNORECASE)
+
+# LSASS access (Sysmon Event ID 10): Windows processes that normally open lsass.exe.
+LSASS_NORMAL_SOURCES = {"wininit.exe", "csrss.exe", "services.exe", "svchost.exe", "lsm.exe",
+                        "wmiprvse.exe", "msmpeng.exe", "taskmgr.exe", "lsass.exe"}
+# Access masks typical of memory reading / dumping tools.
+LSASS_DUMP_ACCESS = {"0x1010", "0x1410", "0x1438", "0x143a", "0x1fffff", "0x1f3fff"}
+# DLLs whose presence in the call trace points to a minidump.
+LSASS_DUMP_DLLS = ("comsvcs.dll", "dbghelp.dll", "dbgcore.dll")
 
 
 def _field(alert: dict[str, Any], name: str) -> str:
@@ -63,10 +73,21 @@ def _basename(path: str) -> str:
 def classify_alert(alert: dict[str, Any]) -> str:
     """Pick the report template with simple rules on the alert fields.
 
+    'lsass_access':      a non-system process opens lsass.exe with a dump-like access mask
+                         or through comsvcs.dll / dbghelp.dll
     'office_powershell': PowerShell started by an Office program, or with an encoded command
     'admin_script':      PowerShell started by the Task Scheduler, or running a plain -File script
     'unknown':           anything else -> the pipeline abstains
     """
+    if _basename(_field(alert, "TargetImage")).lower() == "lsass.exe":
+        source = _basename(_field(alert, "SourceImage")).lower()
+        access = _field(alert, "GrantedAccess").strip().lower()
+        trace = _field(alert, "CallTrace").lower()
+        dump_like = access in LSASS_DUMP_ACCESS or any(dll in trace for dll in LSASS_DUMP_DLLS)
+        if source and source not in LSASS_NORMAL_SOURCES and dump_like:
+            return "lsass_access"
+        return "unknown"
+
     image = _basename(_field(alert, "Image")).lower()
     parent = _basename(_field(alert, "ParentImage")).lower()
     command = " " + _field(alert, "CommandLine") + " "
@@ -107,7 +128,7 @@ class Pipeline:
 
 
 class FakePipeline(Pipeline):
-    """Mock pipeline: picks one of three report templates with simple rules.
+    """Mock pipeline: picks one of four report templates with simple rules.
 
     No LLM and no knowledge base: the texts are fixed templates, only a few
     names (process, script, account) are taken from the alert. `language` is
@@ -119,6 +140,7 @@ class FakePipeline(Pipeline):
     def analyze(self, alert: dict[str, Any], language: str) -> IncidentReport:
         kind = classify_alert(alert)
         build = {
+            "lsass_access": self._lsass_access,
             "office_powershell": self._office_powershell,
             "admin_script": self._admin_script,
             "unknown": self._unknown,
@@ -131,6 +153,75 @@ class FakePipeline(Pipeline):
             pipeline_version=self.version,
             **build(alert),
         )
+
+    # --- 0. LSASS memory access (credential dumping) -----------------------
+
+    def _lsass_access(self, alert):
+        source = _basename(_field(alert, "SourceImage")) or "?"
+        access = _field(alert, "GrantedAccess")[:20] or "?"
+        user = (_field(alert, "SourceUser") or _field(alert, "User"))[:MAX_NAME_CHARS] or "?"
+        trace = _field(alert, "CallTrace").lower()
+        dll = next((d for d in LSASS_DUMP_DLLS if d in trace), None)
+        via_fr = f" via {dll}" if dll else ""
+        via_en = f" through {dll}" if dll else ""
+
+        return {
+            "summary": BilingualText(
+                fr=f"{source} a ouvert la mémoire de lsass.exe (GrantedAccess {access}){via_fr} avec le compte {user}. "
+                   "Ce comportement correspond à un vol d'identifiants (dump de la mémoire LSASS).",
+                en=f"{source} opened the memory of lsass.exe (GrantedAccess {access}){via_en} with the account {user}. "
+                   "This behaviour matches credential theft (LSASS memory dump).",
+            ),
+            "hypotheses": [Hypothesis(
+                mitre_id="T1003.001",
+                mitre_name="OS Credential Dumping: LSASS Memory",
+                confidence="high",
+                justification=BilingualText(
+                    fr=f"Un processus non système ({source}) lit la mémoire de lsass.exe avec un masque d'accès "
+                       f"typique des outils de dump ({access}){via_fr}.",
+                    en=f"A non-system process ({source}) reads lsass.exe memory with an access mask typical "
+                       f"of dumping tools ({access}){via_en}.",
+                ),
+                evidence=["SourceImage", "TargetImage", "GrantedAccess", "CallTrace"],
+            )],
+            "potential_impact": BilingualText(
+                fr="Vol des identifiants (mots de passe, hachages NTLM, tickets Kerberos) des comptes connectés, "
+                   "permettant un mouvement latéral et une élévation de privilèges.",
+                en="Theft of the credentials (passwords, NTLM hashes, Kerberos tickets) of logged-on accounts, "
+                   "enabling lateral movement and privilege escalation.",
+            ),
+            "recommendations": [
+                Recommendation(priority="high", action=BilingualText(
+                    fr="Isoler le poste du réseau après validation par un analyste.",
+                    en="Isolate the host from the network after analyst validation.")),
+                Recommendation(priority="high", action=BilingualText(
+                    fr="Réinitialiser les identifiants des comptes connectés à ce poste, en priorité les comptes à privilèges.",
+                    en="Reset the credentials of accounts logged on to this host, privileged accounts first.")),
+                Recommendation(priority="high", action=BilingualText(
+                    fr="Rechercher des connexions utilisant ces comptes sur d'autres machines (mouvement latéral).",
+                    en="Look for logons with these accounts on other machines (lateral movement).")),
+                Recommendation(priority="medium", action=BilingualText(
+                    fr=f"Collecter l'arborescence des processus de {source} et tout fichier .dmp créé.",
+                    en=f"Collect the process tree of {source} and any .dmp file created.")),
+            ],
+            "missing_evidence": [
+                "Command line of the source process (Sysmon Event ID 1)",
+                "Dump file creation (Sysmon Event ID 11, .dmp file)",
+                "Accounts logged on to the host at that time",
+                "Signature and origin of the source binary",
+            ],
+            "benign_alternatives": [
+                "Documented troubleshooting by IT with a dump tool (should be ticketed and approved)",
+                "Security product scanning LSASS (normally signed and allow-listed)",
+            ],
+            "sources": [
+                Source(type="attack", id="T1003.001", version="fake-0"),
+                # Placeholder: no real Sigma rule has been selected or verified yet.
+                Source(type="sigma", id="FAKE-SIGMA-0002", version="unverified"),
+            ],
+            "abstained": False,
+            "abstention_reason": None,
+        }
 
     # --- 1. Suspicious PowerShell (Office parent or encoded command) --------
 

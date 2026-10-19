@@ -36,6 +36,10 @@ def detect_topic(question: str) -> str:
     return "summary"
 
 
+# Confidence levels in French sentences (the English answers use the raw level).
+CONFIDENCE_FR = {"low": "faible", "medium": "moyenne", "high": "élevée"}
+
+
 def _bullets(items: list[str]) -> str:
     return "\n".join(f"- {item}" for item in items)
 
@@ -81,7 +85,7 @@ class FakeChat(ChatEngine):
         for h in report.hypotheses:
             evidence = ", ".join(h.evidence) or "-"
             fr_parts.append(
-                f"{h.mitre_id} ({h.mitre_name}), confiance {h.confidence}.\n"
+                f"{h.mitre_id} ({h.mitre_name}), confiance {CONFIDENCE_FR.get(h.confidence, h.confidence)}.\n"
                 f"{h.justification.fr}\nPreuves observées : {evidence}."
             )
             en_parts.append(
@@ -120,7 +124,7 @@ class FakeChat(ChatEngine):
         down = report.benign_alternatives[0] if report.benign_alternatives else None
         fr_parts, en_parts = [], []
         for h in report.hypotheses:
-            fr = [f"Confiance actuelle pour {h.mitre_id} : {h.confidence}."]
+            fr = [f"Confiance actuelle pour {h.mitre_id} : {CONFIDENCE_FR.get(h.confidence, h.confidence)}."]
             en = [f"Current confidence for {h.mitre_id}: {h.confidence}."]
             if up:
                 fr.append(f"Elle augmenterait si cet élément confirme une activité malveillante : {up}.")

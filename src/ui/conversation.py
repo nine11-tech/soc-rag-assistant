@@ -71,8 +71,43 @@ def alert_request(alert: dict[str, Any], origin: str | None, source: str, langua
     return {"kind": "alert", "alert": alert, "origin": origin, "source": source, "language": language}
 
 
-def file_error_request(file_name: str, message: str) -> dict[str, Any]:
-    return {"kind": "file_error", "text": file_name[:120], "message": message}
+def file_error_request(file_name: str, message: str, size: int | None = None) -> dict[str, Any]:
+    return {"kind": "file_error", "text": file_name[:120], "message": message,
+            "file": {"name": file_name[:120], "size": size}}
+
+
+def request_from_file(file_name: str, data: bytes, source: str, language: str) -> dict[str, Any]:
+    """An alert request for an attached / imported .json file (or a file_error)."""
+    try:
+        alert = helpers.parse_alert_text(data)  # same checks: <= 1 MB, valid JSON object
+    except (ValueError, UnicodeDecodeError) as exc:
+        return file_error_request(file_name, str(exc), len(data))
+    request = alert_request(alert, file_name[:120], source, language)
+    request["file"] = {"name": file_name[:120], "size": len(data)}
+    return request
+
+
+def request_from_submission(
+    text: str,
+    file_name: str | None,
+    file_data: bytes | None,
+    source: str,
+    language: str,
+) -> dict[str, Any] | None:
+    """What the chat bar sent: text, a file, or both.
+
+    - file only        -> analyze the file
+    - file + text      -> analyze the file, then answer the text as the
+                          first question about the NEW report ("followup")
+    - text only        -> as before (JSON alert, or a question)
+    """
+    if file_data is None:
+        return request_from_text(text or "", source, language)
+    request = request_from_file(file_name or "alert.json", file_data, source, language)
+    followup = request_from_text(text or "", source, language)
+    if followup is not None:
+        request["followup"] = followup
+    return request
 
 
 def submit(state, request: dict[str, Any] | None) -> bool:
@@ -91,7 +126,11 @@ def submit(state, request: dict[str, Any] | None) -> bool:
 def analyst_message(request: dict[str, Any]) -> dict[str, Any]:
     """What the analyst said, as it appears in the conversation."""
     if request["kind"] == "alert":
-        return {"role": "analyst", "kind": "alert", "alert": request["alert"], "origin": request.get("origin")}
+        return {"role": "analyst", "kind": "alert", "alert": request["alert"],
+                "origin": request.get("origin"), "file": request.get("file")}
+    if request["kind"] == "file_error":
+        # Only the file chip: the content could not be read.
+        return {"role": "analyst", "kind": "attachment", "file": request["file"]}
     return {"role": "analyst", "kind": "question", "text": request["text"],
             "suggestion_id": request.get("suggestion_id")}
 
@@ -154,21 +193,37 @@ def process(state, api) -> None:
     request = state.get("pending")
     if request is None:
         return
-    try:
-        reply, new_report = _answer(state, request, api)
-    except Exception as exc:  # noqa: BLE001 - show any failure as a clear message
-        reply, new_report = notice("error_unexpected", type(exc).__name__), None
-
-    # --- one step: both messages, the report and the cleared queue -------
-    messages = state["messages"]
+    reply, new_report = _safe_answer(state, request, api)
     report = new_report if new_report is not None else state["report"]
-    new_messages = messages + [analyst_message(request), reply]
+    new_messages = state["messages"] + [analyst_message(request), reply]
+
+    # File + text: answer the text as the first question about the NEW report.
+    followup = request.get("followup")
+    if followup is not None:
+        if new_report is not None:
+            context = {"messages": new_messages, "report": report, "conversation_id": state["conversation_id"]}
+            reply, newer_report = _safe_answer(context, followup, api)
+            report = newer_report if newer_report is not None else report
+        else:  # the analysis failed: say so, the question is not lost silently
+            reply = notice("followup_skipped", error=False)
+        new_messages = new_messages + [analyst_message(followup), reply]
+
     if report is not None and reply["kind"] in ("report", "answer"):
-        context = "report" if reply["kind"] == "report" else reply["topic"]
-        reply["suggestions"] = helpers.suggest_questions(report, new_messages, context)
+        topic = "report" if reply["kind"] == "report" else reply["topic"]
+        reply["suggestions"] = helpers.suggest_questions(report, new_messages, topic)
+
+    # --- one step: all messages, the report and the cleared queue --------
     state["messages"] = new_messages
     state["report"] = report
     state["pending"] = None
+
+
+def _safe_answer(state, request: dict[str, Any], api) -> tuple[dict[str, Any], dict | None]:
+    """_answer(), but any unexpected error becomes a clear error message."""
+    try:
+        return _answer(state, request, api)
+    except Exception as exc:  # noqa: BLE001 - show any failure as a clear message
+        return notice("error_unexpected", type(exc).__name__), None
 
 
 def mark_suggestions_used(state, message_index: int) -> None:
