@@ -4,7 +4,10 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 ## État du projet
 
-**Sprint 1 — Phase 1 : Security Understanding / cadrage uniquement.** Ce dépôt contient la structure de collaboration et les documents de conception initiaux. Aucun pipeline RAG, service API, modèle, dépendance applicative ou jeu de données privé n'est installé ou implémenté à ce stade.
+Le cadrage du **Sprint 1 — Phase 1 : Security Understanding** est conservé dans
+`docs/`. Le Sprint 2 débute avec le schéma Pydantic d'alerte normalisée et ses
+fixtures synthétiques (`S2-03`). Aucun pipeline RAG, service API, modèle ou jeu
+de données privé n'est installé ou implémenté à ce stade.
 
 ## Finalité
 
@@ -40,9 +43,12 @@ Le document `Subject_2.1_SOC_Assistant_RAG_MITRE` attribue les quatre rôles off
 
 La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/cadrage/parties-prenantes-et-roles.md).
 
-## Technologies envisagées (non installées)
+## Technologies
 
-- Python pour les composants futurs ; FastAPI pour l'API ; Streamlit ou Gradio pour l'interface.
+- Python et Pydantic pour le schéma normalisé ; pytest, Ruff et mypy pour les
+  contrôles automatisés.
+- FastAPI pour l'API ; Streamlit ou Gradio pour l'interface — choix futurs sous
+  responsabilité de l'équipe Integration & Dev.
 - ChromaDB ou Qdrant pour l'index vectoriel — décision à valider.
 - MITRE ATT&CK Enterprise et Sigma comme corpus de référence.
 - Docker comme livrable futur obligatoire ; aucun `Dockerfile` n'est créé avant une fonctionnalité concrète.
