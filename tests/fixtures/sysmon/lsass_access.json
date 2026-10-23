@@ -1,0 +1,16 @@
+{
+  "Event": {
+    "System": {
+      "EventID": {"#text": "10"},
+      "TimeCreated": {"@SystemTime": "2026-10-20T08:20:00+00:00"},
+      "Computer": "SOC-LAB-01"
+    },
+    "EventData": {
+      "RuleName": "-",
+      "SourceUser": "LAB\\analyst",
+      "SourceImage": "C:\\Lab\\synthetic-access-test.exe",
+      "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+      "GrantedAccess": "0x1010"
+    }
+  }
+}
