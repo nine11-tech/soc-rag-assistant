@@ -89,7 +89,7 @@ mypy src tests
 
 ## Git
 
-- Work on `feature/api-skeleton`; no PR yet.
+- Work on `feature/api-skeleton`; PR #76 into `dev` is open, under review by Khalid.
 - Never commit `.venv` (ignored in `.gitignore`).
 - No `Co-Authored-By` or "Generated with Claude Code" lines in commits, PRs or files.
 
