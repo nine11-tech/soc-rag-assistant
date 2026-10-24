@@ -8,10 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from jsonschema import Draft202012Validator, FormatChecker
 import yaml
+from jsonschema import Draft202012Validator, FormatChecker
 
-from src.knowledge_base.ingest import (
+from knowledge_base.ingest import (
     IngestionError,
     load_manifest_source,
     load_stix_bundle,
@@ -33,12 +33,15 @@ class NormalizeAttackPatternsTests(unittest.TestCase):
         parent = next(record for record in records if record["attack_id"] == "T1059")
         self.assertEqual(parent["name"], "Synthetic Command Interpreter")
         self.assertEqual(parent["stix_id"], "attack-pattern--22222222-2222-4222-8222-222222222222")
-        self.assertEqual(parent["tactics"], [{"short_name": "execution", "name": "Execution", "attack_id": "TA0002"}])
+        self.assertEqual(
+            parent["tactics"],
+            [{"short_name": "execution", "name": "Execution", "attack_id": "TA0002"}],
+        )
         self.assertEqual(parent["detection_guidance"], "Synthetic detection guidance.")
         self.assertEqual(parent["source"]["version"], "test-version")
         self.assertEqual(parent["attack_url"], "https://attack.mitre.org/techniques/T1059/")
         self.assertTrue(any(ref["source_name"] == "example-source" for ref in parent["references"]))
-        # The unrelated T9999 external reference is retained as a reference but never becomes the record ID.
+        # The unrelated T9999 reference stays in references, never as the record ID.
         self.assertEqual(parent["attack_id"], "T1059")
 
     def test_maps_subtechnique_to_parent(self) -> None:
@@ -50,7 +53,9 @@ class NormalizeAttackPatternsTests(unittest.TestCase):
 
     def test_rejects_missing_or_ambiguous_tactic_object(self) -> None:
         missing = copy.deepcopy(self.bundle)
-        missing["objects"] = [obj for obj in missing["objects"] if obj.get("type") != "x-mitre-tactic"]
+        missing["objects"] = [
+            obj for obj in missing["objects"] if obj.get("type") != "x-mitre-tactic"
+        ]
         with self.assertRaisesRegex(IngestionError, "tactic 'execution' cannot be resolved"):
             normalize_attack_patterns(missing, version="test-version")
 
@@ -68,7 +73,9 @@ class NormalizeAttackPatternsTests(unittest.TestCase):
         self.assertEqual([record["attack_id"] for record in active], ["T1059", "T1059.001"])
 
     def test_archival_mode_keeps_inactive_status_flags(self) -> None:
-        records = normalize_attack_patterns(self.bundle, version="test-version", include_inactive=True)
+        records = normalize_attack_patterns(
+            self.bundle, version="test-version", include_inactive=True
+        )
         revoked = next(record for record in records if record["attack_id"] == "T1197")
         deprecated = next(record for record in records if record["attack_id"] == "T1105")
         self.assertTrue(revoked["revoked"])
@@ -80,7 +87,9 @@ class NormalizeAttackPatternsTests(unittest.TestCase):
         bundle = copy.deepcopy(self.bundle)
         pattern = next(obj for obj in bundle["objects"] if obj.get("type") == "attack-pattern")
         pattern["external_references"] = [{"source_name": "example-source", "external_id": "T1234"}]
-        with self.assertRaisesRegex(IngestionError, "expected exactly one MITRE ATT&CK external_id"):
+        with self.assertRaisesRegex(
+            IngestionError, "expected exactly one MITRE ATT&CK external_id"
+        ):
             normalize_attack_patterns(bundle, version="test-version")
 
     def test_rejects_invalid_attack_id(self) -> None:
@@ -141,7 +150,9 @@ class NormalizeAttackPatternsTests(unittest.TestCase):
 
     def test_normalized_records_match_schema(self) -> None:
         records = normalize_attack_patterns(self.bundle, version="test-version")
-        schema = json.loads((ROOT / "docs/schemas/mitre-technique-record.schema.json").read_text(encoding="utf-8"))
+        schema = json.loads(
+            (ROOT / "docs/schemas/mitre-technique-record.schema.json").read_text(encoding="utf-8")
+        )
         validator = Draft202012Validator(schema, format_checker=FormatChecker())
         for record in records:
             validator.validate(record)
@@ -151,7 +162,9 @@ class ManifestTests(unittest.TestCase):
     def test_manifest_parses_and_matches_json_schema(self) -> None:
         manifest_path = ROOT / "data/manifest.yml"
         manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
-        schema = json.loads((ROOT / "docs/schemas/data-manifest.schema.json").read_text(encoding="utf-8"))
+        schema = json.loads(
+            (ROOT / "docs/schemas/data-manifest.schema.json").read_text(encoding="utf-8")
+        )
         Draft202012Validator(schema, format_checker=FormatChecker()).validate(manifest)
         source, input_path, output_path = load_manifest_source(manifest_path)
         self.assertEqual(source["source_id"], "mitre_attack_enterprise")
