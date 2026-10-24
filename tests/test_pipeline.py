@@ -2,23 +2,26 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from api.pipeline import FakePipeline, classify_alert
+from api.schemas import IncidentReport
 
 SAMPLES = Path(__file__).resolve().parent.parent / "data" / "samples"
 
 
-def sample_alert(name: str) -> dict:
-    return json.loads((SAMPLES / name).read_text(encoding="utf-8"))["alert"]
+def sample_alert(name: str) -> dict[str, Any]:
+    result: dict[str, Any] = json.loads((SAMPLES / name).read_text(encoding="utf-8"))["alert"]
+    return result
 
 
-def analyze(alert: dict):
+def analyze(alert: dict[str, Any]) -> IncidentReport:
     return FakePipeline().analyze(alert, "both")
 
 
-def test_suspicious_powershell_from_word():
+def test_suspicious_powershell_from_word() -> None:
     alert = sample_alert("sysmon_suspicious_powershell.json")
     assert classify_alert(alert) == "office_powershell"
     report = analyze(alert)
@@ -32,7 +35,7 @@ def test_suspicious_powershell_from_word():
     assert "-EncodedCommand" in facts["CommandLine"]
 
 
-def test_benign_admin_script_from_task_scheduler():
+def test_benign_admin_script_from_task_scheduler() -> None:
     alert = sample_alert("sysmon_benign_admin.json")
     assert classify_alert(alert) == "admin_script"
     report = analyze(alert)
@@ -48,18 +51,23 @@ def test_benign_admin_script_from_task_scheduler():
     assert "Office" not in everything and "WINWORD" not in everything
 
 
-def test_lsass_access_is_only_a_low_confidence_hypothesis():
+def test_lsass_access_is_only_a_low_confidence_hypothesis() -> None:
     """Review #76: access to lsass.exe is a fact; a dump is NOT confirmed."""
     alert = sample_alert("sysmon_lsass_access.json")
     assert classify_alert(alert) == "lsass_access"
     report = analyze(alert)
     top = report.hypotheses[0]
-    assert (top.mitre_id, top.mitre_name, top.confidence) == \
-        ("T1003.001", "OS Credential Dumping: LSASS Memory", "low")
+    assert (top.mitre_id, top.mitre_name, top.confidence) == (
+        "T1003.001",
+        "OS Credential Dumping: LSASS Memory",
+        "low",
+    )
     assert "Possible credential-access activity" in top.justification.en
     assert "CallTrace" not in top.evidence  # the call trace is not interpreted
     # The summary states the access and says it does not prove a dump.
-    assert "rundll32.exe accessed the lsass.exe process with GrantedAccess 0x1010" in report.summary.en
+    assert (
+        "rundll32.exe accessed the lsass.exe process with GrantedAccess 0x1010" in report.summary.en
+    )
     assert "does not prove a memory dump" in report.summary.en
     for word in ("credential theft", "matches", "comsvcs.dll"):
         assert word not in report.summary.en
@@ -77,20 +85,28 @@ def test_lsass_access_is_only_a_low_confidence_hypothesis():
     assert all(r.requires_analyst_approval for r in report.recommendations)
 
 
-def test_lsass_opened_by_a_system_process_is_not_flagged():
-    alert = {"EventID": 10, "SourceImage": "C:\\Windows\\System32\\svchost.exe",
-             "TargetImage": "C:\\Windows\\System32\\lsass.exe", "GrantedAccess": "0x1010"}
+def test_lsass_opened_by_a_system_process_is_not_flagged() -> None:
+    alert = {
+        "EventID": 10,
+        "SourceImage": "C:\\Windows\\System32\\svchost.exe",
+        "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+        "GrantedAccess": "0x1010",
+    }
     assert classify_alert(alert) == "unknown"
 
 
-def test_lsass_with_a_harmless_access_mask_is_not_flagged():
-    alert = {"EventID": 10, "SourceImage": "C:\\Tools\\monitor.exe",
-             "TargetImage": "C:\\Windows\\System32\\lsass.exe", "GrantedAccess": "0x1000",
-             "CallTrace": "C:\\Windows\\SYSTEM32\\ntdll.dll+9d204"}
+def test_lsass_with_a_harmless_access_mask_is_not_flagged() -> None:
+    alert = {
+        "EventID": 10,
+        "SourceImage": "C:\\Tools\\monitor.exe",
+        "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+        "GrantedAccess": "0x1000",
+        "CallTrace": "C:\\Windows\\SYSTEM32\\ntdll.dll+9d204",
+    }
     assert classify_alert(alert) == "unknown"
 
 
-def test_network_sample_abstains():
+def test_network_sample_abstains() -> None:
     report = analyze(sample_alert("sysmon_network_unknown.json"))
     assert report.abstained is True
     facts = {f.field for f in report.observed_facts}
@@ -98,7 +114,7 @@ def test_network_sample_abstains():
 
 
 @pytest.mark.parametrize("name", sorted(p.name for p in SAMPLES.glob("*.json")))
-def test_lists_are_bilingual_for_every_sample(name):
+def test_lists_are_bilingual_for_every_sample(name: str) -> None:
     """Contract v0.2: missing_evidence and benign_alternatives are {fr, en} items."""
     report = analyze(sample_alert(name))
     for item in report.missing_evidence + report.benign_alternatives:
@@ -106,34 +122,46 @@ def test_lists_are_bilingual_for_every_sample(name):
         assert item.fr != item.en, f"not translated: {item.en!r}"
     assert report.missing_evidence, "every template lists missing evidence"
     dumped = report.model_dump(mode="json")
-    assert all(set(i) == {"fr", "en"} for i in dumped["missing_evidence"] + dumped["benign_alternatives"])
+    assert all(
+        set(i) == {"fr", "en"} for i in dumped["missing_evidence"] + dumped["benign_alternatives"]
+    )
 
 
-def test_unknown_alert_abstains_with_a_reason():
+def test_unknown_alert_abstains_with_a_reason() -> None:
     report = analyze({"EventID": 3, "DestinationIp": "203.0.113.7", "Image": "C:\\Tools\\app.exe"})
     assert report.abstained is True
     # Bilingual like the other text fields: two non-empty, different texts.
     reason = report.abstention_reason
+    assert reason is not None
     assert reason.fr.strip() and reason.en.strip() and reason.fr != reason.en
     assert " / " not in reason.fr and " / " not in reason.en  # no longer one "FR / EN" string
     assert report.hypotheses == []
     assert all(r.requires_analyst_approval for r in report.recommendations)
 
 
-def test_encoded_powershell_without_office_is_still_suspicious():
-    alert = {"Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-             "CommandLine": "powershell -enc SQBFAFgA", "ParentImage": "C:\\Windows\\explorer.exe"}
+def test_encoded_powershell_without_office_is_still_suspicious() -> None:
+    alert = {
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "powershell -enc SQBFAFgA",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+    }
     report = analyze(alert)
     assert classify_alert(alert) == "office_powershell"
     assert "Office" not in report.summary.en  # the text adapts to the real parent
 
 
-def test_execution_policy_flag_is_not_mistaken_for_encoding():
-    alert = {"Image": "powershell.exe", "CommandLine": "powershell -ExecutionPolicy Bypass -File C:\\Scripts\\x.ps1",
-             "ParentImage": "C:\\Windows\\System32\\svchost.exe", "ParentCommandLine": "svchost.exe -k netsvcs -s Schedule"}
+def test_execution_policy_flag_is_not_mistaken_for_encoding() -> None:
+    alert = {
+        "Image": "powershell.exe",
+        "CommandLine": "powershell -ExecutionPolicy Bypass -File C:\\Scripts\\x.ps1",
+        "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+        "ParentCommandLine": "svchost.exe -k netsvcs -s Schedule",
+    }
     assert classify_alert(alert) == "admin_script"
 
 
-def test_non_sysmon_json_keeps_simple_fields_as_facts():
-    report = analyze({"host": "srv-01", "event": "login_failed", "_comment": "skip me", "nested": {"a": 1}})
+def test_non_sysmon_json_keeps_simple_fields_as_facts() -> None:
+    report = analyze(
+        {"host": "srv-01", "event": "login_failed", "_comment": "skip me", "nested": {"a": 1}}
+    )
     assert {f.field for f in report.observed_facts} == {"host", "event"}

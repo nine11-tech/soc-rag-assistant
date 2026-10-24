@@ -22,17 +22,25 @@ The version matches what FakePipeline cites in its reports ("fake-0"),
 so every report citation can be found here.
 """
 
+from typing import Any
+
 CORPUS_VERSION = "fake-0"
 # None: this corpus is not the S2-06 export, so it does not claim the frozen v20.0.
-ATTACK_VERSION = None
+ATTACK_VERSION: str | None = None
 
-ATTACK_TECHNIQUES = [
+ATTACK_TECHNIQUES: list[dict[str, Any]] = [
     {
         "id": "T1059.001",
         "title": "Command and Scripting Interpreter: PowerShell",
         "tags": ["execution"],
         "snippet": "Use of PowerShell to run commands or scripts, often hidden or encoded.",
-        "keywords": {"powershell": 3, "-encodedcommand": 2, "-noprofile": 1, "-windowstyle hidden": 1, ".ps1": 1},
+        "keywords": {
+            "powershell": 3,
+            "-encodedcommand": 2,
+            "-noprofile": 1,
+            "-windowstyle hidden": 1,
+            ".ps1": 1,
+        },
     },
     {
         "id": "T1027",
@@ -45,7 +53,8 @@ ATTACK_TECHNIQUES = [
         "id": "T1204.002",
         "title": "User Execution: Malicious File",
         "tags": ["execution"],
-        "snippet": "A user opens a file (for example an Office document with macros) that runs code.",
+        "snippet": "A user opens a file (for example an Office document with macros) that runs "
+        "code.",
         "keywords": {"winword.exe": 2, "excel.exe": 2, ".docm": 2, ".xlsm": 2, "\\downloads\\": 1},
     },
     {
@@ -59,8 +68,16 @@ ATTACK_TECHNIQUES = [
         "id": "T1003.001",
         "title": "OS Credential Dumping: LSASS Memory",
         "tags": ["credential-access"],
-        "snippet": "Reading the memory of lsass.exe to steal credentials (passwords, hashes, tickets).",
-        "keywords": {"lsass.exe": 3, "comsvcs.dll": 2, "minidump": 2, "dbghelp.dll": 1, "0x1010": 1, "0x1410": 1},
+        "snippet": "Reading the memory of lsass.exe to steal credentials (passwords, hashes, "
+        "tickets).",
+        "keywords": {
+            "lsass.exe": 3,
+            "comsvcs.dll": 2,
+            "minidump": 2,
+            "dbghelp.dll": 1,
+            "0x1010": 1,
+            "0x1410": 1,
+        },
     },
     {
         "id": "T1218.011",
@@ -80,8 +97,16 @@ ATTACK_TECHNIQUES = [
         "id": "T1021",
         "title": "Remote Services",
         "tags": ["lateral-movement"],
-        "snippet": "Remote services (RDP, SMB, WinRM...) used with valid accounts to move between hosts.",
-        "keywords": {"psexec": 3, "winrm": 2, "mstsc.exe": 2, "admin$": 2, "port: 445": 1, "port: 3389": 1},
+        "snippet": "Remote services (RDP, SMB, WinRM...) used with valid accounts to move between "
+        "hosts.",
+        "keywords": {
+            "psexec": 3,
+            "winrm": 2,
+            "mstsc.exe": 2,
+            "admin$": 2,
+            "port: 445": 1,
+            "port: 3389": 1,
+        },
     },
     {
         "id": "T1071.001",
@@ -94,7 +119,13 @@ ATTACK_TECHNIQUES = [
         "id": "T1562.001",
         "title": "Impair Defenses: Disable or Modify Tools",
         "tags": ["defense-evasion"],
-        "snippet": "Security tools (antivirus, EDR, logging) stopped or changed to avoid detection.",
-        "keywords": {"set-mppreference": 3, "disablerealtimemonitoring": 3, "windefend": 2, "sc stop": 1},
+        "snippet": "Security tools (antivirus, EDR, logging) stopped or changed "
+        "to avoid detection.",
+        "keywords": {
+            "set-mppreference": 3,
+            "disablerealtimemonitoring": 3,
+            "windefend": 2,
+            "sc stop": 1,
+        },
     },
 ]

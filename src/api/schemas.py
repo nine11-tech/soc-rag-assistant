@@ -184,8 +184,15 @@ class ChatResponse(BaseModel):
     answer: BilingualText
     sources: list[Source]
     topic: Literal[
-        "summary", "hypotheses", "missing", "verify", "confidence",
-        "benign", "recommendations", "impact", "other",
+        "summary",
+        "hypotheses",
+        "missing",
+        "verify",
+        "confidence",
+        "benign",
+        "recommendations",
+        "impact",
+        "other",
     ] = "other"
 
 
@@ -214,7 +221,9 @@ class RetrieveRequest(BaseModel):
     source: AlertSource = "sysmon"
     # strict: "5", 1.5 or true are refused instead of being converted.
     top_k: int = Field(default=DEFAULT_TOP_K, ge=1, le=MAX_TOP_K, strict=True)
-    sources: list[Literal["attack", "sigma"]] = Field(default_factory=lambda: list(ALL_SOURCES), min_length=1)
+    sources: list[Literal["attack", "sigma"]] = Field(
+        default_factory=lambda: list(ALL_SOURCES), min_length=1
+    )
 
     @field_validator("query")
     @classmethod
@@ -253,12 +262,14 @@ class RetrieveResult(BaseModel):
     id: str
     version: str
     title: str
-    score: float  # higher = more relevant; the scale depends on the retriever (no fixed threshold yet)
+    score: (
+        float  # higher = more relevant; the scale depends on the retriever (no fixed threshold yet)
+    )
     snippet: str
     tags: list[str]
     link: str | None = None
     verification_status: Literal["verified", "unverified"] | None = None  # Sigma only
-    limitations: str | None = None                                       # Sigma only
+    limitations: str | None = None  # Sigma only
 
     @model_validator(mode="after")
     def check_by_type(self) -> "RetrieveResult":
@@ -273,7 +284,9 @@ class RetrieveResult(BaseModel):
             if self.verification_status is None:
                 raise ValueError("Sigma result needs a verification_status")
             if self.link is not None:
-                raise ValueError("Sigma links are not enabled yet: no rule has been evaluated (S2-05)")
+                raise ValueError(
+                    "Sigma links are not enabled yet: no rule has been evaluated (S2-05)"
+                )
         return self
 
     def as_source(self) -> Source:
@@ -284,7 +297,7 @@ class RetrieveResult(BaseModel):
 class RetrieveResponse(BaseModel):
     """Answer of POST /retrieve: ranked results, best first."""
 
-    query_used: str          # the text really searched (explainable query)
+    query_used: str  # the text really searched (explainable query)
     corpus_version: str
     # ATT&CK version of the indexed corpus ("20.0" for the S2-06 export); None for the fake corpus.
     attack_version: str | None = None

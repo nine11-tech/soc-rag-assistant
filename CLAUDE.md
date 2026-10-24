@@ -65,8 +65,11 @@ uvicorn api.main:app --reload
 # Terminal 2 — UI (http://127.0.0.1:8501)
 streamlit run src/ui/app.py
 
-# Tests
+# Tests and quality checks (ruff 0.16.8 and mypy 2.4.0, pinned in pyproject.toml)
 pytest -v
+ruff check src tests
+ruff format --check
+mypy src tests
 ```
 
 ## Rules

@@ -34,8 +34,11 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
   -ContentType "application/json" `
   -InFile data\samples\sysmon_suspicious_powershell.json
 
-# 5. Lancer les tests
+# 5. Lancer les tests et les contrôles qualité (versions épinglées dans pyproject.toml)
 pytest -v
+ruff check src tests
+ruff format --check
+mypy src tests
 ```
 
 Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (alerte → rapport d'incident `{fr, en}`), `POST /chat` (question sur un rapport) et `POST /retrieve` (recherche de documents ATT&CK / Sigma liés à une alerte ou à un texte ; retriever factice `RETRIEVER=fake` sur un petit corpus fixe, en attendant S3-01). Aucune autre route : l'API n'a aucun outil d'action SOC et chaque recommandation exige la validation d'un analyste.

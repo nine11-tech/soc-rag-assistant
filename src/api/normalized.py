@@ -65,10 +65,15 @@ def validate_normalized(alert: dict[str, Any]) -> NormalizedAlert:
 
 def present_fields(alert: dict[str, Any]) -> list[tuple[str, Any]]:
     """(path, value) of every field that has a value, in his order, values as sent."""
-    network = alert.get("network") if isinstance(alert.get("network"), dict) else {}
+    raw_network = alert.get("network")
+    network: dict[str, Any] = raw_network if isinstance(raw_network, dict) else {}
     found = []
     for path in schema_field_paths():
-        value = network.get(path.removeprefix("network.")) if path.startswith("network.") else alert.get(path)
+        value = (
+            network.get(path.removeprefix("network."))
+            if path.startswith("network.")
+            else alert.get(path)
+        )
         if value is not None:
             found.append((path, value))
     return found

@@ -10,6 +10,8 @@ waits for an analyst (requires_analyst_approval is always True).
 
 import asyncio
 import functools
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from fastapi import FastAPI
 
@@ -47,7 +49,10 @@ chat_engine = get_chat_engine()
 retriever = get_retriever()
 
 
-async def run_with_timeout(function, *args):
+T = TypeVar("T")
+
+
+async def run_with_timeout(function: Callable[..., T], *args: Any) -> T:
     """Run a slow, normal (not async) function in a worker thread, with a time limit.
 
     After ANALYZE_TIMEOUT_SECONDS the client gets a 504 "timeout" error at once.
@@ -59,7 +64,7 @@ async def run_with_timeout(function, *args):
     work = loop.run_in_executor(None, functools.partial(function, *args))
     try:
         return await asyncio.wait_for(work, timeout=get_settings().analyze_timeout_seconds)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         raise ApiError("timeout") from None
 
 
@@ -107,12 +112,17 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     and returned as query_used. Results are related documents, not proof:
     a Sigma rule found here is never a detection.
     """
-    query_text = (request.query if request.query is not None
-                  else build_query_from_alert(request.alert, request.source))
+    if request.query is not None:
+        query_text = request.query
+    else:
+        assert request.alert is not None  # RetrieveRequest guarantees exactly one of the two
+        query_text = build_query_from_alert(request.alert, request.source)
     if not query_text.strip():  # an alert with nothing to search: honest "nothing found"
         results = []
     else:
-        results = await run_with_timeout(retriever.retrieve, query_text, request.top_k, request.sources)
+        results = await run_with_timeout(
+            retriever.retrieve, query_text, request.top_k, request.sources
+        )
     return RetrieveResponse(
         query_used=query_text,
         corpus_version=retriever.corpus_version,

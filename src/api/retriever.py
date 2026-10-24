@@ -18,12 +18,28 @@ from .settings import get_settings
 
 # Alert fields used to build the search text, in this order (fake version of
 # the S3-04 query builder). Only plain values are used, never nested objects.
-QUERY_FIELDS = ["Image", "CommandLine", "ParentImage", "ParentCommandLine", "SourceImage",
-                "TargetImage", "GrantedAccess", "CallTrace", "DestinationIp", "DestinationPort",
-                "DestinationHostname"]
+QUERY_FIELDS = [
+    "Image",
+    "CommandLine",
+    "ParentImage",
+    "ParentCommandLine",
+    "SourceImage",
+    "TargetImage",
+    "GrantedAccess",
+    "CallTrace",
+    "DestinationIp",
+    "DestinationPort",
+    "DestinationHostname",
+]
 # The same idea for a normalized alert (S2-03), with its own field names.
-NORMALIZED_QUERY_FIELDS = ["image", "command_line", "parent_image", "network.destination_ip",
-                           "network.destination_port", "network.destination_hostname"]
+NORMALIZED_QUERY_FIELDS = [
+    "image",
+    "command_line",
+    "parent_image",
+    "network.destination_ip",
+    "network.destination_port",
+    "network.destination_hostname",
+]
 
 
 def build_query_from_alert(alert: dict[str, Any], source: str = "sysmon") -> str:
@@ -38,7 +54,9 @@ def build_query_from_alert(alert: dict[str, Any], source: str = "sysmon") -> str
         values = dict(normalized.present_fields(alert))
         names = NORMALIZED_QUERY_FIELDS
     else:
-        values = {str(key).lower(): value for key, value in alert.items()}  # case-insensitive, like the pipeline
+        values = {
+            str(key).lower(): value for key, value in alert.items()
+        }  # case-insensitive, like the pipeline
         names = QUERY_FIELDS
 
     parts = []
@@ -76,11 +94,17 @@ class FakeRetriever(Retriever):
     corpus_version = fake_corpus.CORPUS_VERSION
     attack_version = fake_corpus.ATTACK_VERSION
 
-    def __init__(self):
+    def __init__(self) -> None:
         # ATT&CK only: the fake corpus has no Sigma rule, so a "sigma" search finds nothing.
-        self.documents = [
-            {**t, "type": "attack", "version": self.corpus_version, "link": attack_link(t["id"]),
-             "verification_status": None, "limitations": None}
+        self.documents: list[dict[str, Any]] = [
+            {
+                **t,
+                "type": "attack",
+                "version": self.corpus_version,
+                "link": attack_link(t["id"]),
+                "verification_status": None,
+                "limitations": None,
+            }
             for t in fake_corpus.ATTACK_TECHNIQUES
         ]
 
@@ -91,14 +115,31 @@ class FakeRetriever(Retriever):
 
     def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
         text = query_text.lower()
-        scored = [(self.score(text, doc["keywords"]), doc) for doc in self.documents if doc["type"] in sources]
+        scored = [
+            (self.score(text, doc["keywords"]), doc)
+            for doc in self.documents
+            if doc["type"] in sources
+        ]
         scored = [(score, doc) for score, doc in scored if score > 0]
         scored.sort(key=lambda item: (-item[0], item[1]["type"], item[1]["id"]))
         return [
             RetrieveResult(
-                rank=rank, score=score,
-                **{key: doc[key] for key in ("type", "id", "version", "title", "snippet", "tags",
-                                             "link", "verification_status", "limitations")},
+                rank=rank,
+                score=score,
+                **{
+                    key: doc[key]
+                    for key in (
+                        "type",
+                        "id",
+                        "version",
+                        "title",
+                        "snippet",
+                        "tags",
+                        "link",
+                        "verification_status",
+                        "limitations",
+                    )
+                },
             )
             for rank, (score, doc) in enumerate(scored[:top_k], start=1)
         ]

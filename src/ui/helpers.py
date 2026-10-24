@@ -10,7 +10,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -18,11 +18,19 @@ import httpx
 DEFAULT_API_URL = "http://127.0.0.1:8000"
 
 
-
-def _env_number(name: str, default: float, cast=int):
+def _env_int(name: str, default: int) -> int:
     """Read a limit from the same environment variables as the API (src/api/settings.py)."""
     try:
-        value = cast(os.getenv(name, "").strip() or default)
+        value = int(os.getenv(name, "").strip() or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _env_float(name: str, default: float) -> float:
+    """Same as _env_int, for a number of seconds."""
+    try:
+        value = float(os.getenv(name, "").strip() or default)
     except ValueError:
         return default
     return value if value > 0 else default
@@ -30,12 +38,12 @@ def _env_number(name: str, default: float, cast=int):
 
 # Same limits as the API. The UI checks the request body it will send, so
 # the analyst gets a clear message without a round trip to the API.
-MAX_ALERT_BYTES = _env_number("MAX_ALERT_BYTES", 64 * 1024)   # whole POST /analyze body
-MAX_CHAT_BYTES = _env_number("MAX_CHAT_BYTES", 256 * 1024)    # whole POST /chat body
+MAX_ALERT_BYTES = _env_int("MAX_ALERT_BYTES", 64 * 1024)  # whole POST /analyze body
+MAX_CHAT_BYTES = _env_int("MAX_CHAT_BYTES", 256 * 1024)  # whole POST /chat body
 
 # How long to wait for the API before giving up (seconds): a bit more than
 # the API's own analysis timeout, so the API's clear 504 arrives first.
-API_TIMEOUT_SECONDS = _env_number("ANALYZE_TIMEOUT_SECONDS", 30.0, float)
+API_TIMEOUT_SECONDS = _env_float("ANALYZE_TIMEOUT_SECONDS", 30.0)
 TIMEOUT_SECONDS = API_TIMEOUT_SECONDS + 5
 
 # Refuse to even parse uploads bigger than this. The request body limit
@@ -65,7 +73,8 @@ def load_labels(ui_language: str) -> dict[str, str]:
     if ui_language not in ("fr", "en"):
         raise ValueError(f"Unknown UI language: {ui_language!r}")
     path = I18N_DIR / f"{ui_language}.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    labels: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
+    return labels
 
 
 # ---------------------------------------------------------------------------
@@ -86,9 +95,10 @@ def load_sample_alert(name: str) -> dict[str, Any]:
     """
     if name not in list_samples():  # only files that really are in the folder
         raise ValueError(f"Unknown sample: {name!r}")
-    data = json.loads((SAMPLES_DIR / name).read_text(encoding="utf-8"))
+    data: dict[str, Any] = json.loads((SAMPLES_DIR / name).read_text(encoding="utf-8"))
     if isinstance(data, dict) and isinstance(data.get("alert"), dict):
-        return data["alert"]
+        alert: dict[str, Any] = data["alert"]
+        return alert
     return data
 
 
@@ -108,14 +118,15 @@ def parse_alert_text(text: str | bytes) -> dict[str, Any]:
         raise ValueError("The alert is empty")
 
     try:
-        data = json.loads(text)
+        data: Any = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ValueError(f"Invalid JSON: {exc}") from exc
 
     if not isinstance(data, dict):
         raise ValueError("The alert must be a JSON object ({...})")
     if isinstance(data.get("alert"), dict) and "source" in data:
-        return data["alert"]
+        alert: dict[str, Any] = data["alert"]
+        return alert
     return data
 
 
@@ -131,8 +142,16 @@ def build_request(alert: dict[str, Any], source: str, language: str) -> dict[str
 
 # Error codes of the API (src/api/errors.py). Each one has an "error_<code>"
 # label in src/ui/i18n/, so the message is shown in the UI language.
-API_ERROR_CODES = {"invalid_json", "invalid_alert", "payload_too_large", "unsupported_media_type",
-                   "timeout", "internal_error", "not_found", "method_not_allowed"}
+API_ERROR_CODES = {
+    "invalid_json",
+    "invalid_alert",
+    "payload_too_large",
+    "unsupported_media_type",
+    "timeout",
+    "internal_error",
+    "not_found",
+    "method_not_allowed",
+}
 
 
 def encode_body(body: dict[str, Any]) -> bytes:
@@ -149,14 +168,16 @@ def api_error_code(response: httpx.Response) -> str:
     return code if code in API_ERROR_CODES else "unknown"
 
 
-def call_api(method: str, path: str, body: dict | None = None, max_bytes: int | None = None) -> dict[str, Any]:
+def call_api(
+    method: str, path: str, body: dict[str, Any] | None = None, max_bytes: int | None = None
+) -> dict[str, Any]:
     """Call the API and always return a dict with the same shape:
 
-      {"ok": True,  "data": <json>}                               on success
-      {"ok": False, "error": "too_large", "size": n, "max": m}    body too big, NOT sent
-      {"ok": False, "error": "timeout", "message": ...}           no answer in time
-      {"ok": False, "error": "unreachable", "message": ...}       API not running
-      {"ok": False, "error": "api", "code": ..., "status": n}     error returned by the API
+    {"ok": True,  "data": <json>}                               on success
+    {"ok": False, "error": "too_large", "size": n, "max": m}    body too big, NOT sent
+    {"ok": False, "error": "timeout", "message": ...}           no answer in time
+    {"ok": False, "error": "unreachable", "message": ...}       API not running
+    {"ok": False, "error": "api", "code": ..., "status": n}     error returned by the API
     """
     url = get_api_url() + path
     content = headers = None
@@ -166,15 +187,26 @@ def call_api(method: str, path: str, body: dict | None = None, max_bytes: int | 
             return {"ok": False, "error": "too_large", "size": len(content), "max": max_bytes}
         headers = {"Content-Type": "application/json"}
     try:
-        response = httpx.request(method, url, content=content, headers=headers, timeout=TIMEOUT_SECONDS)
+        response = httpx.request(
+            method, url, content=content, headers=headers, timeout=TIMEOUT_SECONDS
+        )
     except httpx.TimeoutException:
-        return {"ok": False, "error": "timeout", "message": f"{url}: no answer after {TIMEOUT_SECONDS:g} s"}
+        return {
+            "ok": False,
+            "error": "timeout",
+            "message": f"{url}: no answer after {TIMEOUT_SECONDS:g} s",
+        }
     except httpx.HTTPError as exc:  # connection refused, ...
         return {"ok": False, "error": "unreachable", "message": f"{url}: {exc}"}
 
     if response.status_code >= 400:
         # Only the code is kept: the UI shows its own FR/EN label for it.
-        return {"ok": False, "error": "api", "code": api_error_code(response), "status": response.status_code}
+        return {
+            "ok": False,
+            "error": "api",
+            "code": api_error_code(response),
+            "status": response.status_code,
+        }
     return {"ok": True, "data": response.json()}
 
 
@@ -196,7 +228,7 @@ def analyze(alert: dict[str, Any], source: str, language: str) -> dict[str, Any]
 
 # Same limits as the API (src/api/settings.py and schemas.py). The UI checks
 # them first so the analyst gets a clear message instead of an API error.
-MAX_QUESTION_CHARS = _env_number("MAX_QUESTION_CHARS", 1000)
+MAX_QUESTION_CHARS = _env_int("MAX_QUESTION_CHARS", 1000)
 MAX_HISTORY_TURNS = 10
 MAX_TURN_CHARS = 2000
 
@@ -239,7 +271,9 @@ def history_from_messages(messages: list[dict[str, Any]], language: str) -> list
         elif kind == "question":
             turns.append({"role": "analyst", "text": message["text"]})
         elif kind == "report":
-            turns.append({"role": "assistant", "text": "[report] " + message["report"]["summary"][lang]})
+            turns.append(
+                {"role": "assistant", "text": "[report] " + message["report"]["summary"][lang]}
+            )
         elif kind == "answer":
             turns.append({"role": "assistant", "text": message["answer"][lang]})
     return turns
@@ -292,28 +326,69 @@ def chat(
 # report field it needs (no "Could it be benign?" if the report lists no
 # benign alternative). "{mitre}" is replaced by the first checked MITRE id.
 
-SUGGESTIONS = {
-    "why":        {"topic": "hypotheses", "needs": "hypotheses",
-                   "en": "Why {mitre}?", "fr": "Pourquoi {mitre} ?"},
-    "evidence":   {"topic": "hypotheses", "needs": "hypotheses",
-                   "en": "Which evidence supports {mitre}?", "fr": "Quelles preuves soutiennent {mitre} ?"},
-    "missing":    {"topic": "missing", "needs": "missing_evidence",
-                   "en": "What is missing?", "fr": "Que manque-t-il ?"},
-    "verify":     {"topic": "verify", "needs": "missing_evidence",
-                   "en": "How do I check that?", "fr": "Comment vérifier cela ?"},
-    "confidence": {"topic": "confidence", "needs": "hypotheses",
-                   "en": "Does it change the confidence?", "fr": "Est-ce que cela change la confiance ?"},
-    "first":      {"topic": "recommendations", "needs": "recommendations",
-                   "en": "What should I do first?", "fr": "Que faire en premier ?"},
-    "escalate":   {"topic": "recommendations", "needs": "recommendations",
-                   "en": "Should I escalate?", "fr": "Faut-il escalader ?"},
-    "benign":     {"topic": "benign", "needs": "benign_alternatives",
-                   "en": "Could it be benign?", "fr": "Est-ce que cela peut être bénin ?"},
-    "impact":     {"topic": "impact", "needs": None,
-                   "en": "What is the impact?", "fr": "Quel est l'impact ?"},
+SUGGESTIONS: dict[str, dict[str, Any]] = {
+    "why": {
+        "topic": "hypotheses",
+        "needs": "hypotheses",
+        "en": "Why {mitre}?",
+        "fr": "Pourquoi {mitre} ?",
+    },
+    "evidence": {
+        "topic": "hypotheses",
+        "needs": "hypotheses",
+        "en": "Which evidence supports {mitre}?",
+        "fr": "Quelles preuves soutiennent {mitre} ?",
+    },
+    "missing": {
+        "topic": "missing",
+        "needs": "missing_evidence",
+        "en": "What is missing?",
+        "fr": "Que manque-t-il ?",
+    },
+    "verify": {
+        "topic": "verify",
+        "needs": "missing_evidence",
+        "en": "How do I check that?",
+        "fr": "Comment vérifier cela ?",
+    },
+    "confidence": {
+        "topic": "confidence",
+        "needs": "hypotheses",
+        "en": "Does it change the confidence?",
+        "fr": "Est-ce que cela change la confiance ?",
+    },
+    "first": {
+        "topic": "recommendations",
+        "needs": "recommendations",
+        "en": "What should I do first?",
+        "fr": "Que faire en premier ?",
+    },
+    "escalate": {
+        "topic": "recommendations",
+        "needs": "recommendations",
+        "en": "Should I escalate?",
+        "fr": "Faut-il escalader ?",
+    },
+    "benign": {
+        "topic": "benign",
+        "needs": "benign_alternatives",
+        "en": "Could it be benign?",
+        "fr": "Est-ce que cela peut être bénin ?",
+    },
+    "impact": {
+        "topic": "impact",
+        "needs": None,
+        "en": "What is the impact?",
+        "fr": "Quel est l'impact ?",
+    },
     # Not a question for /chat: the UI shows the current report again.
-    "show_report": {"topic": "report", "needs": None, "action": True,
-                    "en": "Show the report again", "fr": "Afficher à nouveau le rapport"},
+    "show_report": {
+        "topic": "report",
+        "needs": None,
+        "action": True,
+        "en": "Show the report again",
+        "fr": "Afficher à nouveau le rapport",
+    },
 }
 
 # "Show the report again" is offered only when the report is far enough up.
@@ -322,15 +397,15 @@ SHOW_REPORT_AFTER_MESSAGES = 3
 # What makes sense next, depending on what the last answer was about.
 # "report" = just after the incident report (the briefing).
 NEXT_SUGGESTIONS = {
-    "report":          ["why", "missing", "first", "benign"],
-    "summary":         ["why", "missing", "first", "benign"],
-    "hypotheses":      ["evidence", "confidence", "missing", "benign"],
-    "missing":         ["verify", "confidence", "first", "benign"],
-    "verify":          ["confidence", "first", "escalate", "impact"],
-    "confidence":      ["verify", "benign", "first", "impact"],
-    "benign":          ["verify", "confidence", "first", "missing"],
+    "report": ["why", "missing", "first", "benign"],
+    "summary": ["why", "missing", "first", "benign"],
+    "hypotheses": ["evidence", "confidence", "missing", "benign"],
+    "missing": ["verify", "confidence", "first", "benign"],
+    "verify": ["confidence", "first", "escalate", "impact"],
+    "confidence": ["verify", "benign", "first", "impact"],
+    "benign": ["verify", "confidence", "first", "missing"],
     "recommendations": ["escalate", "impact", "verify", "missing"],
-    "impact":          ["first", "escalate", "why", "missing"],
+    "impact": ["first", "escalate", "why", "missing"],
 }
 
 MAX_SUGGESTIONS = 4
@@ -354,7 +429,8 @@ def suggestion_text(suggestion_id: str, report: dict[str, Any], language: str) -
         mitre = first_id
     else:
         mitre = "cette technique" if lang == "fr" else "this technique"
-    return SUGGESTIONS[suggestion_id][lang].format(mitre=mitre)
+    template: str = SUGGESTIONS[suggestion_id][lang]
+    return template.format(mitre=mitre)
 
 
 def suggest_questions(
@@ -378,7 +454,9 @@ def suggest_questions(
     def already_asked(sid: str) -> bool:
         if sid in asked_ids:
             return True
-        return any(_normalize(suggestion_text(sid, report, lang)) in asked_texts for lang in ("fr", "en"))
+        return any(
+            _normalize(suggestion_text(sid, report, lang)) in asked_texts for lang in ("fr", "en")
+        )
 
     def applicable(sid: str) -> bool:
         needs = SUGGESTIONS[sid]["needs"]
@@ -386,7 +464,9 @@ def suggest_questions(
 
     # Preferred order: what fits the context first, then everything else.
     questions = [sid for sid in SUGGESTIONS if not SUGGESTIONS[sid].get("action")]
-    candidates = list(dict.fromkeys(NEXT_SUGGESTIONS.get(context, NEXT_SUGGESTIONS["report"]) + questions))
+    candidates = list(
+        dict.fromkeys(NEXT_SUGGESTIONS.get(context, NEXT_SUGGESTIONS["report"]) + questions)
+    )
     allowed = [sid for sid in candidates if applicable(sid) and not already_asked(sid)]
 
     picked = [sid for sid in allowed if SUGGESTIONS[sid]["topic"] not in used_topics]
@@ -396,7 +476,7 @@ def suggest_questions(
     # "Show the report again" takes the last slot once the report is
     # at least SHOW_REPORT_AFTER_MESSAGES messages up (it may come back later).
     if report and messages_since_report(messages) >= SHOW_REPORT_AFTER_MESSAGES:
-        return picked[:MAX_SUGGESTIONS - 1] + ["show_report"]
+        return [*picked[: MAX_SUGGESTIONS - 1], "show_report"]
     return picked[:MAX_SUGGESTIONS]
 
 
@@ -436,8 +516,15 @@ def alert_card(alert: dict[str, Any]) -> dict[str, str]:
     lowered = {str(k).lower(): v for k, v in alert.items()}
     card = {}
     for name, keys in CARD_FIELDS.items():
-        value = next((lowered[k.lower()] for k in keys
-                      if isinstance(lowered.get(k.lower()), (str, int, float)) and str(lowered[k.lower()]).strip()), None)
+        value = next(
+            (
+                lowered[k.lower()]
+                for k in keys
+                if isinstance(lowered.get(k.lower()), (str, int, float))
+                and str(lowered[k.lower()]).strip()
+            ),
+            None,
+        )
         text = str(value) if value is not None else "-"
         if name == "process":
             text = text.replace("/", "\\").rsplit("\\", 1)[-1]
@@ -536,7 +623,7 @@ def alert_source(alert: dict[str, Any]) -> str:
 def event_label(alert: dict[str, Any], labels: dict[str, str], language: str) -> str:
     """'Sysmon 10 · Process access' (our own words), '-' when there is no EventID."""
     try:
-        event = int(alert.get("EventID"))
+        event = int(str(alert.get("EventID")))
     except (TypeError, ValueError):
         return "-"
     name = EVENT_NAMES.get(event, {}).get(_lang(language)) or f"{labels['event_unknown']} {event}"
@@ -544,7 +631,9 @@ def event_label(alert: dict[str, Any], labels: dict[str, str], language: str) ->
     return f"{prefix} · {name}"
 
 
-def queue_rows(triaged: dict[str, str], labels: dict[str, str], language: str) -> list[dict[str, Any]]:
+def queue_rows(
+    triaged: dict[str, str], labels: dict[str, str], language: str
+) -> list[dict[str, Any]]:
     """One row per sample alert, built ONLY from the alert's own fields.
 
     Before analysis the status is 'new' and nothing from a report is shown.
@@ -555,22 +644,26 @@ def queue_rows(triaged: dict[str, str], labels: dict[str, str], language: str) -
     for name in list_samples():
         alert = load_sample_alert(name)
         card = alert_card(alert)
-        rows.append({
-            "file": name,
-            "id": alert_id(alert),
-            "time": card["time"][:19],
-            "host": card["host"],
-            "user": card["user"],
-            "event": event_label(alert, labels, language),
-            "source": alert_source(alert),
-            "status": "triaged" if name in triaged else "new",
-            "verdict": triaged.get(name),
-        })
+        rows.append(
+            {
+                "file": name,
+                "id": alert_id(alert),
+                "time": card["time"][:19],
+                "host": card["host"],
+                "user": card["user"],
+                "event": event_label(alert, labels, language),
+                "source": alert_source(alert),
+                "status": "triaged" if name in triaged else "new",
+                "verdict": triaged.get(name),
+            }
+        )
     return rows
 
 
 def status_line(version: dict[str, Any] | None, api_url: str, labels: dict[str, str]) -> str:
-    """Honest status bar: 'Pipeline: mock · ATT&CK corpus: not loaded · Sigma: not loaded · 127.0.0.1'.
+    """Honest status bar.
+
+    Example: 'Pipeline: mock · ATT&CK corpus: not loaded · Sigma: not loaded · 127.0.0.1'.
 
     `version` is the /version result (None when the API is offline). A model
     named 'none-*' is the mock pipeline; a corpus named 'fake-*' is not loaded.
@@ -584,11 +677,15 @@ def status_line(version: dict[str, Any] | None, api_url: str, labels: dict[str, 
     loaded = not corpus.startswith("fake")
     corpus_text = corpus[:40] if loaded else labels["value_not_loaded"]
     sigma_text = labels["value_not_loaded"]  # no Sigma rule set is selected or verified yet
-    return (f"{labels['status_pipeline']}: {pipeline} · {labels['status_attack']}: {corpus_text} · "
-            f"{labels['status_sigma']}: {sigma_text} · {host}")
+    return (
+        f"{labels['status_pipeline']}: {pipeline} · {labels['status_attack']}: {corpus_text} · "
+        f"{labels['status_sigma']}: {sigma_text} · {host}"
+    )
 
 
-def history_entry(messages: list[dict[str, Any]], labels: dict[str, str], language: str) -> dict[str, Any] | None:
+def history_entry(
+    messages: list[dict[str, Any]], labels: dict[str, str], language: str
+) -> dict[str, Any] | None:
     """Sidebar summary of one conversation: last analysed alert + its verdict.
 
     'title' is built from OUR words only (alert id + event label), so it can be
@@ -600,13 +697,14 @@ def history_entry(messages: list[dict[str, Any]], labels: dict[str, str], langua
     if report is None:
         return None
     host = alert_card(alert)["host"] if alert else report_tiles(report)["host"]
-    title = f"{alert_id(alert)} · {EVENT_NAMES.get(_event_id(alert), {}).get(_lang(language), '-')}" if alert else "-"
+    event_name = EVENT_NAMES.get(_event_id(alert) or 0, {}).get(_lang(language), "-")
+    title = f"{alert_id(alert)} · {event_name}" if alert else "-"
     return {"title": title, "host": host, "verdict": verdict(report)}
 
 
 def _event_id(alert: dict[str, Any] | None) -> int | None:
     try:
-        return int((alert or {}).get("EventID"))
+        return int(str((alert or {}).get("EventID")))
     except (TypeError, ValueError):
         return None
 
@@ -712,10 +810,14 @@ def facts_as_text(report: dict[str, Any]) -> str:
 # colours and our own label words are ever displayed, never the raw value.
 # Streamlit badge colour slots; config.toml sets them to our severity colours
 # (red = critical, yellow = medium amber, gray = unknown).
-LEVEL_COLORS = {"high": "red", "medium": "yellow", "low": "gray"}
+# Colours accepted by st.badge.
+BadgeColor = Literal[
+    "red", "orange", "yellow", "blue", "green", "violet", "gray", "grey", "primary"
+]
+LEVEL_COLORS: dict[str, BadgeColor] = {"high": "red", "medium": "yellow", "low": "gray"}
 
 
-def level_badge(level: str, labels: dict[str, str]) -> tuple[str, str]:
+def level_badge(level: str, labels: dict[str, str]) -> tuple[str, BadgeColor]:
     """Return (label, colour) for 'high' / 'medium' / 'low'.
 
     level_badge("high", en_labels) -> ("HIGH", "red")
@@ -751,10 +853,12 @@ def sources_table(report: dict[str, Any]) -> list[dict[str, str]]:
     rows = []
     for source in report.get("sources", []):
         link = mitre_url(source["id"]) if source["type"] == "attack" else None
-        rows.append({
-            "type": source["type"],
-            "id": source["id"],
-            "version": source["version"],
-            "link": link or "",
-        })
+        rows.append(
+            {
+                "type": source["type"],
+                "id": source["id"],
+                "version": source["version"],
+                "link": link or "",
+            }
+        )
     return rows

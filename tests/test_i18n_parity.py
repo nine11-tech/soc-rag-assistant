@@ -7,6 +7,7 @@ with the same structure. Only the wording may change.
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,20 +35,27 @@ QUESTION_PAIRS = [
 ]
 
 
-def analyze(sample: str, language: str) -> dict:
+def analyze(sample: str, language: str) -> dict[str, Any]:
     """Call /analyze on one sample file with the given report language."""
     body = json.loads((SAMPLES_DIR / sample).read_text(encoding="utf-8"))
     body["language"] = language
     response = client.post("/analyze", json=body)
     assert response.status_code == 200, response.text
-    return response.json()
+    result: dict[str, Any] = response.json()
+    return result
 
 
-def bilingual_fields(report: dict) -> list[tuple[str, dict]]:
+def bilingual_fields(report: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """Every {fr, en} field of a report, with a readable name for error messages."""
     fields = [("summary", report["summary"]), ("potential_impact", report["potential_impact"])]
-    fields += [(f"hypotheses[{i}].justification", h["justification"]) for i, h in enumerate(report["hypotheses"])]
-    fields += [(f"recommendations[{i}].action", r["action"]) for i, r in enumerate(report["recommendations"])]
+    fields += [
+        (f"hypotheses[{i}].justification", h["justification"])
+        for i, h in enumerate(report["hypotheses"])
+    ]
+    fields += [
+        (f"recommendations[{i}].action", r["action"])
+        for i, r in enumerate(report["recommendations"])
+    ]
     for name in ("missing_evidence", "benign_alternatives"):
         fields += [(f"{name}[{i}]", item) for i, item in enumerate(report[name])]
     if report["abstention_reason"] is not None:
@@ -55,12 +63,12 @@ def bilingual_fields(report: dict) -> list[tuple[str, dict]]:
     return fields
 
 
-def test_there_are_samples():
+def test_there_are_samples() -> None:
     assert SAMPLES, "data/samples/ should contain at least one alert"
 
 
 @pytest.mark.parametrize("sample", SAMPLES)
-def test_fr_and_en_reports_have_the_same_content(sample):
+def test_fr_and_en_reports_have_the_same_content(sample: str) -> None:
     fr, en = analyze(sample, "fr"), analyze(sample, "en")
 
     # Same input and same verdict (abstention + techniques with their confidence).
@@ -69,7 +77,9 @@ def test_fr_and_en_reports_have_the_same_content(sample):
     assert fr["abstained"] == en["abstained"]
     assert fr["abstention_reason"] == en["abstention_reason"]
     assert [h["mitre_id"] for h in fr["hypotheses"]] == [h["mitre_id"] for h in en["hypotheses"]]
-    assert [h["confidence"] for h in fr["hypotheses"]] == [h["confidence"] for h in en["hypotheses"]]
+    assert [h["confidence"] for h in fr["hypotheses"]] == [
+        h["confidence"] for h in en["hypotheses"]
+    ]
     assert [h["evidence"] for h in fr["hypotheses"]] == [h["evidence"] for h in en["hypotheses"]]
 
     # Same observed facts: fields and values identical.
@@ -81,13 +91,18 @@ def test_fr_and_en_reports_have_the_same_content(sample):
     # Same structure: same number of items in every list.
     for name in LIST_FIELDS:
         assert len(fr[name]) == len(en[name]), f"{sample}: {name} has a different length"
-    assert [r["priority"] for r in fr["recommendations"]] == [r["priority"] for r in en["recommendations"]]
-    assert all(r["requires_analyst_approval"] is True for r in fr["recommendations"] + en["recommendations"])
+    assert [r["priority"] for r in fr["recommendations"]] == [
+        r["priority"] for r in en["recommendations"]
+    ]
+    assert all(
+        r["requires_analyst_approval"] is True
+        for r in fr["recommendations"] + en["recommendations"]
+    )
 
 
 @pytest.mark.parametrize("sample", SAMPLES)
 @pytest.mark.parametrize("language", ["fr", "en"])
-def test_every_bilingual_field_has_fr_and_en_text(sample, language):
+def test_every_bilingual_field_has_fr_and_en_text(sample: str, language: str) -> None:
     report = analyze(sample, language)
     for name, text in bilingual_fields(report):
         assert text["fr"].strip(), f"{sample}: {name}.fr is empty"
@@ -96,15 +111,23 @@ def test_every_bilingual_field_has_fr_and_en_text(sample, language):
 
 @pytest.mark.parametrize("sample", SAMPLES)
 @pytest.mark.parametrize("question_fr, question_en, topic", QUESTION_PAIRS)
-def test_same_question_in_fr_and_en_gives_same_topic_and_sources(sample, question_fr, question_en, topic):
+def test_same_question_in_fr_and_en_gives_same_topic_and_sources(
+    sample: str, question_fr: str, question_en: str, topic: str
+) -> None:
     report = analyze(sample, "en")
 
-    def ask(question: str, language: str) -> dict:
-        body = {"conversation_id": "parity-test", "report": report,
-                "question": question, "language": language, "history": []}
+    def ask(question: str, language: str) -> dict[str, Any]:
+        body = {
+            "conversation_id": "parity-test",
+            "report": report,
+            "question": question,
+            "language": language,
+            "history": [],
+        }
         response = client.post("/chat", json=body)
         assert response.status_code == 200, response.text
-        return response.json()
+        result: dict[str, Any] = response.json()
+        return result
 
     fr, en = ask(question_fr, "fr"), ask(question_en, "en")
     assert fr["topic"] == en["topic"] == topic

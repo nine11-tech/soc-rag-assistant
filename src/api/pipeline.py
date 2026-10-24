@@ -10,7 +10,7 @@ import json
 import os
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from . import normalized
@@ -36,12 +36,26 @@ def hash_alert(alert: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 # Fields copied into observed_facts when present, in this order.
-FACT_FIELDS = ["EventID", "Computer", "User", "SourceUser", "UtcTime",
-               "Image", "SourceImage", "TargetImage", "GrantedAccess", "CallTrace",
-               "CommandLine", "ParentImage", "ParentCommandLine",
-               "DestinationIp", "DestinationPort", "Hashes"]
-MAX_FACT_CHARS = 500   # long values are cut in the report
-MAX_NAME_CHARS = 80    # names put inside sentences are cut too
+FACT_FIELDS = [
+    "EventID",
+    "Computer",
+    "User",
+    "SourceUser",
+    "UtcTime",
+    "Image",
+    "SourceImage",
+    "TargetImage",
+    "GrantedAccess",
+    "CallTrace",
+    "CommandLine",
+    "ParentImage",
+    "ParentCommandLine",
+    "DestinationIp",
+    "DestinationPort",
+    "Hashes",
+]
+MAX_FACT_CHARS = 500  # long values are cut in the report
+MAX_NAME_CHARS = 80  # names put inside sentences are cut too
 
 OFFICE_PROCESSES = {"winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe"}
 POWERSHELL_PROCESSES = {"powershell.exe", "pwsh.exe"}
@@ -50,8 +64,17 @@ ENCODED_RE = re.compile(r"\s-e(c|n[a-z]*)?\s", re.IGNORECASE)
 FILE_ARG_RE = re.compile(r"\s-file\s+(\"[^\"]+\"|\S+)", re.IGNORECASE)
 
 # LSASS access (Sysmon Event ID 10): Windows processes that normally open lsass.exe.
-LSASS_NORMAL_SOURCES = {"wininit.exe", "csrss.exe", "services.exe", "svchost.exe", "lsm.exe",
-                        "wmiprvse.exe", "msmpeng.exe", "taskmgr.exe", "lsass.exe"}
+LSASS_NORMAL_SOURCES = {
+    "wininit.exe",
+    "csrss.exe",
+    "services.exe",
+    "svchost.exe",
+    "lsm.exe",
+    "wmiprvse.exe",
+    "msmpeng.exe",
+    "taskmgr.exe",
+    "lsass.exe",
+}
 # Access masks typical of memory reading / dumping tools.
 LSASS_DUMP_ACCESS = {"0x1010", "0x1410", "0x1438", "0x143a", "0x1fffff", "0x1f3fff"}
 # DLLs whose presence in the call trace points to a minidump.
@@ -106,19 +129,29 @@ def classify_alert(alert: dict[str, Any]) -> str:
 
 
 def normalized_facts(alert: dict[str, Any]) -> list[ObservedFact]:
-    """Facts of a normalized alert (S2-03), with HIS field names: 'command_line', 'network.destination_port'..."""
-    return [ObservedFact(field=path, value=normalized.as_text(value)[:MAX_FACT_CHARS])
-            for path, value in normalized.present_fields(alert)]
+    """Facts of a normalized alert (S2-03), with HIS field names.
+
+    Examples: 'command_line', 'network.destination_port'.
+    """
+    return [
+        ObservedFact(field=path, value=normalized.as_text(value)[:MAX_FACT_CHARS])
+        for path, value in normalized.present_fields(alert)
+    ]
 
 
 def observed_facts(alert: dict[str, Any]) -> list[ObservedFact]:
     """Facts copied from the real alert (Sysmon fields, or the first plain fields)."""
-    facts = [ObservedFact(field=name, value=_field(alert, name)[:MAX_FACT_CHARS])
-             for name in FACT_FIELDS if _field(alert, name)]
+    facts = [
+        ObservedFact(field=name, value=_field(alert, name)[:MAX_FACT_CHARS])
+        for name in FACT_FIELDS
+        if _field(alert, name)
+    ]
     if not facts:  # not Sysmon: keep up to 8 simple top-level fields
         for key, value in list(alert.items())[:8]:
             if isinstance(value, (str, int, float, bool)) and not key.startswith("_"):
-                facts.append(ObservedFact(field=str(key)[:MAX_NAME_CHARS], value=str(value)[:MAX_FACT_CHARS]))
+                facts.append(
+                    ObservedFact(field=str(key)[:MAX_NAME_CHARS], value=str(value)[:MAX_FACT_CHARS])
+                )
     return facts
 
 
@@ -127,7 +160,9 @@ def _items(*pairs: tuple[str, str]) -> list[BilingualText]:
     return [BilingualText(fr=fr, en=en) for fr, en in pairs]
 
 
-PIPELINE_VERSION = PipelineVersion(model="none-fake", prompt_version="v0-fake", corpus_version="fake-0")
+PIPELINE_VERSION = PipelineVersion(
+    model="none-fake", prompt_version="v0-fake", corpus_version="fake-0"
+)
 
 
 class Pipeline:
@@ -135,7 +170,9 @@ class Pipeline:
 
     version: PipelineVersion
 
-    def analyze(self, alert: dict[str, Any], language: str, source: str = "sysmon") -> IncidentReport:
+    def analyze(
+        self, alert: dict[str, Any], language: str, source: str = "sysmon"
+    ) -> IncidentReport:
         """`source` is "sysmon", "json" or "normalized" (S2-03 schema, already validated)."""
         raise NotImplementedError
 
@@ -150,7 +187,9 @@ class FakePipeline(Pipeline):
 
     version = PIPELINE_VERSION
 
-    def analyze(self, alert: dict[str, Any], language: str, source: str = "sysmon") -> IncidentReport:
+    def analyze(
+        self, alert: dict[str, Any], language: str, source: str = "sysmon"
+    ) -> IncidentReport:
         if source == "normalized":
             # The rules read Sysmon names; the facts keep the names the alert really used.
             fields = normalized.to_sysmon_fields(alert)
@@ -168,13 +207,15 @@ class FakePipeline(Pipeline):
         }[kind]
         content = build(fields)
         if missing:  # his own list of unavailable observables
-            content["missing_evidence"] = content["missing_evidence"] + [BilingualText(
-                fr="Champs absents de l'alerte normalisée : " + ", ".join(missing),
-                en="Fields missing from the normalized alert: " + ", ".join(missing),
-            )]
+            content["missing_evidence"] = content["missing_evidence"] + [
+                BilingualText(
+                    fr="Champs absents de l'alerte normalisée : " + ", ".join(missing),
+                    en="Fields missing from the normalized alert: " + ", ".join(missing),
+                )
+            ]
         return IncidentReport(
             report_id=str(uuid.uuid4()),
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
             input_hash=hash_alert(alert),
             observed_facts=facts,
             pipeline_version=self.version,
@@ -183,7 +224,7 @@ class FakePipeline(Pipeline):
 
     # --- 0. LSASS memory access (credential dumping) -----------------------
 
-    def _lsass_access(self, alert):
+    def _lsass_access(self, alert: dict[str, Any]) -> dict[str, Any]:
         # Review #76: an access to lsass.exe is an observed fact, not a confirmed dump.
         # The report states the access, keeps credential access as a LOW-confidence
         # hypothesis, lists what would confirm it, and cites no Sigma rule (none was
@@ -194,63 +235,106 @@ class FakePipeline(Pipeline):
 
         return {
             "summary": BilingualText(
-                fr=f"{source} a accédé au processus lsass.exe avec GrantedAccess {access} (compte {user}). "
-                   "Cet accès est compatible avec une tentative d'accès aux identifiants, mais ne prouve pas "
-                   "à lui seul un dump de la mémoire.",
-                en=f"{source} accessed the lsass.exe process with GrantedAccess {access} (account {user}). "
-                   "This access is compatible with a credential-access attempt, but on its own it does not "
-                   "prove a memory dump.",
+                fr=f"{source} a accédé au processus lsass.exe avec GrantedAccess {access} (compte "
+                f"{user}). "
+                "Cet accès est compatible avec une tentative d'accès aux identifiants, mais ne "
+                "prouve pas "
+                "à lui seul un dump de la mémoire.",
+                en=f"{source} accessed the lsass.exe process with GrantedAccess {access} (account "
+                f"{user}). "
+                "This access is compatible with a credential-access attempt, but on its own it "
+                "does not "
+                "prove a memory dump.",
             ),
-            "hypotheses": [Hypothesis(
-                mitre_id="T1003.001",
-                mitre_name="OS Credential Dumping: LSASS Memory",
-                confidence="low",
-                justification=BilingualText(
-                    fr=f"Possible activité d'accès aux identifiants : un processus non système ({source}) a accédé "
-                       f"à lsass.exe (GrantedAccess {access}). Sans comportement de dump confirmé, c'est une "
-                       "hypothèse, pas une conclusion.",
-                    en=f"Possible credential-access activity: a non-system process ({source}) accessed lsass.exe "
-                       f"(GrantedAccess {access}). Without confirmed dump behaviour, this is a hypothesis, "
-                       "not a conclusion.",
-                ),
-                evidence=["SourceImage", "TargetImage", "GrantedAccess"],
-            )],
+            "hypotheses": [
+                Hypothesis(
+                    mitre_id="T1003.001",
+                    mitre_name="OS Credential Dumping: LSASS Memory",
+                    confidence="low",
+                    justification=BilingualText(
+                        fr="Possible activité d'accès aux identifiants : un processus non système "
+                        f"({source}) a accédé "
+                        f"à lsass.exe (GrantedAccess {access}). Sans comportement de dump "
+                        "confirmé, c'est une "
+                        "hypothèse, pas une conclusion.",
+                        en=f"Possible credential-access activity: a non-system process ({source}) "
+                        "accessed lsass.exe "
+                        f"(GrantedAccess {access}). Without confirmed dump behaviour, this is a "
+                        "hypothesis, "
+                        "not a conclusion.",
+                    ),
+                    evidence=["SourceImage", "TargetImage", "GrantedAccess"],
+                )
+            ],
             "potential_impact": BilingualText(
-                fr="Si un dump est confirmé : vol possible des identifiants des comptes connectés (mots de passe, "
-                   "hachages NTLM, tickets Kerberos). Non établi à ce stade.",
-                en="If a dump is confirmed: possible theft of the credentials of logged-on accounts (passwords, "
-                   "NTLM hashes, Kerberos tickets). Not established at this stage.",
+                fr="Si un dump est confirmé : vol possible des identifiants des comptes connectés "
+                "(mots de passe, "
+                "hachages NTLM, tickets Kerberos). Non établi à ce stade.",
+                en="If a dump is confirmed: possible theft of the credentials of logged-on "
+                "accounts (passwords, "
+                "NTLM hashes, Kerberos tickets). Not established at this stage.",
             ),
             "recommendations": [
-                Recommendation(priority="high", action=BilingualText(
-                    fr="Collecter la télémétrie associée avant toute conclusion : Sysmon Event ID 1 du processus "
-                       "source, Event ID 11 (fichier .dmp), alertes EDR.",
-                    en="Collect the related telemetry before concluding: Sysmon Event ID 1 of the source process, "
-                       "Event ID 11 (.dmp file), EDR alerts.")),
-                Recommendation(priority="medium", action=BilingualText(
-                    fr=f"Vérifier si {source} correspond à un outil IT ou de sécurité approuvé.",
-                    en=f"Check whether {source} is an approved IT or security tool.")),
-                Recommendation(priority="medium", action=BilingualText(
-                    fr="Si un dump est confirmé, escalader au niveau 2 pour décider du confinement et de la "
-                       "réinitialisation des identifiants.",
-                    en="If a dump is confirmed, escalate to L2 to decide on containment and credential reset.")),
+                Recommendation(
+                    priority="high",
+                    action=BilingualText(
+                        fr="Collecter la télémétrie associée avant toute conclusion : Sysmon Event "
+                        "ID 1 du processus "
+                        "source, Event ID 11 (fichier .dmp), alertes EDR.",
+                        en="Collect the related telemetry before concluding: Sysmon Event ID 1 of "
+                        "the source process, "
+                        "Event ID 11 (.dmp file), EDR alerts.",
+                    ),
+                ),
+                Recommendation(
+                    priority="medium",
+                    action=BilingualText(
+                        fr=f"Vérifier si {source} correspond à un outil IT "
+                        "ou de sécurité approuvé.",
+                        en=f"Check whether {source} is an approved IT or security tool.",
+                    ),
+                ),
+                Recommendation(
+                    priority="medium",
+                    action=BilingualText(
+                        fr="Si un dump est confirmé, escalader au niveau 2 pour décider du "
+                        "confinement et de la "
+                        "réinitialisation des identifiants.",
+                        en="If a dump is confirmed, escalate to L2 to decide on containment and "
+                        "credential reset.",
+                    ),
+                ),
             ],
             "missing_evidence": _items(
-                ("Comportement de dump confirmé",
-                 "Confirmed dump behaviour"),
-                ("Droits d'accès effectivement actifs correspondant à une lecture de la mémoire "
-                 "(pas seulement le masque demandé)",
-                 "Access rights really active and matching a memory read (not only the requested mask)"),
-                ("Analyse de la pile d'appels (CallTrace) confirmant une fonction de dump",
-                 "Call trace (CallTrace) analysis confirming a dump function"),
-                ("Fichier de dump (Sysmon Event ID 11, .dmp) ou télémétrie associée (EDR, Event ID 1 du processus source)",
-                 "Dump file (Sysmon Event ID 11, .dmp) or related telemetry (EDR, Event ID 1 of the source process)"),
+                ("Comportement de dump confirmé", "Confirmed dump behaviour"),
+                (
+                    "Droits d'accès effectivement actifs correspondant à une lecture de la mémoire "
+                    "(pas seulement le masque demandé)",
+                    "Access rights really active and matching a memory read (not only the "
+                    "requested mask)",
+                ),
+                (
+                    "Analyse de la pile d'appels (CallTrace) confirmant une fonction de dump",
+                    "Call trace (CallTrace) analysis confirming a dump function",
+                ),
+                (
+                    "Fichier de dump (Sysmon Event ID 11, .dmp) ou télémétrie associée (EDR, Event "
+                    "ID 1 du processus source)",
+                    "Dump file (Sysmon Event ID 11, .dmp) or related telemetry (EDR, Event ID 1 of "
+                    "the source process)",
+                ),
             ),
             "benign_alternatives": _items(
-                ("Dépannage documenté par l'IT avec un outil de dump (doit être tracé dans un ticket et approuvé)",
-                 "Documented troubleshooting by IT with a dump tool (should be ticketed and approved)"),
-                ("Produit de sécurité qui analyse LSASS (normalement signé et autorisé)",
-                 "Security product scanning LSASS (normally signed and allow-listed)"),
+                (
+                    "Dépannage documenté par l'IT avec un outil de dump (doit être tracé dans un "
+                    "ticket et approuvé)",
+                    "Documented troubleshooting by IT with a dump tool (should be ticketed and "
+                    "approved)",
+                ),
+                (
+                    "Produit de sécurité qui analyse LSASS (normalement signé et autorisé)",
+                    "Security product scanning LSASS (normally signed and allow-listed)",
+                ),
             ),
             "sources": [Source(type="attack", id="T1003.001", version="fake-0")],
             "abstained": False,
@@ -259,7 +343,7 @@ class FakePipeline(Pipeline):
 
     # --- 1. Suspicious PowerShell (Office parent or encoded command) --------
 
-    def _office_powershell(self, alert):
+    def _office_powershell(self, alert: dict[str, Any]) -> dict[str, Any]:
         parent = _basename(_field(alert, "ParentImage")) or "?"
         image = _basename(_field(alert, "Image"))
         from_office = parent.lower() in OFFICE_PROCESSES
@@ -268,61 +352,98 @@ class FakePipeline(Pipeline):
         how_fr = " avec une commande encodée en Base64 (-EncodedCommand)" if encoded else ""
         how_en = " with a Base64-encoded command (-EncodedCommand)" if encoded else ""
         if from_office:
-            why_fr = "Ce comportement est fréquent dans les documents Office piégés et mérite une investigation."
-            why_en = "This behaviour is common in malicious Office documents and should be investigated."
+            why_fr = (
+                "Ce comportement est fréquent dans les documents Office piégés et mérite une "
+                "investigation."
+            )
+            why_en = (
+                "This behaviour is common in malicious Office documents and should be investigated."
+            )
         else:
-            why_fr = "Une commande encodée sert souvent à masquer une action ; ce comportement mérite une investigation."
-            why_en = "An encoded command is often used to hide an action; this behaviour should be investigated."
+            why_fr = (
+                "Une commande encodée sert souvent à masquer une action ; ce comportement "
+                "mérite une investigation."
+            )
+            why_en = (
+                "An encoded command is often used to hide an action; this behaviour should be "
+                "investigated."
+            )
 
         return {
             "summary": BilingualText(
                 fr=f"{parent} a lancé {image}{how_fr}. {why_fr}",
                 en=f"{parent} spawned {image}{how_en}. {why_en}",
             ),
-            "hypotheses": [Hypothesis(
-                mitre_id="T1059.001",
-                mitre_name="Command and Scripting Interpreter: PowerShell",
-                confidence="medium",
-                justification=BilingualText(
-                    fr=f"PowerShell est exécuté{' avec une commande encodée' if encoded else ''}, "
-                       f"lancé par {parent}{' (processus Office)' if from_office else ''}.",
-                    en=f"PowerShell runs{' with an encoded command' if encoded else ''}, "
-                       f"started by {parent}{' (an Office process)' if from_office else ''}.",
-                ),
-                evidence=["ParentImage", "Image", "CommandLine"],
-            )],
+            "hypotheses": [
+                Hypothesis(
+                    mitre_id="T1059.001",
+                    mitre_name="Command and Scripting Interpreter: PowerShell",
+                    confidence="medium",
+                    justification=BilingualText(
+                        fr="PowerShell est "
+                        f"exécuté{' avec une commande encodée' if encoded else ''}, "
+                        f"lancé par {parent}{' (processus Office)' if from_office else ''}.",
+                        en=f"PowerShell runs{' with an encoded command' if encoded else ''}, "
+                        f"started by {parent}{' (an Office process)' if from_office else ''}.",
+                    ),
+                    evidence=["ParentImage", "Image", "CommandLine"],
+                )
+            ],
             "potential_impact": BilingualText(
                 fr="Exécution de code arbitraire sur le poste, pouvant mener au téléchargement "
-                   "d'une charge malveillante ou à une persistance.",
+                "d'une charge malveillante ou à une persistance.",
                 en="Arbitrary code execution on the host, which could lead to a malicious "
-                   "payload download or persistence.",
+                "payload download or persistence.",
             ),
             "recommendations": [
-                Recommendation(priority="high", action=BilingualText(
-                    fr="Décoder et analyser la commande PowerShell dans un environnement isolé.",
-                    en="Decode and analyse the PowerShell command in an isolated environment.")),
-                Recommendation(priority="high", action=BilingualText(
-                    fr=f"Identifier et récupérer le fichier ouvert dans {parent}.",
-                    en=f"Identify and collect the file opened in {parent}.")),
-                Recommendation(priority="medium", action=BilingualText(
-                    fr="Envisager l'isolement réseau du poste après validation par un analyste.",
-                    en="Consider network isolation of the host after analyst validation.")),
+                Recommendation(
+                    priority="high",
+                    action=BilingualText(
+                        fr="Décoder et analyser la commande PowerShell "
+                        "dans un environnement isolé.",
+                        en="Decode and analyse the PowerShell command in an isolated environment.",
+                    ),
+                ),
+                Recommendation(
+                    priority="high",
+                    action=BilingualText(
+                        fr=f"Identifier et récupérer le fichier ouvert dans {parent}.",
+                        en=f"Identify and collect the file opened in {parent}.",
+                    ),
+                ),
+                Recommendation(
+                    priority="medium",
+                    action=BilingualText(
+                        fr="Envisager l'isolement réseau du poste "
+                        "après validation par un analyste.",
+                        en="Consider network isolation of the host after analyst validation.",
+                    ),
+                ),
             ],
             "missing_evidence": _items(
-                ("Contenu décodé de l'EncodedCommand",
-                 "Decoded content of the EncodedCommand"),
-                ("Connexions réseau de powershell.exe (Sysmon Event ID 3)",
-                 "Network connections from powershell.exe (Sysmon Event ID 3)"),
-                ("Créations de fichiers après l'exécution (Sysmon Event ID 11)",
-                 "File creations after execution (Sysmon Event ID 11)"),
-                ("Origine du document (e-mail, téléchargement)",
-                 "Origin of the document (email, download)"),
+                ("Contenu décodé de l'EncodedCommand", "Decoded content of the EncodedCommand"),
+                (
+                    "Connexions réseau de powershell.exe (Sysmon Event ID 3)",
+                    "Network connections from powershell.exe (Sysmon Event ID 3)",
+                ),
+                (
+                    "Créations de fichiers après l'exécution (Sysmon Event ID 11)",
+                    "File creations after execution (Sysmon Event ID 11)",
+                ),
+                (
+                    "Origine du document (e-mail, téléchargement)",
+                    "Origin of the document (email, download)",
+                ),
             ),
             "benign_alternatives": _items(
-                ("Complément ou macro Office légitime de l'IT qui appelle PowerShell",
-                 "Legitimate Office add-in or macro used by IT that calls PowerShell"),
-                ("Script d'automatisation interne déployé via des modèles Office",
-                 "Internal automation script deployed through Office templates"),
+                (
+                    "Complément ou macro Office légitime de l'IT qui appelle PowerShell",
+                    "Legitimate Office add-in or macro used by IT that calls PowerShell",
+                ),
+                (
+                    "Script d'automatisation interne déployé via des modèles Office",
+                    "Internal automation script deployed through Office templates",
+                ),
             ),
             "sources": [
                 Source(type="attack", id="T1059.001", version="fake-0"),
@@ -333,62 +454,99 @@ class FakePipeline(Pipeline):
 
     # --- 2. Probably legitimate admin script (Task Scheduler / -File) -------
 
-    def _admin_script(self, alert):
+    def _admin_script(self, alert: dict[str, Any]) -> dict[str, Any]:
         image = _basename(_field(alert, "Image"))
         match = FILE_ARG_RE.search(" " + _field(alert, "CommandLine") + " ")
         script = match.group(1).strip('"')[:MAX_NAME_CHARS] if match else "?"
         user = _field(alert, "User")[:MAX_NAME_CHARS] or "?"
         parent = _basename(_field(alert, "ParentImage")) or "?"
-        scheduled = parent.lower() == "svchost.exe" and "schedule" in _field(alert, "ParentCommandLine").lower()
-        via_fr = "via le Planificateur de tâches (svchost.exe, service Schedule)" if scheduled else f"lancé par {parent}"
-        via_en = "via the Task Scheduler (svchost.exe, Schedule service)" if scheduled else f"started by {parent}"
+        scheduled = (
+            parent.lower() == "svchost.exe"
+            and "schedule" in _field(alert, "ParentCommandLine").lower()
+        )
+        via_fr = (
+            "via le Planificateur de tâches (svchost.exe, service Schedule)"
+            if scheduled
+            else f"lancé par {parent}"
+        )
+        via_en = (
+            "via the Task Scheduler (svchost.exe, Schedule service)"
+            if scheduled
+            else f"started by {parent}"
+        )
 
         return {
             "summary": BilingualText(
                 fr=f"{image} exécute le script {script} {via_fr} avec le compte {user}. "
-                   "Il s'agit probablement d'une activité d'administration légitime, à confirmer.",
+                "Il s'agit probablement d'une activité d'administration légitime, à confirmer.",
                 en=f"{image} runs the script {script} {via_en} with the account {user}. "
-                   "This is probably legitimate admin activity, to be confirmed.",
+                "This is probably legitimate admin activity, to be confirmed.",
             ),
-            "hypotheses": [Hypothesis(
-                mitre_id="T1059.001",
-                mitre_name="Command and Scripting Interpreter: PowerShell",
-                confidence="low",
-                justification=BilingualText(
-                    fr="PowerShell exécute un script local sans commande encodée, lancé de façon planifiée : "
-                       "schéma courant d'administration. La technique est notée par prudence.",
-                    en="PowerShell runs a local script without an encoded command, started on a schedule: "
-                       "a common admin pattern. The technique is noted as a precaution.",
-                ),
-                evidence=["Image", "CommandLine", "ParentImage", "User"],
-            )],
+            "hypotheses": [
+                Hypothesis(
+                    mitre_id="T1059.001",
+                    mitre_name="Command and Scripting Interpreter: PowerShell",
+                    confidence="low",
+                    justification=BilingualText(
+                        fr="PowerShell exécute un script local sans commande encodée, lancé de "
+                        "façon planifiée : "
+                        "schéma courant d'administration. La technique est notée par prudence.",
+                        en="PowerShell runs a local script without an encoded command, started on "
+                        "a schedule: "
+                        "a common admin pattern. The technique is noted as a precaution.",
+                    ),
+                    evidence=["Image", "CommandLine", "ParentImage", "User"],
+                )
+            ],
             "potential_impact": BilingualText(
-                fr="Faible si le script et le compte sont légitimes. Si la tâche a été créée par un "
-                   "attaquant, elle pourrait servir de persistance.",
-                en="Low if the script and the account are legitimate. If the task was created by an "
-                   "attacker, it could be used for persistence.",
+                fr="Faible si le script et le compte sont légitimes. Si la tâche a été créée par "
+                "un "
+                "attaquant, elle pourrait servir de persistance.",
+                en="Low if the script and the account are legitimate. If the task was created by "
+                "an "
+                "attacker, it could be used for persistence.",
             ),
             "recommendations": [
-                Recommendation(priority="medium", action=BilingualText(
-                    fr=f"Vérifier le contenu et l'origine du script {script} (auteur, date de modification, empreinte).",
-                    en=f"Verify the content and origin of the script {script} (author, last change, hash).")),
-                Recommendation(priority="medium", action=BilingualText(
-                    fr=f"Vérifier que le compte {user} est un compte d'administration autorisé et que la tâche planifiée est documentée.",
-                    en=f"Verify that the account {user} is an authorised admin account and that the scheduled task is documented.")),
+                Recommendation(
+                    priority="medium",
+                    action=BilingualText(
+                        fr=f"Vérifier le contenu et l'origine du script {script} (auteur, date de "
+                        "modification, empreinte).",
+                        en=f"Verify the content and origin of the script {script} (author, last "
+                        "change, hash).",
+                    ),
+                ),
+                Recommendation(
+                    priority="medium",
+                    action=BilingualText(
+                        fr=f"Vérifier que le compte {user} est un compte d'administration autorisé "
+                        "et que la tâche planifiée est documentée.",
+                        en=f"Verify that the account {user} is an authorised admin account and "
+                        "that the scheduled task is documented.",
+                    ),
+                ),
             ],
             "missing_evidence": _items(
-                ("Contenu et empreinte du script",
-                 "Content and hash of the script"),
-                ("Définition de la tâche planifiée : auteur et date de création (Windows Event ID 4698)",
-                 "Scheduled task definition: author and creation date (Windows Event ID 4698)"),
-                ("Ce compte d'administration est-il attendu sur ce serveur ?",
-                 "Whether this admin account is expected on this server"),
+                ("Contenu et empreinte du script", "Content and hash of the script"),
+                (
+                    "Définition de la tâche planifiée : auteur et date de création (Windows Event "
+                    "ID 4698)",
+                    "Scheduled task definition: author and creation date (Windows Event ID 4698)",
+                ),
+                (
+                    "Ce compte d'administration est-il attendu sur ce serveur ?",
+                    "Whether this admin account is expected on this server",
+                ),
             ),
             "benign_alternatives": _items(
-                ("Tâche de maintenance IT documentée (par exemple un rapport disque)",
-                 "Documented IT maintenance task (for example a disk report)"),
-                ("Script de supervision ou d'inventaire exécuté par l'équipe IT",
-                 "Monitoring or inventory script run by the IT team"),
+                (
+                    "Tâche de maintenance IT documentée (par exemple un rapport disque)",
+                    "Documented IT maintenance task (for example a disk report)",
+                ),
+                (
+                    "Script de supervision ou d'inventaire exécuté par l'équipe IT",
+                    "Monitoring or inventory script run by the IT team",
+                ),
             ),
             "sources": [Source(type="attack", id="T1059.001", version="fake-0")],
             "abstained": False,
@@ -397,10 +555,11 @@ class FakePipeline(Pipeline):
 
     # --- 3. Unknown alert -> abstain -------------------------------------
 
-    def _unknown(self, alert):
+    def _unknown(self, alert: dict[str, Any]) -> dict[str, Any]:
         return {
             "summary": BilingualText(
-                fr="Preuves insuffisantes pour proposer une technique MITRE. Une revue manuelle est nécessaire.",
+                fr="Preuves insuffisantes pour proposer une technique MITRE. Une revue manuelle "
+                "est nécessaire.",
                 en="Not enough evidence to propose a MITRE technique. A manual review is needed.",
             ),
             "hypotheses": [],
@@ -409,13 +568,19 @@ class FakePipeline(Pipeline):
                 en="Unknown: the alert does not contain enough information to assess it.",
             ),
             "recommendations": [
-                Recommendation(priority="medium", action=BilingualText(
-                    fr="Faire examiner l'alerte manuellement par un analyste L2.",
-                    en="Have an L2 analyst review the alert manually.")),
+                Recommendation(
+                    priority="medium",
+                    action=BilingualText(
+                        fr="Faire examiner l'alerte manuellement par un analyste L2.",
+                        en="Have an L2 analyst review the alert manually.",
+                    ),
+                ),
             ],
             "missing_evidence": _items(
-                ("Image et ligne de commande du processus (Sysmon Event ID 1)",
-                 "Process image and command line (Sysmon Event ID 1)"),
+                (
+                    "Image et ligne de commande du processus (Sysmon Event ID 1)",
+                    "Process image and command line (Sysmon Event ID 1)",
+                ),
                 ("Processus parent", "Parent process"),
                 ("Contexte de l'hôte et de l'utilisateur", "Host and user context"),
             ),
@@ -423,7 +588,8 @@ class FakePipeline(Pipeline):
             "sources": [],
             "abstained": True,
             "abstention_reason": BilingualText(
-                fr="Aucune règle ne correspond à cette alerte (attendu : création de processus PowerShell).",
+                fr="Aucune règle ne correspond à cette alerte (attendu : création de processus "
+                "PowerShell).",
                 en="No rule matches this alert (expected: a PowerShell process creation).",
             ),
         }

@@ -16,12 +16,18 @@ bytes protects the JSON parser: a body like "[[[[...]]]]" with thousands of
 levels would otherwise crash it (RecursionError).
 """
 
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
 from .errors import error_response
 from .settings import get_settings
 
 # Route -> name of the Settings field holding its body limit.
 # /retrieve may carry an alert, so it has the same limit as /analyze.
-BODY_LIMITS = {"/analyze": "max_alert_bytes", "/chat": "max_chat_bytes", "/retrieve": "max_alert_bytes"}
+BODY_LIMITS = {
+    "/analyze": "max_alert_bytes",
+    "/chat": "max_chat_bytes",
+    "/retrieve": "max_alert_bytes",
+}
 
 QUOTE, BACKSLASH = ord('"'), ord("\\")
 OPENERS, CLOSERS = {ord("{"), ord("[")}, {ord("}"), ord("]")}
@@ -63,10 +69,10 @@ def is_json_content_type(value: bytes | None) -> bool:
 
 
 class RequestLimitsMiddleware:
-    def __init__(self, app):
+    def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         limit_field = BODY_LIMITS.get(scope.get("path", ""))
         if scope["type"] != "http" or scope["method"] != "POST" or limit_field is None:
             await self.app(scope, receive, send)  # GET /health, docs, ...: nothing to check
@@ -114,7 +120,7 @@ class RequestLimitsMiddleware:
         # Give the body we already read to FastAPI, as if it came from the client.
         body_sent = False
 
-        async def replay():
+        async def replay() -> Message:
             nonlocal body_sent
             if not body_sent:
                 body_sent = True

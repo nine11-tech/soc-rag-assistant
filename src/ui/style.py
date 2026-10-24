@@ -25,12 +25,12 @@ import streamlit as st
 
 PALETTE = {
     # Neutrals
-    "bg": "#0a0a0b",          # page background (near-black)
-    "surface": "#111113",     # cards, assistant messages, report sections, sidebar
-    "raised": "#18181b",      # analyst bubble, tiles, chat bar, table header
-    "border": "#26262b",      # thin, subtle borders
-    "text": "#f4f4f5",        # main text and values
-    "muted": "#8b8b93",       # small labels, captions
+    "bg": "#0a0a0b",  # page background (near-black)
+    "surface": "#111113",  # cards, assistant messages, report sections, sidebar
+    "raised": "#18181b",  # analyst bubble, tiles, chat bar, table header
+    "border": "#26262b",  # thin, subtle borders
+    "text": "#f4f4f5",  # main text and values
+    "muted": "#8b8b93",  # small labels, captions
     # Accent: gradient pink -> violet -> blue; violet is the solid accent
     "pink": "#ec4899",
     "violet": "#8b5cf6",
@@ -44,20 +44,27 @@ PALETTE = {
 }
 
 # Verdict key (helpers.VERDICTS) -> severity colour name in PALETTE.
-VERDICT_COLORS = {"malicious": "critical", "investigate": "medium", "legitimate": "low", "insufficient": "unknown"}
+VERDICT_COLORS = {
+    "malicious": "critical",
+    "investigate": "medium",
+    "legitimate": "low",
+    "insufficient": "unknown",
+}
 
 
 def rgba(name: str, alpha: float) -> str:
     """A palette colour with transparency: rgba('violet', 0.1) -> 'rgba(139, 92, 246, 0.1)'."""
     value = PALETTE[name].lstrip("#")
-    red, green, blue = (int(value[i:i + 2], 16) for i in (0, 2, 4))
+    red, green, blue = (int(value[i : i + 2], 16) for i in (0, 2, 4))
     return f"rgba({red}, {green}, {blue}, {alpha})"
 
 
 P = PALETTE
 # "Inter" is used only if it is already installed; nothing is downloaded.
 SANS = '"Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif'
-MONO = 'ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace'
+MONO = (
+    'ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Liberation Mono", monospace'
+)
 EASE = "150ms ease"
 GRADIENT = f"linear-gradient(90deg, {P['pink']}, {P['violet']}, {P['blue']})"
 
@@ -66,7 +73,8 @@ def glow(fill: str) -> str:
     """Thin gradient border + very soft shadow (report header, focused chat bar only)."""
     return (
         "border: 1px solid transparent !important;\n"
-        f"    background: linear-gradient({P[fill]}, {P[fill]}) padding-box, {GRADIENT} border-box !important;\n"
+        f"    background: linear-gradient({P[fill]}, {P[fill]}) padding-box, {GRADIENT} border-box "
+        "!important;\n"
         f"    box-shadow: 0 8px 28px {rgba('violet', 0.10)} !important;"
     )
 
@@ -85,16 +93,18 @@ def _verdict_rules() -> str:
 
 
 # Monospace: alert data, ids, hashes, paths (queue cells 1-4, cards, tiles, chips).
-_MONO_BLOCKS = ", ".join([
-    '[class*="st-key-qrow-"] [data-testid="stColumn"]:nth-child(-n+4) [data-testid="stText"]',
-    '[class*="st-key-alert-card-"] [data-testid="stText"]',
-    '[class*="st-key-tile-"][class*="-host"] [data-testid="stText"]',
-    '[class*="st-key-tile-"][class*="-process"] [data-testid="stText"]',
-    '[class*="st-key-chip-"] [data-testid="stText"]',
-    '[class*="st-key-hist-"] [data-testid="stText"]',
-    '.st-key-wordmark-tag [data-testid="stText"]',
-    '.st-key-statusbar [data-testid="stText"]',
-])
+_MONO_BLOCKS = ", ".join(
+    [
+        '[class*="st-key-qrow-"] [data-testid="stColumn"]:nth-child(-n+4) [data-testid="stText"]',
+        '[class*="st-key-alert-card-"] [data-testid="stText"]',
+        '[class*="st-key-tile-"][class*="-host"] [data-testid="stText"]',
+        '[class*="st-key-tile-"][class*="-process"] [data-testid="stText"]',
+        '[class*="st-key-chip-"] [data-testid="stText"]',
+        '[class*="st-key-hist-"] [data-testid="stText"]',
+        '.st-key-wordmark-tag [data-testid="stText"]',
+        '.st-key-statusbar [data-testid="stText"]',
+    ]
+)
 
 CSS = f"""
 <style>
@@ -266,7 +276,8 @@ button, a, [data-testid="stChatInput"] {{
     line-height: 1.45;
 }}
 /* Alert ids stay on one line. */
-[class*="st-key-qrow-"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(1) [data-testid="stText"] {{
+[class*="st-key-qrow-"] [data-testid="stHorizontalBlock"]
+    > [data-testid="stColumn"]:nth-child(1) [data-testid="stText"] {{
     white-space: nowrap;
 }}
 [class*="st-key-qrow-"] [data-testid="stHorizontalBlock"],
@@ -311,7 +322,8 @@ button, a, [data-testid="stChatInput"] {{
 /* Narrow screens: drop the Source column (the event label already says "Sysmon ..."). */
 @media (max-width: 1200px) {{
     .st-key-qhead [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(6),
-    [class*="st-key-qrow-"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(6) {{
+    [class*="st-key-qrow-"] [data-testid="stHorizontalBlock"]
+        > [data-testid="stColumn"]:nth-child(6) {{
         display: none;
     }}
 }}

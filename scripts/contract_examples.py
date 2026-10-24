@@ -17,6 +17,7 @@ Generated Markdown tables sit between <!-- debut: name --> and <!-- fin: name --
 Markers this script does not know are left as they are.
 """
 
+import io
 import json
 import re
 import sys
@@ -41,16 +42,21 @@ SAMPLES_DIR = ROOT / "data" / "samples"
 NORMALIZED_FIXTURES = ROOT / "tests" / "fixtures" / "alerts"
 
 ANALYZE_SAMPLE = "sysmon_suspicious_powershell.json"  # fills every list, ATT&CK + Sigma sources
-ABSTAIN_SAMPLE = "sysmon_network_unknown.json"        # abstains: shows abstention_reason {fr, en}
+ABSTAIN_SAMPLE = "sysmon_network_unknown.json"  # abstains: shows abstention_reason {fr, en}
 CHAT_QUESTION = "Quelles preuves manquent ?"
-RETRIEVE_REQUEST = {"query": "powershell.exe -EncodedCommand lancé par WINWORD.EXE", "top_k": 3,
-                    "sources": ["attack", "sigma"]}
+RETRIEVE_REQUEST = {
+    "query": "powershell.exe -EncodedCommand lancé par WINWORD.EXE",
+    "top_k": 3,
+    "sources": ["attack", "sigma"],
+}
 
 # A generated example: the marker line, then a ```json block.
-EXAMPLE_RE = re.compile(r"<!-- exemple: (?P<name>[\w-]+) -->\n```json\n(?P<body>.*?)\n```", re.DOTALL)
+EXAMPLE_RE = re.compile(
+    r"<!-- exemple: (?P<name>[\w-]+) -->\n```json\n(?P<body>.*?)\n```", re.DOTALL
+)
 
 
-def table_re(name: str) -> re.Pattern:
+def table_re(name: str) -> re.Pattern[str]:
     """A generated Markdown table sits between <!-- debut: name --> and <!-- fin: name -->."""
     return re.compile(rf"(<!-- debut: {name} -->)(?P<body>.*?)(<!-- fin: {name} -->)", re.DOTALL)
 
@@ -61,11 +67,13 @@ VOLATILE_FIELDS = ("report_id", "created_at")
 
 
 def load_sample(name: str) -> dict[str, Any]:
-    return json.loads((SAMPLES_DIR / name).read_text(encoding="utf-8"))
+    sample: dict[str, Any] = json.loads((SAMPLES_DIR / name).read_text(encoding="utf-8"))
+    return sample
 
 
 def load_fixture(name: str) -> dict[str, Any]:
-    return json.loads((NORMALIZED_FIXTURES / name).read_text(encoding="utf-8"))
+    fixture: dict[str, Any] = json.loads((NORMALIZED_FIXTURES / name).read_text(encoding="utf-8"))
+    return fixture
 
 
 def build_examples(previous: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -78,7 +86,7 @@ def build_examples(previous: dict[str, Any] | None = None) -> dict[str, Any]:
     previous = previous or {}
 
     def analyze(body: dict[str, Any], example_name: str) -> dict[str, Any]:
-        report = client.post("/analyze", json=body).json()
+        report: dict[str, Any] = client.post("/analyze", json=body).json()
         old = previous.get(example_name)
         for field in VOLATILE_FIELDS:
             if isinstance(old, dict) and field in old:
@@ -89,11 +97,20 @@ def build_examples(previous: dict[str, Any] | None = None) -> dict[str, Any]:
     report = analyze(analyze_request, "analyze-response")
     abstained_report = analyze(load_sample(ABSTAIN_SAMPLE), "analyze-response-abstained")
 
-    chat_request = {"conversation_id": "demo-conv-1", "report": report,
-                    "question": CHAT_QUESTION, "language": "fr", "history": []}
+    chat_request = {
+        "conversation_id": "demo-conv-1",
+        "report": report,
+        "question": CHAT_QUESTION,
+        "language": "fr",
+        "history": [],
+    }
     chat_response = client.post("/chat", json=chat_request).json()
 
-    normalized_request = {"source": "normalized", "language": "fr", "alert": load_fixture("valid.json")}
+    normalized_request = {
+        "source": "normalized",
+        "language": "fr",
+        "alert": load_fixture("valid.json"),
+    }
     retrieve_normalized = {"source": "normalized", "alert": load_fixture("valid.json"), "top_k": 3}
 
     # Two real error bodies.
@@ -114,13 +131,16 @@ def build_examples(previous: dict[str, Any] | None = None) -> dict[str, Any]:
         "retrieve-response": client.post("/retrieve", json=RETRIEVE_REQUEST).json(),
         # Both query and alert: refused. (The part after the code says which route.)
         "error-invalid_alert-retrieve": client.post(
-            "/retrieve", json={"query": "powershell", "alert": {"EventID": 1}}).json(),
+            "/retrieve", json={"query": "powershell", "alert": {"EventID": 1}}
+        ).json(),
         # Normalized alerts (S2-03): Khalid's valid and invalid fixtures.
         "normalized-alert-schema": normalized.NormalizedAlert.model_json_schema(),
         "analyze-request-normalized": normalized_request,
         "analyze-response-normalized": analyze(normalized_request, "analyze-response-normalized"),
-        "error-invalid_alert-normalized": client.post("/analyze", json={
-            "source": "normalized", "language": "fr", "alert": load_fixture("invalid.json")}).json(),
+        "error-invalid_alert-normalized": client.post(
+            "/analyze",
+            json={"source": "normalized", "language": "fr", "alert": load_fixture("invalid.json")},
+        ).json(),
         "retrieve-request-normalized": retrieve_normalized,
         "retrieve-response-normalized": client.post("/retrieve", json=retrieve_normalized).json(),
     }
@@ -130,28 +150,39 @@ def samples_table() -> str:
     """Markdown table: what the API returns for each sample of data/samples/."""
     client = TestClient(app)
     fr = helpers.load_labels("fr")
-    rows = ["| Échantillon | Technique(s) | Confiance | `abstained` | Verdict (règle UI) | Sources |",
-            "| --- | --- | --- | --- | --- | --- |"]
+    rows = [
+        "| Échantillon | Technique(s) | Confiance | `abstained` | Verdict (règle UI) | Sources |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
     for path in sorted(SAMPLES_DIR.glob("*.json")):
         report = client.post("/analyze", json=load_sample(path.name)).json()
         techniques = ", ".join(h["mitre_id"] for h in report["hypotheses"]) or "—"
         confidence = ", ".join(h["confidence"] for h in report["hypotheses"]) or "—"
-        sources = ", ".join(f"{s['type']}:{s['id']} ({s['version']})" for s in report["sources"]) or "—"
+        sources = (
+            ", ".join(f"{s['type']}:{s['id']} ({s['version']})" for s in report["sources"]) or "—"
+        )
         verdict = fr[f"verdict_{helpers.verdict(report)}"]
-        rows.append(f"| `{path.name}` | {techniques} | {confidence} | `{str(report['abstained']).lower()}` "
-                    f"| {verdict} | {sources} |")
+        rows.append(
+            f"| `{path.name}` | {techniques} | {confidence} | `{str(report['abstained']).lower()}` "
+            f"| {verdict} | {sources} |"
+        )
     return "\n".join(rows)
 
 
 def corpus_table() -> str:
     """Markdown table: every document of the fake corpus (src/api/fake_corpus.py)."""
-    rows = ["| Type | ID | Nom ou titre | Tactiques ATT&CK / étiquettes Sigma | `version` | Statut | Lien |",
-            "| --- | --- | --- | --- | --- | --- | --- |"]
+    rows = [
+        "| Type | ID | Nom ou titre | Tactiques ATT&CK / étiquettes Sigma | `version` | Statut | "
+        "Lien |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
     for doc in FakeRetriever().documents:
         status = doc["verification_status"] or "—"
         link = f"<{doc['link']}>" if doc["link"] else "—"
-        rows.append(f"| {doc['type']} | `{doc['id']}` | {doc['title']} | {', '.join(doc['tags'])} "
-                    f"| `{doc['version']}` | {status} | {link} |")
+        rows.append(
+            f"| {doc['type']} | `{doc['id']}` | {doc['title']} | {', '.join(doc['tags'])} "
+            f"| `{doc['version']}` | {status} | {link} |"
+        )
     return "\n".join(rows)
 
 
@@ -159,13 +190,17 @@ def normalized_fields_table() -> str:
     """Markdown table of Khalid's NormalizedAlert fields, read from his model."""
     schema = normalized.NormalizedAlert.model_json_schema()
     network = schema["$defs"]["NetworkObservation"]
-    rows = ["| Champ | Type (JSON Schema) | Obligatoire | Nom Sysmon lu par les règles factices |",
-            "| --- | --- | --- | --- |"]
+    rows = [
+        "| Champ | Type (JSON Schema) | Obligatoire | Nom Sysmon lu par les règles factices |",
+        "| --- | --- | --- | --- |",
+    ]
     for path in normalized.schema_field_paths():
         part = network if path.startswith("network.") else schema
         name = path.removeprefix("network.")
         prop = part["properties"][name]
-        kinds = [o.get("type", o.get("$ref", "").rsplit("/", 1)[-1]) for o in prop.get("anyOf", [prop])]
+        kinds = [
+            o.get("type", o.get("$ref", "").rsplit("/", 1)[-1]) for o in prop.get("anyOf", [prop])
+        ]
         detail = " ou ".join(f"`{k}`" for k in kinds if k)
         if prop.get("format") or any(o.get("format") for o in prop.get("anyOf", [])):
             fmt = prop.get("format") or next(o["format"] for o in prop["anyOf"] if o.get("format"))
@@ -177,8 +212,11 @@ def normalized_fields_table() -> str:
 
 def build_tables() -> dict[str, str]:
     """Every generated table, by marker name."""
-    return {"tableau-echantillons": samples_table(), "tableau-corpus": corpus_table(),
-            "tableau-alerte-normalisee": normalized_fields_table()}
+    return {
+        "tableau-echantillons": samples_table(),
+        "tableau-corpus": corpus_table(),
+        "tableau-alerte-normalisee": normalized_fields_table(),
+    }
 
 
 def render(value: Any) -> str:
@@ -187,15 +225,20 @@ def render(value: Any) -> str:
 
 def update_doc(text: str, examples: dict[str, Any], tables: dict[str, str]) -> str:
     """Replace every known example and table; keep everything else."""
-    def replace(match: re.Match) -> str:
+
+    def replace(match: re.Match[str]) -> str:
         name = match.group("name")
         if name not in examples:
-            return match.group(0)  # unknown marker: left as written
+            return str(match.group(0))  # unknown marker: left as written
         return f"<!-- exemple: {name} -->\n```json\n{render(examples[name])}\n```"
 
     text = EXAMPLE_RE.sub(replace, text)
     for name, table in tables.items():
-        text = table_re(name).sub(lambda m: f"{m.group(1)}\n{table}\n{m.group(3)}", text)
+        # table=table binds the current table (not the last one of the loop).
+        def fill(match: re.Match[str], table: str = table) -> str:
+            return f"{match.group(1)}\n{table}\n{match.group(3)}"
+
+        text = table_re(name).sub(fill, text)
     return text
 
 
@@ -211,7 +254,8 @@ def main() -> None:
         DOC.write_text(update_doc(text, examples, tables), encoding="utf-8")
         print(f"Updated {DOC.relative_to(ROOT)}")
         return
-    sys.stdout.reconfigure(encoding="utf-8")
+    if isinstance(sys.stdout, io.TextIOWrapper):  # print accents on the Windows console
+        sys.stdout.reconfigure(encoding="utf-8")
     for name, value in examples.items():
         print(f"<!-- exemple: {name} -->\n```json\n{render(value)}\n```\n")
     for table in tables.values():

@@ -20,24 +20,43 @@ So every analyst message is always followed by an answer or a clear error.
 """
 
 import uuid
-from typing import Any
+from collections.abc import MutableMapping
+from typing import Any, Protocol
 
 from . import helpers
 
+# st.session_state in the app (its keys are typed str | int), a plain dict in tests.
+State = MutableMapping[Any, Any]
 
-def reset(state) -> None:
+
+class Api(Protocol):
+    """What process() needs from the API client (the helpers module, or a test fake)."""
+
+    def analyze(self, alert: dict[str, Any], source: str, language: str) -> dict[str, Any]: ...
+
+    def chat(
+        self,
+        conversation_id: str,
+        report: dict[str, Any],
+        question: str,
+        language: str,
+        history: list[dict[str, str]],
+    ) -> dict[str, Any]: ...
+
+
+def reset(state: State) -> None:
     """Start a new, empty conversation (the session history is kept)."""
     state["messages"] = []
-    state["report"] = None       # the report questions are about
-    state["pending"] = None      # the request being processed, if any
+    state["report"] = None  # the report questions are about
+    state["pending"] = None  # the request being processed, if any
     state["conversation_id"] = str(uuid.uuid4())
     if "history" not in state:
-        state["history"] = []    # earlier conversations of this session (memory only)
+        state["history"] = []  # earlier conversations of this session (memory only)
     if "triaged" not in state:
-        state["triaged"] = {}    # sample file name -> verdict key, for the alert queue
+        state["triaged"] = {}  # sample file name -> verdict key, for the alert queue
 
 
-def is_busy(state) -> bool:
+def is_busy(state: State) -> bool:
     return state.get("pending") is not None
 
 
@@ -50,21 +69,25 @@ def _has_report(messages: list[dict[str, Any]]) -> bool:
     return any(m.get("kind") == "report" for m in messages)
 
 
-def save_current(state) -> None:
+def save_current(state: State) -> None:
     """Store the current conversation in the history (if it has a report)."""
     if not _has_report(state["messages"]):
         return
-    entry = {"id": state["conversation_id"], "messages": state["messages"], "report": state["report"]}
+    entry = {
+        "id": state["conversation_id"],
+        "messages": state["messages"],
+        "report": state["report"],
+    }
     history = [e for e in state["history"] if e["id"] != entry["id"]]
     position = next((i for i, e in enumerate(state["history"]) if e["id"] == entry["id"]), None)
     if position is None:
-        history.insert(0, entry)          # newest first
+        history.insert(0, entry)  # newest first
     else:
-        history.insert(position, entry)   # keep its place
+        history.insert(position, entry)  # keep its place
     state["history"] = history
 
 
-def start_new(state) -> bool:
+def start_new(state: State) -> bool:
     """'New triage': save the current conversation, show the empty alert queue."""
     if is_busy(state):
         return False
@@ -73,7 +96,7 @@ def start_new(state) -> bool:
     return True
 
 
-def switch_to(state, conversation_id: str) -> bool:
+def switch_to(state: State, conversation_id: str) -> bool:
     """Reopen a conversation from the history. Refused while a request runs."""
     if is_busy(state) or conversation_id == state["conversation_id"]:
         return False
@@ -88,7 +111,7 @@ def switch_to(state, conversation_id: str) -> bool:
     return True
 
 
-def history_list(state) -> list[dict[str, Any]]:
+def history_list(state: State) -> list[dict[str, Any]]:
     """All conversations with a report, newest first; the current one is live."""
     entries = []
     current_saved = False
@@ -99,7 +122,9 @@ def history_list(state) -> list[dict[str, Any]]:
         else:
             entries.append({"id": entry["id"], "messages": entry["messages"], "active": False})
     if not current_saved and _has_report(state["messages"]):
-        entries.insert(0, {"id": state["conversation_id"], "messages": state["messages"], "active": True})
+        entries.insert(
+            0, {"id": state["conversation_id"], "messages": state["messages"], "active": True}
+        )
     return entries
 
 
@@ -115,7 +140,13 @@ def request_from_text(text: str, source: str, language: str) -> dict[str, Any] |
     if kind == "empty":
         return None
     if kind == "alert":
-        return {"kind": "alert", "alert": detected["alert"], "origin": None, "source": source, "language": language}
+        return {
+            "kind": "alert",
+            "alert": detected["alert"],
+            "origin": None,
+            "source": source,
+            "language": language,
+        }
     if kind == "invalid_json":
         return {"kind": "invalid_json", "text": text.strip()[:300], "message": detected["message"]}
     if kind == "too_long":
@@ -126,17 +157,34 @@ def request_from_text(text: str, source: str, language: str) -> dict[str, Any] |
 def question_request(text: str, language: str, suggestion_id: str | None = None) -> dict[str, Any]:
     """A follow-up question, or 'Show the report again' (handled by the UI, not /chat)."""
     if suggestion_id == "show_report" or helpers.is_show_report_request(text):
-        return {"kind": "show_report", "text": text, "suggestion_id": suggestion_id, "language": language}
+        return {
+            "kind": "show_report",
+            "text": text,
+            "suggestion_id": suggestion_id,
+            "language": language,
+        }
     return {"kind": "question", "text": text, "suggestion_id": suggestion_id, "language": language}
 
 
-def alert_request(alert: dict[str, Any], origin: str | None, source: str, language: str) -> dict[str, Any]:
-    return {"kind": "alert", "alert": alert, "origin": origin, "source": source, "language": language}
+def alert_request(
+    alert: dict[str, Any], origin: str | None, source: str, language: str
+) -> dict[str, Any]:
+    return {
+        "kind": "alert",
+        "alert": alert,
+        "origin": origin,
+        "source": source,
+        "language": language,
+    }
 
 
 def file_error_request(file_name: str, message: str, size: int | None = None) -> dict[str, Any]:
-    return {"kind": "file_error", "text": file_name[:120], "message": message,
-            "file": {"name": file_name[:120], "size": size}}
+    return {
+        "kind": "file_error",
+        "text": file_name[:120],
+        "message": message,
+        "file": {"name": file_name[:120], "size": size},
+    }
 
 
 def request_from_file(file_name: str, data: bytes, source: str, language: str) -> dict[str, Any]:
@@ -173,7 +221,7 @@ def request_from_submission(
     return request
 
 
-def submit(state, request: dict[str, Any] | None) -> bool:
+def submit(state: State, request: dict[str, Any] | None) -> bool:
     """Queue a request. Returns False (and ignores it) if one is already running."""
     if request is None or is_busy(state):
         return False
@@ -189,17 +237,32 @@ def submit(state, request: dict[str, Any] | None) -> bool:
 def analyst_message(request: dict[str, Any]) -> dict[str, Any]:
     """What the analyst said, as it appears in the conversation."""
     if request["kind"] == "alert":
-        return {"role": "analyst", "kind": "alert", "alert": request["alert"],
-                "origin": request.get("origin"), "file": request.get("file")}
+        return {
+            "role": "analyst",
+            "kind": "alert",
+            "alert": request["alert"],
+            "origin": request.get("origin"),
+            "file": request.get("file"),
+        }
     if request["kind"] == "file_error":
         # Only the file chip: the content could not be read.
         return {"role": "analyst", "kind": "attachment", "file": request["file"]}
-    return {"role": "analyst", "kind": "question", "text": request["text"],
-            "suggestion_id": request.get("suggestion_id")}
+    return {
+        "role": "analyst",
+        "kind": "question",
+        "text": request["text"],
+        "suggestion_id": request.get("suggestion_id"),
+    }
 
 
 def notice(label: str, details: str | None = None, error: bool = True) -> dict[str, Any]:
-    return {"role": "assistant", "kind": "notice", "label": label, "details": details, "error": error}
+    return {
+        "role": "assistant",
+        "kind": "notice",
+        "label": label,
+        "details": details,
+        "error": error,
+    }
 
 
 def api_error_notice(result: dict[str, Any]) -> dict[str, Any]:
@@ -211,14 +274,18 @@ def api_error_notice(result: dict[str, Any]) -> dict[str, Any]:
     if error == "timeout":
         return notice("error_timeout")
     if error == "too_large":  # checked by the UI: the request was not sent
-        return notice("error_payload_too_large",
-                      f"{helpers.human_size(result['size'])} > {helpers.human_size(result['max'])}")
+        return notice(
+            "error_payload_too_large",
+            f"{helpers.human_size(result['size'])} > {helpers.human_size(result['max'])}",
+        )
     if result.get("code") in helpers.API_ERROR_CODES:
         return notice(f"error_{result['code']}", f"HTTP {result['status']}")
     return notice("error_http", f"HTTP {result.get('status', '?')}")
 
 
-def _answer(state, request: dict[str, Any], api) -> tuple[dict[str, Any], dict | None]:
+def _answer(
+    state: State, request: dict[str, Any], api: Api
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Build the assistant message for a request. Returns (message, new_report)."""
     kind = request["kind"]
 
@@ -234,27 +301,45 @@ def _answer(state, request: dict[str, Any], api) -> tuple[dict[str, Any], dict |
         if not result["ok"]:
             return api_error_notice(result), None
         report = result["data"]
-        return {"role": "assistant", "kind": "report", "report": report, "language": request["language"]}, report
+        return {
+            "role": "assistant",
+            "kind": "report",
+            "report": report,
+            "language": request["language"],
+        }, report
 
     report = state["report"]
     if report is None:
         return notice("need_alert", error=False), None
 
     if kind == "show_report":
-        return {"role": "assistant", "kind": "report", "report": report,
-                "language": request["language"], "replay": True}, None
+        return {
+            "role": "assistant",
+            "kind": "report",
+            "report": report,
+            "language": request["language"],
+            "replay": True,
+        }, None
 
     # kind == "question": everything said BEFORE this question is the history.
     history = helpers.history_from_messages(state["messages"], request["language"])
-    result = api.chat(state["conversation_id"], report, request["text"], request["language"], history)
+    result = api.chat(
+        state["conversation_id"], report, request["text"], request["language"], history
+    )
     if not result["ok"]:
         return api_error_notice(result), None
     data = result["data"]
-    return {"role": "assistant", "kind": "answer", "answer": data["answer"], "sources": data["sources"],
-            "language": request["language"], "topic": data.get("topic", "other")}, None
+    return {
+        "role": "assistant",
+        "kind": "answer",
+        "answer": data["answer"],
+        "sources": data["sources"],
+        "language": request["language"],
+        "topic": data.get("topic", "other"),
+    }, None
 
 
-def process(state, api) -> None:
+def process(state: State, api: Api) -> None:
     """Answer the pending request (if any). `api` has analyze() and chat() like helpers.
 
     Any unexpected error becomes an error message, so the analyst message is
@@ -272,12 +357,16 @@ def process(state, api) -> None:
     followup = request.get("followup")
     if followup is not None:
         if new_report is not None:
-            context = {"messages": new_messages, "report": report, "conversation_id": state["conversation_id"]}
+            context = {
+                "messages": new_messages,
+                "report": report,
+                "conversation_id": state["conversation_id"],
+            }
             reply, newer_report = _safe_answer(context, followup, api)
             report = newer_report if newer_report is not None else report
         else:  # the analysis failed: say so, the question is not lost silently
             reply = notice("followup_skipped", error=False)
-        new_messages = new_messages + [analyst_message(followup), reply]
+        new_messages = [*new_messages, analyst_message(followup), reply]
 
     if report is not None and reply["kind"] in ("report", "answer"):
         topic = "report" if reply["kind"] == "report" else reply["topic"]
@@ -295,15 +384,17 @@ def process(state, api) -> None:
     state["pending"] = None
 
 
-def _safe_answer(state, request: dict[str, Any], api) -> tuple[dict[str, Any], dict | None]:
+def _safe_answer(
+    state: State, request: dict[str, Any], api: Api
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """_answer(), but any unexpected error becomes a clear error message."""
     try:
         return _answer(state, request, api)
-    except Exception as exc:  # noqa: BLE001 - show any failure as a clear message
+    except Exception as exc:
         return notice("error_unexpected", type(exc).__name__), None
 
 
-def mark_suggestions_used(state, message_index: int) -> None:
+def mark_suggestions_used(state: State, message_index: int) -> None:
     """After a click, the buttons of that message are disabled."""
     messages = state["messages"]
     if 0 <= message_index < len(messages):
@@ -313,7 +404,9 @@ def mark_suggestions_used(state, message_index: int) -> None:
 def every_analyst_message_is_answered(messages: list[dict[str, Any]]) -> bool:
     """Invariant: each analyst message is directly followed by an assistant message."""
     for position, message in enumerate(messages):
-        if message["role"] == "analyst":
-            if position + 1 >= len(messages) or messages[position + 1]["role"] != "assistant":
-                return False
+        is_last = position + 1 >= len(messages)
+        if message["role"] == "analyst" and (
+            is_last or messages[position + 1]["role"] != "assistant"
+        ):
+            return False
     return True

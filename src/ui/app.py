@@ -24,6 +24,7 @@ Safety rules:
 """
 
 import json
+from typing import Any
 
 import streamlit as st
 
@@ -48,11 +49,11 @@ L = helpers.load_labels(ui_language)
 
 
 def current_source() -> str:
-    return state.get("source", "sysmon")
+    return str(state.get("source", "sysmon"))
 
 
 def current_language() -> str:
-    return state.get("report_language", ui_language)
+    return str(state.get("report_language", ui_language))
 
 
 def on_chat_submit() -> None:
@@ -77,12 +78,16 @@ def on_chat_submit() -> None:
 def on_queue_triage(name: str) -> None:
     """A row of the alert queue."""
     alert = helpers.load_sample_alert(name)
-    conversation.submit(state, conversation.alert_request(alert, name, current_source(), current_language()))
+    conversation.submit(
+        state, conversation.alert_request(alert, name, current_source(), current_language())
+    )
 
 
 def on_suggestion_click(message_index: int, suggestion_id: str, text: str) -> None:
     """A clicked suggestion is sent exactly as if it had been typed."""
-    if conversation.submit(state, conversation.question_request(text, current_language(), suggestion_id)):
+    if conversation.submit(
+        state, conversation.question_request(text, current_language(), suggestion_id)
+    ):
         conversation.mark_suggestions_used(state, message_index)
 
 
@@ -98,8 +103,8 @@ busy = conversation.is_busy(state)  # True while a request is being answered
 
 health = helpers.get_health()
 online = health["ok"] and health["data"].get("status") == "ok"
-version = helpers.get_version() if online else {"ok": False}
-version_data = version["data"] if version["ok"] else None
+version: dict[str, Any] = helpers.get_version() if online else {"ok": False}
+version_data: dict[str, Any] | None = version["data"] if version["ok"] else None
 
 # ---------------------------------------------------------------------------
 # Small display helpers
@@ -112,21 +117,21 @@ def section(key: str, label: str) -> None:
         st.text(label)
 
 
-def show_bilingual(bilingual: dict, language: str) -> None:
+def show_bilingual(bilingual: dict[str, Any], language: str) -> None:
     """Show FR and/or EN report text. With 'both', the two are side by side."""
     texts = helpers.pick_text(bilingual, language)
     columns = st.columns(len(texts))
-    for column, text in zip(columns, texts.values()):
+    for column, text in zip(columns, texts.values(), strict=True):
         with column:
             st.text(text)  # plain text, never Markdown
 
 
-def show_list(items: list[dict], language: str) -> None:
+def show_list(items: list[dict[str, Any]], language: str) -> None:
     """Bilingual report list (contract v0.2) in the report language, as plain text."""
     st.text(helpers.bilingual_list_text(items, language, L["none"]))
 
 
-def show_text_table(rows: list[dict], key: str, weights: list[float]) -> None:
+def show_text_table(rows: list[dict[str, Any]], key: str, weights: list[float]) -> None:
     """A light table whose cells WRAP (st.dataframe truncates long text).
 
     Every cell is plain st.text. A value that is a MITRE link
@@ -137,15 +142,17 @@ def show_text_table(rows: list[dict], key: str, weights: list[float]) -> None:
         st.text(L["none"])
         return
     with st.container(key=f"tbl-head-{key}"):
-        for column, name in zip(st.columns(weights, gap="small"), rows[0].keys()):
+        for column, name in zip(st.columns(weights, gap="small"), rows[0].keys(), strict=True):
             with column:
                 st.text(name)
     for row_number, row in enumerate(rows):
         with st.container(key=f"tbl-{key}-{row_number}"):
-            for column, value in zip(st.columns(weights, gap="small"), row.values()):
+            for column, value in zip(st.columns(weights, gap="small"), row.values(), strict=True):
                 with column:
                     if isinstance(value, dict):
-                        st.link_button(value["mitre_id"], value["url"], key=f"mitre-{key}-{row_number}")
+                        st.link_button(
+                            value["mitre_id"], value["url"], key=f"mitre-{key}-{row_number}"
+                        )
                     else:
                         st.text(str(value))
 
@@ -161,7 +168,9 @@ def suggestion_language() -> str:
 # ---------------------------------------------------------------------------
 
 with st.sidebar:
-    st.button(L["new_triage"], type="primary", width="stretch", on_click=on_new_triage, disabled=busy)
+    st.button(
+        L["new_triage"], type="primary", width="stretch", on_click=on_new_triage, disabled=busy
+    )
 
     section("history", L["history"])
     items = conversation.history_list(state)
@@ -175,8 +184,13 @@ with st.sidebar:
         active = "on" if item["active"] else "off"
         with st.container(key=f"hist-{entry['verdict']}-{active}-{number}"):
             # Label = our own words + generated alert id (never alert text).
-            st.button(entry["title"], key=f"hbtn-{number}", on_click=on_open_conversation,
-                      args=(item["id"],), disabled=busy or item["active"])
+            st.button(
+                entry["title"],
+                key=f"hbtn-{number}",
+                on_click=on_open_conversation,
+                args=(item["id"],),
+                disabled=busy or item["active"],
+            )
             st.text(entry["host"])  # alert data: plain text
 
     with st.container(key="sidebar-bottom"):
@@ -217,10 +231,10 @@ with st.bottom:
         L["chat_placeholder"],
         key="chat_box",
         on_submit=on_chat_submit,
-        disabled=busy,            # no double send while a request runs
-        accept_file=True,         # one file, attach button or drag-and-drop
+        disabled=busy,  # no double send while a request runs
+        accept_file=True,  # one file, attach button or drag-and-drop
         file_type=["json"],
-        max_upload_size=1,        # MB, checked by Streamlit in the browser
+        max_upload_size=1,  # MB, checked by Streamlit in the browser
     )
     with st.container(key="statusbar"):
         st.text(helpers.status_line(version_data, helpers.get_api_url(), L))
@@ -230,11 +244,13 @@ with st.bottom:
 # ---------------------------------------------------------------------------
 
 
-def render_alert(alert: dict, origin: str | None, index) -> None:
+def render_alert(alert: dict[str, Any], origin: str | None, index: int | str) -> None:
     """Compact card host / process / user / time, raw JSON in an expander."""
     card = helpers.alert_card(alert)
     with st.container(key=f"alert-card-{index}"):
-        for column, name in zip(st.columns(4, gap="small"), ["host", "process", "user", "time"]):
+        for column, name in zip(
+            st.columns(4, gap="small"), ["host", "process", "user", "time"], strict=True
+        ):
             with column:
                 st.caption(L[f"card_{name}"])
                 st.text(card[name])  # alert data: plain text only
@@ -246,7 +262,7 @@ def render_alert(alert: dict, origin: str | None, index) -> None:
         st.code(json.dumps(alert, indent=2, ensure_ascii=False), language="json")
 
 
-def render_header_card(report: dict, index) -> None:
+def render_header_card(report: dict[str, Any], index: int | str) -> None:
     """Verdict + thin severity bar, then 4 KPI tiles (report fields only)."""
     verdict = helpers.verdict(report)
     with st.container(key=f"headcard-{index}"):
@@ -282,7 +298,9 @@ def render_header_card(report: dict, index) -> None:
             st.text(tiles["process"])
 
 
-def render_report(report: dict, lang: str, index, replay: bool = False) -> None:
+def render_report(
+    report: dict[str, Any], lang: str, index: int | str, replay: bool = False
+) -> None:
     """The incident report inside an assistant message: header card, briefing, sections."""
     section(f"report-{index}", L["report_again"] if replay else L["report_ready"])
     render_header_card(report, index)
@@ -343,7 +361,11 @@ def render_report(report: dict, lang: str, index, replay: bool = False) -> None:
         rows = []
         for source in helpers.sources_table(report):
             # ATT&CK ids with a valid link become a tag; others stay text.
-            ident = {"mitre_id": source["id"], "url": source["link"]} if source["link"] else source["id"]
+            ident = (
+                {"mitre_id": source["id"], "url": source["link"]}
+                if source["link"]
+                else source["id"]
+            )
             rows.append({"type": source["type"], "id": ident, "version": source["version"]})
         show_text_table(rows, f"src-{index}", [1, 2, 1.5])
 
@@ -357,7 +379,7 @@ def render_report(report: dict, lang: str, index, replay: bool = False) -> None:
         st.code(json.dumps(report, indent=2, ensure_ascii=False), language="json")
 
 
-def render_suggestions(index: int, message: dict) -> None:
+def render_suggestions(index: int | str, message: dict[str, Any]) -> None:
     """Clickable suggested questions under the latest assistant answer."""
     report = state["report"]
     if not report or not message.get("suggestions"):
@@ -378,7 +400,7 @@ def render_suggestions(index: int, message: dict) -> None:
             )
 
 
-def render_message(index, message: dict, is_last: bool = False) -> None:
+def render_message(index: int | str, message: dict[str, Any], is_last: bool = False) -> None:
     """Draw one message. Avatars are hidden by style.py; a text label is used."""
     is_analyst = message["role"] == "analyst"
     with st.chat_message("user" if is_analyst else "assistant"):
@@ -400,7 +422,9 @@ def render_message(index, message: dict, is_last: bool = False) -> None:
         elif kind == "question":
             st.text(message["text"])
         elif kind == "report":
-            render_report(message["report"], message["language"], index, replay=message.get("replay", False))
+            render_report(
+                message["report"], message["language"], index, replay=message.get("replay", False)
+            )
         elif kind == "answer":
             show_bilingual(message["answer"], message["language"])
             if message["sources"]:
@@ -429,21 +453,28 @@ def render_queue() -> None:
     weights = [1.0, 1.55, 1.9, 1.3, 2.3, 0.85, 1.0, 1.15]
     with st.container(key="qhead"):
         names = ["q_id", "q_time", "q_host", "q_user", "q_event", "q_source", "q_status"]
-        for column, name in zip(st.columns(weights, gap="small"), names + [None]):
+        for column, name in zip(st.columns(weights, gap="small"), [*names, None], strict=True):
             with column:
                 st.text(L[name] if name else "")
     for number, row in enumerate(rows):
         with st.container(key=f"qrow-{number}"):
             columns = st.columns(weights, gap="small")
-            for column, field in zip(columns[:6], ["id", "time", "host", "user", "event", "source"]):
+            for column, field in zip(
+                columns[:6], ["id", "time", "host", "user", "event", "source"], strict=True
+            ):
                 with column:
                     st.text(row[field])  # alert data / our labels: plain text
             with columns[6], st.container(key=f"qstatus-{row['verdict'] or 'new'}-{number}"):
                 st.text(L["status_triaged"] if row["status"] == "triaged" else L["status_new"])
             with columns[7]:
                 # The button covers the whole row, so clicking the row triages it.
-                st.button(L["triage_button"], key=f"qbtn-{number}", on_click=on_queue_triage,
-                          args=(row["file"],), disabled=busy)
+                st.button(
+                    L["triage_button"],
+                    key=f"qbtn-{number}",
+                    on_click=on_queue_triage,
+                    args=(row["file"],),
+                    disabled=busy,
+                )
     with st.container(key="queue-hint"):
         st.text(L["queue_hint"])
 
@@ -452,8 +483,12 @@ def render_queue() -> None:
 # Page: header, review notice, queue or conversation
 # ---------------------------------------------------------------------------
 
-with st.container(key="topbar", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-    with st.container(key="wordmark", horizontal=True, width="content", vertical_alignment="center"):
+with st.container(
+    key="topbar", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"
+):
+    with st.container(
+        key="wordmark", horizontal=True, width="content", vertical_alignment="center"
+    ):
         with st.container(key="wordmark-name", width="content"):
             st.text(L["app_name"])
         with st.container(key="wordmark-tag", width="content"):

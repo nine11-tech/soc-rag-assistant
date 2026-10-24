@@ -11,19 +11,58 @@ repeats or obeys the question.
 
 import os
 
-from .schemas import BilingualText, ChatResponse, ChatTurn, IncidentReport
+from .schemas import BilingualText, ChatResponse, ChatTurn, IncidentReport, Source
 
 # Which report section a question is about, from simple FR/EN keywords.
 # The first topic whose keyword appears in the question wins, so the more
 # specific topics ("how do I check", "change the confidence") come first.
 TOPIC_KEYWORDS = {
-    "verify": ["how do i check", "how to check", "how can i check", "verify", "comment vérifier", "vérifier", "comment contrôler"],
-    "confidence": ["change the confidence", "affect the confidence", "more confident", "change la confiance", "affecte la confiance", "plus confiant"],
+    "verify": [
+        "how do i check",
+        "how to check",
+        "how can i check",
+        "verify",
+        "comment vérifier",
+        "vérifier",
+        "comment contrôler",
+    ],
+    "confidence": [
+        "change the confidence",
+        "affect the confidence",
+        "more confident",
+        "change la confiance",
+        "affecte la confiance",
+        "plus confiant",
+    ],
     "missing": ["missing", "manque", "manquant", "lacune", "gap", "collect", "collecter"],
     "benign": ["benign", "bénin", "benin", "false positive", "faux positif", "legit", "légitime"],
-    "recommendations": ["recommend", "recommand", "action", "faire", "should i", "respond", "réponse", "remédi", "remedi", "escalat", "escalad"],
+    "recommendations": [
+        "recommend",
+        "recommand",
+        "action",
+        "faire",
+        "should i",
+        "respond",
+        "réponse",
+        "remédi",
+        "remedi",
+        "escalat",
+        "escalad",
+    ],
     "impact": ["impact", "risk", "risque", "consequence", "conséquence", "danger"],
-    "hypotheses": ["why", "pourquoi", "mitre", "technique", "hypoth", "t1", "evidence", "preuve", "justif", "confidence", "confiance"],
+    "hypotheses": [
+        "why",
+        "pourquoi",
+        "mitre",
+        "technique",
+        "hypoth",
+        "t1",
+        "evidence",
+        "preuve",
+        "justif",
+        "confidence",
+        "confiance",
+    ],
 }
 
 
@@ -42,8 +81,10 @@ CONFIDENCE_FR = {"low": "faible", "medium": "moyenne", "high": "élevée"}
 
 def _bilingual_bullets(items: list[BilingualText]) -> tuple[str, str]:
     """Bullet lists of bilingual items (contract v0.2): returns (fr, en)."""
-    return ("\n".join(f"- {item.fr}" for item in items),
-            "\n".join(f"- {item.en}" for item in items))
+    return (
+        "\n".join(f"- {item.fr}" for item in items),
+        "\n".join(f"- {item.en}" for item in items),
+    )
 
 
 class ChatEngine:
@@ -67,7 +108,9 @@ class FakeChat(ChatEngine):
     FR and EN are always filled.
     """
 
-    def answer(self, report, question, history, language) -> ChatResponse:
+    def answer(
+        self, report: IncidentReport, question: str, history: list[ChatTurn], language: str
+    ) -> ChatResponse:
         topic = detect_topic(question)
         build = getattr(self, f"_answer_{topic}")
         fr, en = build(report)
@@ -79,15 +122,18 @@ class FakeChat(ChatEngine):
 
     # --- one method per topic: returns (fr, en) ---------------------------
 
-    def _answer_hypotheses(self, report):
+    def _answer_hypotheses(self, report: IncidentReport) -> tuple[str, str]:
         if not report.hypotheses:
-            return ("Le rapport ne propose aucune technique MITRE.",
-                    "The report does not propose any MITRE technique.")
+            return (
+                "Le rapport ne propose aucune technique MITRE.",
+                "The report does not propose any MITRE technique.",
+            )
         fr_parts, en_parts = [], []
         for h in report.hypotheses:
             evidence = ", ".join(h.evidence) or "-"
             fr_parts.append(
-                f"{h.mitre_id} ({h.mitre_name}), confiance {CONFIDENCE_FR.get(h.confidence, h.confidence)}.\n"
+                f"{h.mitre_id} ({h.mitre_name}), confiance "
+                f"{CONFIDENCE_FR.get(h.confidence, h.confidence)}.\n"
                 f"{h.justification.fr}\nPreuves observées : {evidence}."
             )
             en_parts.append(
@@ -96,18 +142,24 @@ class FakeChat(ChatEngine):
             )
         return ("\n\n".join(fr_parts), "\n\n".join(en_parts))
 
-    def _answer_missing(self, report):
+    def _answer_missing(self, report: IncidentReport) -> tuple[str, str]:
         if not report.missing_evidence:
-            return ("Le rapport ne signale aucune preuve manquante.",
-                    "The report does not list any missing evidence.")
+            return (
+                "Le rapport ne signale aucune preuve manquante.",
+                "The report does not list any missing evidence.",
+            )
         fr, en = _bilingual_bullets(report.missing_evidence)
-        return (f"Pour confirmer ou écarter l'hypothèse, il manque :\n{fr}",
-                f"To confirm or rule out the hypothesis, the following is missing:\n{en}")
+        return (
+            f"Pour confirmer ou écarter l'hypothèse, il manque :\n{fr}",
+            f"To confirm or rule out the hypothesis, the following is missing:\n{en}",
+        )
 
-    def _answer_verify(self, report):
+    def _answer_verify(self, report: IncidentReport) -> tuple[str, str]:
         if not report.missing_evidence:
-            return ("Le rapport ne liste aucune vérification complémentaire.",
-                    "The report does not list any further check.")
+            return (
+                "Le rapport ne liste aucune vérification complémentaire.",
+                "The report does not list any further check.",
+            )
         fr, en = _bilingual_bullets(report.missing_evidence)
         return (
             "Pour vérifier, collectez chaque élément ci-dessous (journaux Sysmon, EDR, SIEM), "
@@ -118,18 +170,26 @@ class FakeChat(ChatEngine):
             "None of these steps is executed automatically.",
         )
 
-    def _answer_confidence(self, report):
+    def _answer_confidence(self, report: IncidentReport) -> tuple[str, str]:
         if not report.hypotheses:
-            return ("Le rapport ne propose aucune technique, donc aucune confiance à ajuster.",
-                    "The report proposes no technique, so there is no confidence to adjust.")
+            return (
+                "Le rapport ne propose aucune technique, donc aucune confiance à ajuster.",
+                "The report proposes no technique, so there is no confidence to adjust.",
+            )
         up = report.missing_evidence[0] if report.missing_evidence else None
         down = report.benign_alternatives[0] if report.benign_alternatives else None
         fr_parts, en_parts = [], []
         for h in report.hypotheses:
-            fr = [f"Confiance actuelle pour {h.mitre_id} : {CONFIDENCE_FR.get(h.confidence, h.confidence)}."]
+            fr = [
+                f"Confiance actuelle pour {h.mitre_id} : "
+                f"{CONFIDENCE_FR.get(h.confidence, h.confidence)}."
+            ]
             en = [f"Current confidence for {h.mitre_id}: {h.confidence}."]
             if up:
-                fr.append(f"Elle augmenterait si cet élément confirme une activité malveillante : {up.fr}.")
+                fr.append(
+                    "Elle augmenterait si cet élément confirme une activité malveillante : "
+                    f"{up.fr}."
+                )
                 en.append(f"It would go up if this item confirms malicious activity: {up.en}.")
             if down:
                 fr.append(f"Elle baisserait si cette explication est confirmée : {down.fr}.")
@@ -138,38 +198,52 @@ class FakeChat(ChatEngine):
             en_parts.append("\n".join(en))
         return ("\n\n".join(fr_parts), "\n\n".join(en_parts))
 
-    def _answer_benign(self, report):
+    def _answer_benign(self, report: IncidentReport) -> tuple[str, str]:
         if not report.benign_alternatives:
-            return ("Le rapport ne propose aucune explication bénigne.",
-                    "The report does not propose any benign explanation.")
+            return (
+                "Le rapport ne propose aucune explication bénigne.",
+                "The report does not propose any benign explanation.",
+            )
         fr, en = _bilingual_bullets(report.benign_alternatives)
-        return (f"Explications bénignes possibles à vérifier :\n{fr}",
-                f"Possible benign explanations to check:\n{en}")
+        return (
+            f"Explications bénignes possibles à vérifier :\n{fr}",
+            f"Possible benign explanations to check:\n{en}",
+        )
 
-    def _answer_recommendations(self, report):
+    def _answer_recommendations(self, report: IncidentReport) -> tuple[str, str]:
         if not report.recommendations:
-            return ("Le rapport ne contient aucune recommandation.",
-                    "The report does not contain any recommendation.")
+            return (
+                "Le rapport ne contient aucune recommandation.",
+                "The report does not contain any recommendation.",
+            )
         fr = "\n".join(f"- [{r.priority}] {r.action.fr}" for r in report.recommendations)
         en = "\n".join(f"- [{r.priority}] {r.action.en}" for r in report.recommendations)
-        return (f"Actions suggérées (chacune doit être validée par un analyste, rien n'est exécuté automatiquement) :\n{fr}",
-                f"Suggested actions (each one must be approved by an analyst, nothing is executed automatically):\n{en}")
+        return (
+            "Actions suggérées (chacune doit être validée par un analyste, rien n'est exécuté "
+            f"automatiquement) :\n{fr}",
+            "Suggested actions (each one must be approved by an analyst, nothing is executed "
+            f"automatically):\n{en}",
+        )
 
-    def _answer_impact(self, report):
-        return (f"Impact potentiel : {report.potential_impact.fr}",
-                f"Potential impact: {report.potential_impact.en}")
+    def _answer_impact(self, report: IncidentReport) -> tuple[str, str]:
+        return (
+            f"Impact potentiel : {report.potential_impact.fr}",
+            f"Potential impact: {report.potential_impact.en}",
+        )
 
-    def _answer_summary(self, report):
+    def _answer_summary(self, report: IncidentReport) -> tuple[str, str]:
         return (
             f"{report.summary.fr}\n\nVous pouvez demander : pourquoi cette technique MITRE, "
-            "quelles preuves manquent, l'impact, les recommandations, ou les explications bénignes.",
-            f"{report.summary.en}\n\nYou can ask: why this MITRE technique, what evidence is missing, "
+            "quelles preuves manquent, l'impact, les recommandations, "
+            "ou les explications bénignes.",
+            f"{report.summary.en}\n\nYou can ask: why this MITRE technique, what evidence is "
+            "missing, "
             "the impact, the recommendations, or benign explanations.",
         )
 
     # --- sources ----------------------------------------------------------
 
-    def _sources(self, report, topic):
+    def _sources(self, report: IncidentReport, topic: str) -> list[Source]:
         """ATT&CK sources for questions about techniques, all sources otherwise."""
         if topic in ("hypotheses", "confidence"):
             return [s for s in report.sources if s.type == "attack"]
