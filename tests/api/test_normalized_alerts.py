@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from src.api import main, normalized
-from src.api.pipeline import FakePipeline
-from src.api.retriever import build_query_from_alert
+from api import main, normalized
+from api.pipeline import FakePipeline
+from api.retriever import build_query_from_alert
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "alerts"
@@ -206,9 +206,22 @@ def test_import_guard_catches_the_forbidden_forms():
         assert not FORBIDDEN_IMPORT.search(line), line
 
 
+# Any import through the old "src" package: "from src.api ...", "import src.ui ...".
+SRC_PREFIX_IMPORT = re.compile(r"^\s*(from|import)\s+src\.", re.MULTILINE)
+
+
+def test_single_import_root_src():
+    """Review #76: src/ is the only import root; nothing imports through "src."."""
+    assert not (ROOT / "src" / "__init__.py").exists()
+    files = sorted((ROOT / "src").rglob("*.py")) + sorted((ROOT / "tests").rglob("*.py"))
+    files += sorted((ROOT / "scripts").rglob("*.py"))
+    found = [str(p.relative_to(ROOT)) for p in files if SRC_PREFIX_IMPORT.search(p.read_text(encoding="utf-8"))]
+    assert found == []
+
+
 def test_the_api_uses_the_ingestion_models_module():
-    importlib.import_module("src.api.main")
-    assert "src.ingestion" not in sys.modules, "src.ingestion was imported (two copies of the model)"
+    importlib.import_module("api.main")
+    assert not [name for name in sys.modules if name == "src" or name.startswith("src.")]
     from ingestion.models import NormalizedAlert
 
     assert normalized.NormalizedAlert is NormalizedAlert  # one single class

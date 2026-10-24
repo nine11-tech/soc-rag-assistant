@@ -14,9 +14,9 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from src.api import errors, settings
-from src.api.main import app
-from src.api.schemas import (
+from api import errors, settings
+from api.main import app
+from api.schemas import (
     AnalyzeRequest,
     ChatRequest,
     ChatResponse,

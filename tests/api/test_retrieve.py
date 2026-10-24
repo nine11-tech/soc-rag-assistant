@@ -12,10 +12,10 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from src.api import fake_corpus, main
-from src.api.retriever import FakeRetriever, build_query_from_alert, get_retriever
-from src.api.schemas import MITRE_ID_PATTERN, RetrieveResponse, RetrieveResult, Source, attack_link
-from src.api.settings import get_settings, reload_settings
+from api import fake_corpus, main
+from api.retriever import FakeRetriever, build_query_from_alert, get_retriever
+from api.schemas import MITRE_ID_PATTERN, RetrieveResponse, RetrieveResult, Source, attack_link
+from api.settings import get_settings, reload_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = sorted((ROOT / "data" / "samples").glob("*.json"))

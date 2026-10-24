@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from src.api.pipeline import FakePipeline, classify_alert
+from api.pipeline import FakePipeline, classify_alert
 
 SAMPLES = Path(__file__).resolve().parent.parent / "data" / "samples"
 

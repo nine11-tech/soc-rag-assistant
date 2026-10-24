@@ -24,15 +24,16 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-# "src..." for the API, and src/ itself for "ingestion..." (same as PYTHONPATH=src, decision D2).
-sys.path[:0] = [str(ROOT), str(ROOT / "src")]
+# src/ is the single import root (api, ui, ingestion). Not needed after `pip install -e .`,
+# but it lets the script run in a fresh checkout too.
+sys.path.insert(0, str(ROOT / "src"))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from src.api import normalized  # noqa: E402
-from src.api.main import app  # noqa: E402
-from src.api.retriever import FakeRetriever  # noqa: E402
-from src.ui import helpers  # noqa: E402  (verdict rule and FR labels, no Streamlit)
+from api import normalized  # noqa: E402
+from api.main import app  # noqa: E402
+from api.retriever import FakeRetriever  # noqa: E402
+from ui import helpers  # noqa: E402  (verdict rule and FR labels, no Streamlit)
 
 DOC = ROOT / "docs" / "contracts" / "triage-api.md"
 SAMPLES_DIR = ROOT / "data" / "samples"

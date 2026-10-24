@@ -4,21 +4,19 @@ that no interface label of the OTHER language appears.
 The page's HTTP calls go to our FastAPI app in memory (no server needed).
 """
 
-import sys
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from streamlit.testing.v1 import AppTest
 
-from src.api.main import app as api_app
+from api.main import app as api_app
 
 UI_DIR = Path(__file__).resolve().parent.parent / "src" / "ui"
 APP_PATH = str(UI_DIR / "app.py")
 
-# The page imports its modules by file name (`import helpers`), like `streamlit run`.
-sys.path.insert(0, str(UI_DIR))
-import helpers as page_helpers  # noqa: E402  (the same module object the page will use)
+# The page imports `from ui import helpers`: the same module object as here.
+from ui import helpers as page_helpers  # noqa: E402
 
 # Language names are written in their own language on purpose.
 NATIVE_NAMES = {"Français", "English"}

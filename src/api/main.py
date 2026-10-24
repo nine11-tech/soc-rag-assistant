@@ -1,6 +1,6 @@
 """FastAPI application: the HTTP entry point of the SOC assistant.
 
-Run it with:  uvicorn src.api.main:app --reload
+Run it with:  uvicorn api.main:app --reload   (after `pip install -e .`)
 Interactive docs are then available at http://127.0.0.1:8000/docs
 
 The API only analyzes and explains. It has no SOC action tools: no route

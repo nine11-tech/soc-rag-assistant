@@ -47,7 +47,7 @@
   "invalid_json": "JSON invalide :",
   "file_error": "Fichier illisible :",
   "working": "Traitement...",
-  "error_unreachable": "API injoignable. Démarrez-la avec : uvicorn src.api.main:app --reload",
+  "error_unreachable": "API injoignable. Démarrez-la avec : uvicorn api.main:app --reload",
   "error_invalid_json": "Requête refusée : le JSON n'est pas valide.",
   "error_invalid_alert": "Requête refusée : le format n'est pas celui attendu (structure, langue, longueur ou profondeur).",
   "error_payload_too_large": "Requête trop volumineuse : elle n'a pas été analysée.",

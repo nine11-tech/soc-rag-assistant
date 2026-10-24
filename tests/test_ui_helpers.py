@@ -7,8 +7,8 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from src.api.main import app
-from src.ui import helpers
+from api.main import app
+from ui import helpers
 
 
 # --- Building the request -------------------------------------------------
@@ -67,7 +67,7 @@ def test_pick_text():
 
 
 def test_every_api_error_code_has_a_label_in_both_languages():
-    from src.api.errors import ERRORS
+    from api.errors import ERRORS
 
     assert helpers.API_ERROR_CODES == set(ERRORS)
     for lang in ("fr", "en"):
@@ -173,8 +173,8 @@ def test_build_chat_request_trims_history():
 
 
 def test_ui_limits_match_the_api():
-    from src.api import schemas
-    from src.api.settings import get_settings
+    from api import schemas
+    from api.settings import get_settings
 
     api = get_settings()
     assert helpers.MAX_QUESTION_CHARS == api.max_question_chars
@@ -218,7 +218,7 @@ def test_no_emojis_in_ui_files(path):
 
 
 def test_css_loads_nothing_from_outside():
-    from src.ui import style
+    from ui import style
 
     css = style.CSS.lower()
     for forbidden in ("http", "@import", "url(", "//fonts"):
@@ -276,7 +276,7 @@ def test_bilingual_list_text():
 
 def _report():
     """A real report (suspicious sample) from the fake pipeline (no server needed)."""
-    from src.api.pipeline import FakePipeline
+    from api.pipeline import FakePipeline
 
     alert = helpers.load_sample_alert("sysmon_suspicious_powershell.json")
     return FakePipeline().analyze(alert, "both").model_dump(mode="json")
@@ -287,7 +287,7 @@ def _report():
 )
 def test_every_suggestion_is_understood_by_the_api(suggestion_id):
     """The API must classify each suggestion text as the topic we expect."""
-    from src.api.chat import detect_topic
+    from api.chat import detect_topic
 
     report = _report()
     for lang in ("fr", "en"):
@@ -421,7 +421,7 @@ def test_sources_line():
 
 
 def _sample_report(name):
-    from src.api.pipeline import FakePipeline
+    from api.pipeline import FakePipeline
 
     return FakePipeline().analyze(helpers.load_sample_alert(name), "both").model_dump(mode="json")
 
@@ -591,7 +591,7 @@ def test_every_label_used_in_the_app_exists_in_both_languages():
 def test_palette_matches_streamlit_theme():
     import tomllib
 
-    from src.ui import style
+    from ui import style
 
     theme = tomllib.loads((helpers.PROJECT_ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))["theme"]
     pairs = {"primaryColor": "violet", "backgroundColor": "bg", "secondaryBackgroundColor": "surface",
@@ -609,7 +609,7 @@ def test_palette_matches_streamlit_theme():
 
 
 def test_every_verdict_has_a_severity_colour():
-    from src.ui import style
+    from ui import style
 
     assert set(style.VERDICT_COLORS) == set(helpers.VERDICTS)
     assert style.VERDICT_COLORS == {"malicious": "critical", "investigate": "medium",
@@ -618,7 +618,7 @@ def test_every_verdict_has_a_severity_colour():
 
 
 def test_no_teal_left_in_the_css():
-    from src.ui import style
+    from ui import style
 
     assert "teal" not in style.PALETTE
     assert "#2dd4bf" not in style.CSS.lower() and "45, 212, 191" not in style.CSS
@@ -628,7 +628,7 @@ def test_css_uses_only_palette_colours():
     """No stray hex colour in the CSS outside the palette."""
     import re
 
-    from src.ui import style
+    from ui import style
 
     hex_colours = {c.lower() for c in re.findall(r"#[0-9a-fA-F]{6}\b", style.CSS)}
     assert hex_colours <= {c.lower() for c in style.PALETTE.values()}

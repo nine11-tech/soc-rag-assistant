@@ -43,16 +43,17 @@ Comment relire : chaque exemple JSON ci-dessous est **produit par le code réel*
 - L'API écoute uniquement sur `127.0.0.1` ; elle n'appelle aucun service externe et n'exécute aucune commande.
 - Toutes les requêtes et réponses sont en JSON (`Content-Type: application/json`, UTF-8).
 - L'API ne stocke rien : pas de base de données, pas de session. Le client renvoie le rapport complet à chaque question de chat.
-- L'API importe le modèle d'alerte normalisée sous le nom `ingestion.models` : `src/` doit donc être dans le chemin Python. Lancement (Windows PowerShell, racine du dépôt) :
+- `src/` est la seule racine des imports (`api`, `ui`, `ingestion`, `knowledge_base`). Installation une fois, puis lancement (Windows PowerShell, racine du dépôt) :
 
 ```powershell
-$env:PYTHONPATH = "src"
+pip install -r requirements.txt -r requirements-dev.txt
+pip install -e .
 $env:PIPELINE = "fake"
 $env:RETRIEVER = "fake"
-uvicorn src.api.main:app --reload
+uvicorn api.main:app --reload
 ```
 
-  Sans `PYTHONPATH`, l'API s'arrête au démarrage avec un message qui l'indique. `pytest` (configuré dans `pyproject.toml`) et `python scripts/contract_examples.py --write` ajoutent `src/` eux-mêmes.
+  Sans `pip install -e .`, l'API s'arrête au démarrage avec un message qui l'indique. Aucun `PYTHONPATH` n'est nécessaire.
 - Aujourd'hui, les moteurs sont **factices** (`PIPELINE=fake`, `RETRIEVER=fake`) : règles simples, textes modèles et petit corpus fixe, sans LLM ni base vectorielle. Le futur pipeline RAG (S4-07, `src/api/analyze.py`) devra renvoyer **exactement le même format**.
 
 ## 2. Points d'accès
@@ -1438,7 +1439,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 | Q11 | `/retrieve` renvoie `422 invalid_alert` même quand la requête ne contient pas d'alerte (ex. `top_k` hors limites). Ajouter un code plus général `invalid_request` en v0.3 ? | Développement | S3-07 |
 | Q12 | `/retrieve` refuse les champs inconnus ; les autres routes les ignorent. Les refuser partout en v0.3 ? | Développement, ML | S3-07 |
 | Q13 | Le corpus factice (10 identifiants, noms officiels, tactiques) a été choisi à la main : à comparer à l'export ATT&CK v20.0 de S2-06, puis à remplacer par cet export quand le retriever réel (S3-01) existera. | SecOps & KB, ML | S2-06, S3-01 |
-| Q14 | **Demande à Khalid (décision D1)** : passer `src/ingestion/__init__.py` et `sysmon.py` en imports relatifs (`from .models import …`), pour que l'API puisse importer `ingestion` sans `PYTHONPATH=src`. | SecOps & KB | S2-03 |
+| Q14 | ~~Demande à Khalid : imports relatifs dans `src/ingestion/`.~~ **Plus nécessaire** : depuis la revue #76, `src/` est la seule racine des imports (`pip install -e .`), donc `from ingestion.models import …` fonctionne partout sans modifier son code. | SecOps & KB | S2-03 |
 | Q15 | Ajouter au modèle normalisé les champs de l'accès à un processus (Sysmon Event ID 10 : `target_image`, `granted_access`, `call_trace`) ? Sans eux, le scénario SC-02 (LSASS) ne peut pas être décrit. | SecOps & KB | S2-03, SC-02 |
 | Q16 | Ajouter `parent_command_line` (scénario SC-03 tâche planifiée, scripts d'administration) et `hashes` ? | SecOps & KB | S2-03 |
 | Q17 | Le livrable S2-03 annonçait `docs/contracts/alert-schema.json` : le modèle Pydantic (et son schéma JSON généré en section 3.2) suffit-il ? | SecOps & KB | S2-03 |
@@ -1450,6 +1451,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + revue #76 (imports) | `src/` devient la seule racine des imports (`api`, `ui`, `ingestion`, `knowledge_base`) : installation une fois avec `pip install -e .`, puis `uvicorn api.main:app --reload`. `PYTHONPATH` n'est plus nécessaire (il remplace le lancement avec `$env:PYTHONPATH = "src"` de la ligne S2-03). Le format de l'API ne change pas. |
 | v0.2 + revue #76 | Règle de verdict (§4.1) : « probablement légitime » exige en plus qu'aucune recommandation n'ait la priorité `high`. Le rapport LSASS devient une hypothèse : T1003.001 en confiance `low`, accès observé mais dump non confirmé, aucune règle Sigma citée, verdict « à investiguer ». Le format du rapport ne change pas ; contrat toujours en v0.2. |
 | v0.2 + S2-03 | Nouveau format d'alerte `source: "normalized"` (modèle `NormalizedAlert` de Khalid, `src/ingestion/models.py`) pour `/analyze` et `/retrieve` : validation stricte (`422` sinon), faits et `query_used` avec les noms normalisés, `missing_fields` repris dans `missing_evidence`. `/retrieve` accepte un champ `source` optionnel. Les formats `sysmon` et `json` ne changent pas. Lancement avec `$env:PYTHONPATH = "src"`. Contrat toujours en v0.2, approbation en attente. |
 | v0.2 + S3-07 | `POST /retrieve` implémenté avec un retriever factice (`RETRIEVER=fake`) : modèles `RetrieveRequest` / `RetrieveResponse`, champs inconnus refusés, nouvelle limite `MAX_QUERY_CHARS`, exemples générés. Contrat toujours en v0.2, approbation en attente. |

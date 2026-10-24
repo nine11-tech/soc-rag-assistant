@@ -22,10 +22,7 @@ So every analyst message is always followed by an answer or a clear error.
 import uuid
 from typing import Any
 
-try:  # imported as src.ui.conversation (tests)
-    from . import helpers
-except ImportError:  # imported by `streamlit run src/ui/app.py`
-    import helpers
+from . import helpers
 
 
 def reset(state) -> None:

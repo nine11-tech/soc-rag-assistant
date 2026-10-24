@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from src.api.main import app
-from src.api.schemas import Hypothesis, IncidentReport, Recommendation
+from api.main import app
+from api.schemas import Hypothesis, IncidentReport, Recommendation
 
 client = TestClient(app)
 

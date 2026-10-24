@@ -20,13 +20,13 @@ python -m venv .venv
 
 # 2. Installer les dépendances épinglées (requirements-dev.txt : outils de test des données)
 pip install -r requirements.txt -r requirements-dev.txt
+#    puis installer le projet une fois (src/ devient la racine des imports : api, ui, ingestion…)
+pip install -e .
 
 # 3. Lancer l'API (moteurs factices par défaut : PIPELINE=fake, RETRIEVER=fake)
-#    PYTHONPATH=src : l'API importe le modèle d'alerte normalisée (S2-03) sous le nom ingestion.models
-$env:PYTHONPATH = "src"
 $env:PIPELINE = "fake"
 $env:RETRIEVER = "fake"
-uvicorn src.api.main:app --reload
+uvicorn api.main:app --reload
 # Documentation interactive : http://127.0.0.1:8000/docs
 
 # 4. Dans un autre terminal (venv activé) : envoyer une alerte d'exemple
@@ -57,12 +57,11 @@ L'interface (`src/ui/app.py`) est un chat qui parle **uniquement** à l'API en H
 ```powershell
 # Terminal 1 — l'API
 .\.venv\Scripts\Activate.ps1
-$env:PYTHONPATH = "src"
 $env:PIPELINE = "fake"
 $env:RETRIEVER = "fake"
-uvicorn src.api.main:app --reload
+uvicorn api.main:app --reload
 
-# Terminal 2 — l'interface (n'importe pas ingestion : PYTHONPATH n'est pas nécessaire ici)
+# Terminal 2 — l'interface
 .\.venv\Scripts\Activate.ps1
 streamlit run src/ui/app.py
 # S'ouvre sur http://127.0.0.1:8501

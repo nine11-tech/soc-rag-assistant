@@ -2,8 +2,8 @@
 
 The schema itself lives in src/ingestion/models.py (SecOps team) and is the
 source of truth; this file never changes it. It is imported as
-`ingestion.models` (never `src.ingestion.models`), so `src/` must be on the
-Python path: run the API with  $env:PYTHONPATH = "src"  (decision D2).
+`ingestion.models` (never `src.ingestion.models`): src/ is the single import
+root, made importable once with `pip install -e .`.
 
 What this module does for `source: "normalized"`:
 - validate an alert with NormalizedAlert (invalid -> 422 in the API);
@@ -15,10 +15,10 @@ from typing import Any
 
 try:
     from ingestion.models import NetworkObservation, NormalizedAlert
-except ModuleNotFoundError as error:  # src/ is not on the Python path
+except ModuleNotFoundError as error:  # the project is not installed
     raise ModuleNotFoundError(
         "Cannot import 'ingestion.models' (normalized alert schema, S2-03). "
-        'Start the API with src/ on the path:  $env:PYTHONPATH = "src"'
+        "Install the project once from the repository root:  pip install -e ."
     ) from error
 
 # His field path -> the Sysmon field name used by FakePipeline / FakeRetriever.

@@ -3,8 +3,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from src.api.main import app
-from src.ui import conversation, helpers
+from api.main import app
+from ui import conversation, helpers
 
 
 @pytest.fixture
@@ -159,7 +159,7 @@ def test_clicked_suggestions_are_disabled():
 
 import json  # noqa: E402
 
-from src.ui.helpers import SAMPLES_DIR  # noqa: E402
+from ui.helpers import SAMPLES_DIR  # noqa: E402
 
 
 def sample_bytes(name: str) -> bytes:

@@ -28,8 +28,8 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-config --strict-markers -ra"
-# "." lets the API/UI tests import "src.api..."; "src" lets the data tests import "ingestion...".
-pythonpath = [".", "src"]
+# src/ is the single import root: api, ui, ingestion, knowledge_base.
+pythonpath = ["src"]
 testpaths = ["tests"]
 
 [tool.ruff]
@@ -46,6 +46,8 @@ disallow_incomplete_defs = true
 disallow_untyped_defs = true
 files = ["src", "tests"]
 mypy_path = "src"
+# Module names come from src/ only, so no file can be seen under two names.
+explicit_package_bases = true
 no_implicit_optional = true
 plugins = ["pydantic.mypy"]
 python_version = "3.11"

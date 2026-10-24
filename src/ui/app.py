@@ -27,11 +27,9 @@ import json
 
 import streamlit as st
 
-# `streamlit run src/ui/app.py` puts src/ui/ on the import path, so we can
-# import our own modules directly by their file name.
-import conversation
-import helpers
-import style
+# Our modules come from the `ui` package: src/ is the single import root
+# (made importable once with `pip install -e .`).
+from ui import conversation, helpers, style
 
 st.set_page_config(page_title="SOC Assistant", layout="wide")
 style.apply_style()

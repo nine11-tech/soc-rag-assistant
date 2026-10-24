@@ -27,7 +27,7 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
   - `retriever.py`: `Retriever` interface + `FakeRetriever` (deterministic keyword scoring, score 0 dropped);
     fake query builder from alert fields (S3-04 will replace it). `RetrieveRequest` refuses unknown fields.
   - `normalized.py`: bridge to Khalid's `NormalizedAlert` (S2-03, `src/ingestion/models.py`, never edited here).
-    Always import it as `ingestion.models`, never `src.ingestion` (tested). `source: "normalized"` = strict
+    Always import it as `ingestion.models`, never `src.ingestion` (tested: no `src.` import anywhere). `source: "normalized"` = strict
     validation (422), facts keep his field names, his `missing_fields` go into `missing_evidence`.
   - `fake_corpus.py`: real ATT&CK IDs + official names + all tactics, and NO Sigma entry (no rule ID is ever
     invented; `/retrieve` with `sources=["sigma"]` returns `[]`). Every source cited by `FakePipeline` must exist
@@ -54,13 +54,13 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
+pip install -e .   # once: src/ is the single import root (api, ui, ingestion, knowledge_base); no PYTHONPATH
 
 # Terminal 1 — API (http://127.0.0.1:8000/docs)
-$env:PYTHONPATH = "src"   # the API imports Khalid's model as ingestion.models (decision D2)
 $env:PIPELINE = "fake"
 $env:RETRIEVER = "fake"
-uvicorn src.api.main:app --reload
+uvicorn api.main:app --reload
 
 # Terminal 2 — UI (http://127.0.0.1:8501)
 streamlit run src/ui/app.py

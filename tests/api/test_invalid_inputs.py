@@ -15,9 +15,9 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from src.api import main
-from src.api.limits import RequestLimitsMiddleware, is_json_content_type, json_depth
-from src.api.settings import Settings, get_settings, load_settings, reload_settings
+from api import main
+from api.limits import RequestLimitsMiddleware, is_json_content_type, json_depth
+from api.settings import Settings, get_settings, load_settings, reload_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES_DIR = ROOT / "data" / "samples"

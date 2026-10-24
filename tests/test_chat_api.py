@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from src.api.chat import detect_topic
-from src.api.main import app
-from src.api.schemas import MAX_HISTORY_TURNS
-from src.api.settings import get_settings
+from api.chat import detect_topic
+from api.main import app
+from api.schemas import MAX_HISTORY_TURNS
+from api.settings import get_settings
 
 client = TestClient(app)
 
