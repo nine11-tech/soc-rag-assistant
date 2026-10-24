@@ -7,6 +7,7 @@ embeddings, perform retrieval, or infer technique mappings from log content.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -403,6 +404,34 @@ def load_manifest_source(path: Path) -> tuple[dict[str, Any], Path, Path]:
     return source, input_path, output_path
 
 
+def verify_source_checksum(source: dict[str, Any], input_path: Path) -> None:
+    """Verify the downloaded source against its pinned manifest SHA-256, if present."""
+    checksum = source.get("checksum")
+    if not isinstance(checksum, dict):
+        raise IngestionError("MITRE source manifest must contain a checksum object")
+    expected = checksum.get("official_release_asset_digest") or checksum.get(
+        "locally_downloaded_artifact_digest"
+    )
+    if expected is None:
+        raise IngestionError("MITRE source manifest has no pinned SHA-256 digest")
+    if not isinstance(expected, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", expected):
+        raise IngestionError("MITRE source manifest contains an invalid SHA-256 digest")
+
+    digest = hashlib.sha256()
+    try:
+        with input_path.open("rb") as source_file:
+            for chunk in iter(lambda: source_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError as exc:
+        raise IngestionError(f"Cannot checksum MITRE STIX input {input_path}: {exc}") from exc
+
+    actual = digest.hexdigest()
+    if actual.casefold() != expected.casefold():
+        raise IngestionError(
+            f"MITRE STIX SHA-256 mismatch for {input_path}: expected {expected}, got {actual}"
+        )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Normalize a pinned MITRE ATT&CK Enterprise STIX bundle to deterministic JSONL."
@@ -449,6 +478,8 @@ def main(argv: list[str] | None = None) -> int:
                 "data/manifest.yml "
                 "to that path, or pass --input PATH."
             )
+        if not args.input:
+            verify_source_checksum(source, input_path)
         version = args.version or str(source.get("version") or "") or None
         dataset_url = (
             args.source_url
