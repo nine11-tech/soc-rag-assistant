@@ -48,17 +48,32 @@ def test_benign_admin_script_from_task_scheduler():
     assert "Office" not in everything and "WINWORD" not in everything
 
 
-def test_lsass_access_is_credential_dumping_with_high_confidence():
+def test_lsass_access_is_only_a_low_confidence_hypothesis():
+    """Review #76: access to lsass.exe is a fact; a dump is NOT confirmed."""
     alert = sample_alert("sysmon_lsass_access.json")
     assert classify_alert(alert) == "lsass_access"
     report = analyze(alert)
     top = report.hypotheses[0]
     assert (top.mitre_id, top.mitre_name, top.confidence) == \
-        ("T1003.001", "OS Credential Dumping: LSASS Memory", "high")
-    assert "rundll32.exe" in report.summary.en and "0x1010" in report.summary.en
-    assert "comsvcs.dll" in report.summary.en
+        ("T1003.001", "OS Credential Dumping: LSASS Memory", "low")
+    assert "Possible credential-access activity" in top.justification.en
+    assert "CallTrace" not in top.evidence  # the call trace is not interpreted
+    # The summary states the access and says it does not prove a dump.
+    assert "rundll32.exe accessed the lsass.exe process with GrantedAccess 0x1010" in report.summary.en
+    assert "does not prove a memory dump" in report.summary.en
+    for word in ("credential theft", "matches", "comsvcs.dll"):
+        assert word not in report.summary.en
     facts = {f.field: f.value for f in report.observed_facts}
     assert facts["TargetImage"].endswith("lsass.exe") and facts["GrantedAccess"] == "0x1010"
+    # What would confirm it (Khalid's review): dump behaviour, active rights, call trace, dump file.
+    missing = " ".join(m.en for m in report.missing_evidence)
+    for needed in ("Confirmed dump behaviour", "really active", "Call trace", "Dump file"):
+        assert needed in missing
+    # No Sigma rule is cited as matched; no direct containment action.
+    assert [(s.type, s.id) for s in report.sources] == [("attack", "T1003.001")]
+    actions = " ".join(r.action.en for r in report.recommendations)
+    assert "Isolate" not in actions and "Reset the credentials" not in actions
+    assert report.recommendations[0].priority == "high"  # collect telemetry first
     assert all(r.requires_analyst_approval for r in report.recommendations)
 
 

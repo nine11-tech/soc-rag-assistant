@@ -43,7 +43,7 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
 
 | File | Expected result |
 | --- | --- |
-| `sysmon_lsass_access.json` | T1003.001, high confidence (malicious) |
+| `sysmon_lsass_access.json` | T1003.001, low confidence, needs investigation (access to LSASS, dump not confirmed) |
 | `sysmon_suspicious_powershell.json` | T1059.001, medium confidence (investigate) |
 | `sysmon_benign_admin.json` | T1059.001, low confidence, probably legitimate |
 | `sysmon_network_unknown.json` | abstained (insufficient evidence) |

@@ -292,7 +292,7 @@ Résultat pour chacun des 4 échantillons (tableau généré par le même script
 | Échantillon | Technique(s) | Confiance | `abstained` | Verdict (règle UI) | Sources |
 | --- | --- | --- | --- | --- | --- |
 | `sysmon_benign_admin.json` | T1059.001 | low | `false` | PROBABLEMENT LÉGITIME | attack:T1059.001 (fake-0) |
-| `sysmon_lsass_access.json` | T1003.001 | high | `false` | PROBABLEMENT MALVEILLANT | attack:T1003.001 (fake-0), sigma:FAKE-SIGMA-0002 (unverified) |
+| `sysmon_lsass_access.json` | T1003.001 | low | `false` | À INVESTIGUER | attack:T1003.001 (fake-0) |
 | `sysmon_network_unknown.json` | — | — | `true` | PREUVES INSUFFISANTES | — |
 | `sysmon_suspicious_powershell.json` | T1059.001 | medium | `false` | À INVESTIGUER | attack:T1059.001 (fake-0), sigma:FAKE-SIGMA-0001 (unverified) |
 <!-- fin: tableau-echantillons -->
@@ -1183,8 +1183,10 @@ Le verdict **n'est pas un champ du rapport** : l'interface le calcule à partir 
 | --- | --- | --- |
 | `abstained` est `true`, ou `hypotheses` est vide | PREUVES INSUFFISANTES | INSUFFICIENT EVIDENCE |
 | la confiance la plus haute est `high` | PROBABLEMENT MALVEILLANT | LIKELY MALICIOUS |
-| la confiance la plus haute est `low` **et** `benign_alternatives` n'est pas vide | PROBABLEMENT LÉGITIME | PROBABLY LEGITIMATE |
-| tous les autres cas (`medium`, ou `low` sans alternative bénigne) | À INVESTIGUER | NEEDS INVESTIGATION |
+| la confiance la plus haute est `low` **et** `benign_alternatives` n'est pas vide **et** aucune recommandation n'a la priorité `high` | PROBABLEMENT LÉGITIME | PROBABLY LEGITIMATE |
+| tous les autres cas (`medium`, `low` sans alternative bénigne, ou `low` avec une recommandation `high`) | À INVESTIGUER | NEEDS INVESTIGATION |
+
+Un rapport qui demande lui-même une vérification urgente (recommandation `high`) n'est jamais « probablement légitime », même en confiance faible : c'est le cas de l'accès à LSASS (`sysmon_lsass_access.json`), où l'accès est observé mais le dump n'est pas confirmé (revue de la PR #76).
 
 Même « probablement légitime », un verdict reste une aide : la décision appartient à l'analyste.
 
@@ -1482,6 +1484,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + revue #76 | Règle de verdict (§4.1) : « probablement légitime » exige en plus qu'aucune recommandation n'ait la priorité `high`. Le rapport LSASS devient une hypothèse : T1003.001 en confiance `low`, accès observé mais dump non confirmé, aucune règle Sigma citée, verdict « à investiguer ». Le format du rapport ne change pas ; contrat toujours en v0.2. |
 | v0.2 + S2-03 | Nouveau format d'alerte `source: "normalized"` (modèle `NormalizedAlert` de Khalid, `src/ingestion/models.py`) pour `/analyze` et `/retrieve` : validation stricte (`422` sinon), faits et `query_used` avec les noms normalisés, `missing_fields` repris dans `missing_evidence`. `/retrieve` accepte un champ `source` optionnel. Les formats `sysmon` et `json` ne changent pas. Lancement avec `$env:PYTHONPATH = "src"`. Contrat toujours en v0.2, approbation en attente. |
 | v0.2 + S3-07 | `POST /retrieve` implémenté avec un retriever factice (`RETRIEVER=fake`) : modèles `RetrieveRequest` / `RetrieveResponse`, champs inconnus refusés, nouvelle limite `MAX_QUERY_CHARS`, exemples générés. Contrat toujours en v0.2, approbation en attente. |
 | v0.2 + S2-12 | `abstention_reason` devient bilingue `{fr, en}` (ou `null`), comme les autres champs texte ; l'ancienne chaîne unique « FR / EN » est refusée (HTTP 422). Le contrat reste en v0.2 tant qu'il n'est pas approuvé. |

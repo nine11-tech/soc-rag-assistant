@@ -303,7 +303,7 @@ def test_triaged_samples_are_recorded_for_the_queue(api):
     state = new_state()
     analyze_sample(state, api, "sysmon_lsass_access.json")
     analyze_sample(state, api, "sysmon_network_unknown.json")
-    assert state["triaged"] == {"sysmon_lsass_access.json": "malicious",
+    assert state["triaged"] == {"sysmon_lsass_access.json": "investigate",
                                 "sysmon_network_unknown.json": "insufficient"}
     conversation.start_new(state)
     assert "sysmon_lsass_access.json" in state["triaged"]  # kept for the whole session

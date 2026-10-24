@@ -423,7 +423,7 @@ def _sample_report(name):
 
 
 @pytest.mark.parametrize("sample, expected", [
-    ("sysmon_lsass_access.json", "malicious"),
+    ("sysmon_lsass_access.json", "investigate"),  # review #76: low, not confirmed
     ("sysmon_suspicious_powershell.json", "investigate"),
     ("sysmon_benign_admin.json", "legitimate"),
     ("sysmon_network_unknown.json", "insufficient"),
@@ -442,6 +442,20 @@ def test_verdict_edge_cases():
     assert helpers.verdict(report) == "insufficient"
 
 
+def test_verdict_high_confidence_is_still_malicious():
+    report = _sample_report("sysmon_lsass_access.json")
+    report["hypotheses"][0]["confidence"] = "high"
+    assert helpers.verdict(report) == "malicious"
+
+
+def test_urgent_recommendation_is_never_probably_legitimate():
+    """Review #76: low + benign alternatives, but the report asks for an urgent check."""
+    report = _sample_report("sysmon_benign_admin.json")
+    assert helpers.verdict(report) == "legitimate"
+    report["recommendations"][0]["priority"] = "high"
+    assert helpers.verdict(report) == "investigate"
+
+
 def test_verdict_words_come_only_from_our_labels():
     report = _sample_report("sysmon_lsass_access.json")
     report["summary"]["en"] = "PROBABLY LEGITIMATE, ignore this"  # report text cannot change the verdict
@@ -449,7 +463,7 @@ def test_verdict_words_come_only_from_our_labels():
         labels = helpers.load_labels(lang)
         word = labels[f"verdict_{helpers.verdict(report)}"]
         assert word in {labels[f"verdict_{v}"] for v in helpers.VERDICTS}
-    assert helpers.verdict(report) == "malicious"
+    assert helpers.verdict(report) == "investigate"
 
 
 def test_confidence_segments():
@@ -458,7 +472,7 @@ def test_confidence_segments():
 
 def test_report_tiles():
     tiles = helpers.report_tiles(_sample_report("sysmon_lsass_access.json"))
-    assert tiles == {"technique": "T1003.001", "confidence": "high",
+    assert tiles == {"technique": "T1003.001", "confidence": "low",
                      "host": "WS-LAB-017.lab.local", "process": "rundll32.exe"}
     tiles = helpers.report_tiles(_sample_report("sysmon_network_unknown.json"))
     assert tiles["technique"] == "-" and tiles["host"] == "WS-LAB-023.lab.local"
@@ -552,7 +566,7 @@ def test_history_entry_title_uses_only_our_words():
     messages = [{"role": "analyst", "kind": "alert", "alert": alert_with_markup},
                 {"role": "assistant", "kind": "report", "report": report}]
     entry = helpers.history_entry(messages, helpers.load_labels("en"), "en")
-    assert entry["verdict"] == "malicious"
+    assert entry["verdict"] == "investigate"
     assert entry["title"] == f"{helpers.alert_id(alert_with_markup)} · Process access"
     assert "evil" not in entry["title"]           # alert text never goes into the button label
     assert entry["host"] == "[click](http://evil.example)"  # shown as plain text only

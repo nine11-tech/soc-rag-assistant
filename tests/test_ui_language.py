@@ -122,7 +122,7 @@ def test_abstention_reason_is_shown_in_one_language(page, language):
 # Expected verdict for each sample (CLAUDE.md), shown by the unchanged UI.
 EXPECTED_VERDICTS = {
     "sysmon_benign_admin.json": "legitimate",
-    "sysmon_lsass_access.json": "malicious",
+    "sysmon_lsass_access.json": "investigate",  # review #76
     "sysmon_network_unknown.json": "insufficient",
     "sysmon_suspicious_powershell.json": "investigate",
 }

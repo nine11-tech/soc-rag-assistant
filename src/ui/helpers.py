@@ -460,8 +460,12 @@ def verdict(report: dict[str, Any]) -> str:
     abstained                         -> insufficient  (grey)
     top confidence high               -> malicious     (red)
     top confidence medium             -> investigate   (amber)
-    low + benign alternatives listed  -> legitimate    (green)
+    low + benign alternatives listed
+        + no high-priority recommendation -> legitimate (green)
     anything else (low alone, odd)    -> investigate   (amber: a human must look)
+
+    A report that itself asks for an urgent (high-priority) check is never
+    "probably legitimate", even at low confidence (review #76, LSASS access).
     """
     if report.get("abstained") or not report.get("hypotheses"):
         return "insufficient"
@@ -469,7 +473,8 @@ def verdict(report: dict[str, Any]) -> str:
     top = max((h.get("confidence") for h in report["hypotheses"]), key=lambda c: order.get(c, 0))
     if top == "high":
         return "malicious"
-    if top == "low" and report.get("benign_alternatives"):
+    urgent = any(r.get("priority") == "high" for r in report.get("recommendations", []))
+    if top == "low" and report.get("benign_alternatives") and not urgent:
         return "legitimate"
     return "investigate"
 

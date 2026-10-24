@@ -184,62 +184,67 @@ class FakePipeline(Pipeline):
     # --- 0. LSASS memory access (credential dumping) -----------------------
 
     def _lsass_access(self, alert):
+        # Review #76: an access to lsass.exe is an observed fact, not a confirmed dump.
+        # The report states the access, keeps credential access as a LOW-confidence
+        # hypothesis, lists what would confirm it, and cites no Sigma rule (none was
+        # evaluated against this alert).
         source = _basename(_field(alert, "SourceImage")) or "?"
         access = _field(alert, "GrantedAccess")[:20] or "?"
         user = (_field(alert, "SourceUser") or _field(alert, "User"))[:MAX_NAME_CHARS] or "?"
-        trace = _field(alert, "CallTrace").lower()
-        dll = next((d for d in LSASS_DUMP_DLLS if d in trace), None)
-        via_fr = f" via {dll}" if dll else ""
-        via_en = f" through {dll}" if dll else ""
 
         return {
             "summary": BilingualText(
-                fr=f"{source} a ouvert la mémoire de lsass.exe (GrantedAccess {access}){via_fr} avec le compte {user}. "
-                   "Ce comportement correspond à un vol d'identifiants (dump de la mémoire LSASS).",
-                en=f"{source} opened the memory of lsass.exe (GrantedAccess {access}){via_en} with the account {user}. "
-                   "This behaviour matches credential theft (LSASS memory dump).",
+                fr=f"{source} a accédé au processus lsass.exe avec GrantedAccess {access} (compte {user}). "
+                   "Cet accès est compatible avec une tentative d'accès aux identifiants, mais ne prouve pas "
+                   "à lui seul un dump de la mémoire.",
+                en=f"{source} accessed the lsass.exe process with GrantedAccess {access} (account {user}). "
+                   "This access is compatible with a credential-access attempt, but on its own it does not "
+                   "prove a memory dump.",
             ),
             "hypotheses": [Hypothesis(
                 mitre_id="T1003.001",
                 mitre_name="OS Credential Dumping: LSASS Memory",
-                confidence="high",
+                confidence="low",
                 justification=BilingualText(
-                    fr=f"Un processus non système ({source}) lit la mémoire de lsass.exe avec un masque d'accès "
-                       f"typique des outils de dump ({access}){via_fr}.",
-                    en=f"A non-system process ({source}) reads lsass.exe memory with an access mask typical "
-                       f"of dumping tools ({access}){via_en}.",
+                    fr=f"Possible activité d'accès aux identifiants : un processus non système ({source}) a accédé "
+                       f"à lsass.exe (GrantedAccess {access}). Sans comportement de dump confirmé, c'est une "
+                       "hypothèse, pas une conclusion.",
+                    en=f"Possible credential-access activity: a non-system process ({source}) accessed lsass.exe "
+                       f"(GrantedAccess {access}). Without confirmed dump behaviour, this is a hypothesis, "
+                       "not a conclusion.",
                 ),
-                evidence=["SourceImage", "TargetImage", "GrantedAccess", "CallTrace"],
+                evidence=["SourceImage", "TargetImage", "GrantedAccess"],
             )],
             "potential_impact": BilingualText(
-                fr="Vol des identifiants (mots de passe, hachages NTLM, tickets Kerberos) des comptes connectés, "
-                   "permettant un mouvement latéral et une élévation de privilèges.",
-                en="Theft of the credentials (passwords, NTLM hashes, Kerberos tickets) of logged-on accounts, "
-                   "enabling lateral movement and privilege escalation.",
+                fr="Si un dump est confirmé : vol possible des identifiants des comptes connectés (mots de passe, "
+                   "hachages NTLM, tickets Kerberos). Non établi à ce stade.",
+                en="If a dump is confirmed: possible theft of the credentials of logged-on accounts (passwords, "
+                   "NTLM hashes, Kerberos tickets). Not established at this stage.",
             ),
             "recommendations": [
                 Recommendation(priority="high", action=BilingualText(
-                    fr="Isoler le poste du réseau après validation par un analyste.",
-                    en="Isolate the host from the network after analyst validation.")),
-                Recommendation(priority="high", action=BilingualText(
-                    fr="Réinitialiser les identifiants des comptes connectés à ce poste, en priorité les comptes à privilèges.",
-                    en="Reset the credentials of accounts logged on to this host, privileged accounts first.")),
-                Recommendation(priority="high", action=BilingualText(
-                    fr="Rechercher des connexions utilisant ces comptes sur d'autres machines (mouvement latéral).",
-                    en="Look for logons with these accounts on other machines (lateral movement).")),
+                    fr="Collecter la télémétrie associée avant toute conclusion : Sysmon Event ID 1 du processus "
+                       "source, Event ID 11 (fichier .dmp), alertes EDR.",
+                    en="Collect the related telemetry before concluding: Sysmon Event ID 1 of the source process, "
+                       "Event ID 11 (.dmp file), EDR alerts.")),
                 Recommendation(priority="medium", action=BilingualText(
-                    fr=f"Collecter l'arborescence des processus de {source} et tout fichier .dmp créé.",
-                    en=f"Collect the process tree of {source} and any .dmp file created.")),
+                    fr=f"Vérifier si {source} correspond à un outil IT ou de sécurité approuvé.",
+                    en=f"Check whether {source} is an approved IT or security tool.")),
+                Recommendation(priority="medium", action=BilingualText(
+                    fr="Si un dump est confirmé, escalader au niveau 2 pour décider du confinement et de la "
+                       "réinitialisation des identifiants.",
+                    en="If a dump is confirmed, escalate to L2 to decide on containment and credential reset.")),
             ],
             "missing_evidence": _items(
-                ("Ligne de commande du processus source (Sysmon Event ID 1)",
-                 "Command line of the source process (Sysmon Event ID 1)"),
-                ("Création d'un fichier de dump (Sysmon Event ID 11, fichier .dmp)",
-                 "Dump file creation (Sysmon Event ID 11, .dmp file)"),
-                ("Comptes connectés au poste à ce moment-là",
-                 "Accounts logged on to the host at that time"),
-                ("Signature et origine du binaire source",
-                 "Signature and origin of the source binary"),
+                ("Comportement de dump confirmé",
+                 "Confirmed dump behaviour"),
+                ("Droits d'accès effectivement actifs correspondant à une lecture de la mémoire "
+                 "(pas seulement le masque demandé)",
+                 "Access rights really active and matching a memory read (not only the requested mask)"),
+                ("Analyse de la pile d'appels (CallTrace) confirmant une fonction de dump",
+                 "Call trace (CallTrace) analysis confirming a dump function"),
+                ("Fichier de dump (Sysmon Event ID 11, .dmp) ou télémétrie associée (EDR, Event ID 1 du processus source)",
+                 "Dump file (Sysmon Event ID 11, .dmp) or related telemetry (EDR, Event ID 1 of the source process)"),
             ),
             "benign_alternatives": _items(
                 ("Dépannage documenté par l'IT avec un outil de dump (doit être tracé dans un ticket et approuvé)",
@@ -247,11 +252,7 @@ class FakePipeline(Pipeline):
                 ("Produit de sécurité qui analyse LSASS (normalement signé et autorisé)",
                  "Security product scanning LSASS (normally signed and allow-listed)"),
             ),
-            "sources": [
-                Source(type="attack", id="T1003.001", version="fake-0"),
-                # Placeholder: no real Sigma rule has been selected or verified yet.
-                Source(type="sigma", id="FAKE-SIGMA-0002", version="unverified"),
-            ],
+            "sources": [Source(type="attack", id="T1003.001", version="fake-0")],
             "abstained": False,
             "abstention_reason": None,
         }
