@@ -28,6 +28,9 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-config --strict-markers -ra"
+# Print the stack of every thread when one test runs longer than 60 s (review #76).
+# The hard stop after 300 s is in tests/conftest.py.
+faulthandler_timeout = 60
 # src/ is the single import root: api, ui, ingestion, knowledge_base.
 pythonpath = ["src"]
 testpaths = ["tests"]

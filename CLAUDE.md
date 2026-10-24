@@ -83,7 +83,9 @@ mypy src tests
 - The UI shows one language at a time (FR or EN); every label comes from the locale files.
 - All colours come from `PALETTE` in `style.py`; verdict/severity words only from the fixed mapping.
 - Fake/synthetic data only. Python 3.11+, simple commented code.
-- Keep all tests passing (`pytest`).
+- Keep all tests passing (`pytest`). No test may hang: `faulthandler_timeout = 60` prints thread stacks,
+  `tests/conftest.py` stops the run after 300 s (`TEST_HARD_STOP_SECONDS`). Never start a real server,
+  subprocess or network call in a test.
 
 ## Git
 
