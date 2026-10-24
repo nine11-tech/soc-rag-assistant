@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nine11-tech.example/schemas/sigma-rule-manifest.schema.json",
+  "title": "Verified Sigma rule selection manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifest_schema_version",
+    "ticket",
+    "selection_date",
+    "purpose",
+    "source",
+    "attack_tag_validation",
+    "selection_policy",
+    "rules"
+  ],
+  "properties": {
+    "manifest_schema_version": {"const": 1},
+    "ticket": {"const": "S2-05"},
+    "selection_date": {"type": "string", "format": "date"},
+    "purpose": {"type": "string", "minLength": 1},
+    "source": {
+      "type": "object",
+      "required": ["source_id", "repository_url", "revision", "revision_type", "inherited_license", "license_url", "license_sha256", "individual_rule_license_present", "verification_status"]
+    },
+    "attack_tag_validation": {
+      "type": "object",
+      "required": ["corpus", "corpus_version", "corpus_sha256", "status", "warning"]
+    },
+    "selection_policy": {
+      "type": "object",
+      "required": ["allowed_statuses", "rule_content_committed", "match_claim_requires_rule_evaluation", "technique_claim_requires_independent_alert_evidence"]
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 5,
+      "items": {"$ref": "#/$defs/rule"}
+    }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scenario_id",
+        "scenario",
+        "rule_id",
+        "title",
+        "source_path",
+        "source_url",
+        "source_sha256",
+        "status",
+        "level",
+        "created",
+        "modified",
+        "logsource",
+        "required_fields",
+        "upstream_attack_technique_ids",
+        "attack_tags_are_evidence",
+        "verification_status",
+        "scenario_fit",
+        "current_fixture_result",
+        "limitations"
+      ],
+      "properties": {
+        "scenario_id": {"type": "string", "pattern": "^SC-0[1-5]$"},
+        "scenario": {"type": "string", "minLength": 1},
+        "rule_id": {"type": "string", "format": "uuid"},
+        "title": {"type": "string", "minLength": 1},
+        "source_path": {"type": "string", "pattern": "^rules/windows/.+\\.yml$"},
+        "source_url": {"type": "string", "format": "uri"},
+        "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "status": {"enum": ["stable", "test"]},
+        "level": {"enum": ["low", "medium", "high", "critical"]},
+        "created": {"type": "string", "format": "date"},
+        "modified": {"type": "string", "format": "date"},
+        "logsource": {"type": "object", "minProperties": 2},
+        "required_fields": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "upstream_attack_technique_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"}},
+        "attack_tags_are_evidence": {"const": false},
+        "verification_status": {"const": "verified_candidate_not_executed"},
+        "scenario_fit": {"type": "string", "minLength": 1},
+        "current_fixture_result": {"enum": ["not_evaluated_as_match", "known_non_match", "incompatible_logsource"]},
+        "limitations": {"type": "array", "minItems": 2, "items": {"type": "string", "minLength": 1}}
+      }
+    }
+  }
+}
