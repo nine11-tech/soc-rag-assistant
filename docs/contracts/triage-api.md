@@ -1291,7 +1291,7 @@ Modèle `RetrieveResponse` :
 | --- | --- | --- |
 | `query_used` | chaîne | le texte réellement recherché (la requête doit rester explicable, S3-04) |
 | `corpus_version` | chaîne | version du corpus indexé (même valeur que `pipeline_version.corpus_version`) |
-| `attack_version` | chaîne ou `null` | version ATT&CK figée (ex. `"v17"`), `null` tant qu'elle n'est pas choisie (Q1) |
+| `attack_version` | chaîne ou `null` | version ATT&CK du corpus indexé : `"20.0"` pour le corpus S2-06 (`data/manifest.yml`) ; `null` avec le retriever factice, dont le corpus n'est pas l'export S2-06 |
 | `results` | liste de `RetrieveResult` | résultats classés, **le meilleur en premier** ; liste vide si rien ne correspond |
 
 `RetrieveResult` :
@@ -1306,7 +1306,7 @@ Modèle `RetrieveResponse` :
 | `score` | nombre | pertinence (voir 8.4) |
 | `snippet` | chaîne | court extrait du document indexé |
 | `tags` | liste de chaînes | **toutes** les tactiques ATT&CK de la technique (ex. `T1053.005` : `execution`, `persistence`, `privilege-escalation`), ou les étiquettes Sigma (`attack.t1059.001`…) |
-| `link` | chaîne ou `null` | lien **autorisé** uniquement. ATT&CK : la page officielle, avec une barre oblique pour une sous-technique (`T1059.001` → `https://attack.mitre.org/techniques/T1059/001/`). Sigma : `null` tant que le dépôt n'est pas choisi (Q2) |
+| `link` | chaîne ou `null` | lien **autorisé** uniquement. ATT&CK : la page officielle, avec une barre oblique pour une sous-technique (`T1059.001` → `https://attack.mitre.org/techniques/T1059/001/`). Sigma : `null` pour l'instant ; le lien autorisé sera le `source_url` de la règle dans `data/sigma/manifest.yml` (dépôt SigmaHQ au commit `f083329`, S2-05), quand une règle aura été évaluée |
 | `verification_status` | chaîne ou `null` | Sigma uniquement (S2-05) : `"verified"` ou `"unverified"` ; `null` pour ATT&CK |
 | `limitations` | chaîne ou `null` | Sigma uniquement (S2-05) : limites connues de la règle ; `null` pour ATT&CK |
 
@@ -1403,8 +1403,8 @@ Un résultat de `/retrieve` porte les trois mêmes champs `type`, `id`, `version
 
 Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py`](../../src/api/fake_corpus.py)), qui couvre nos 4 échantillons et les 5 scénarios de [`docs/scenarios/catalogue-scenarios.md`](../scenarios/catalogue-scenarios.md) (tableau généré par le script) :
 
-- ATT&CK : uniquement de **vrais** identifiants, avec leur nom officiel et toutes leurs tactiques. La liste a été écrite à la main : elle doit être vérifiée par l'équipe data sur la version d'ATT&CK qui sera figée (Q1, Q13). Les extraits sont nos propres descriptions courtes, pas des copies d'ATT&CK.
-- Sigma : **aucune entrée**. Aucun identifiant de règle n'est inventé ; une recherche avec `sources: ["sigma"]` est valide et renvoie `results: []`. Une correspondance Sigma n'est jamais une détection (S3-03).
+- ATT&CK : uniquement de **vrais** identifiants, avec leur nom officiel et toutes leurs tactiques. ATT&CK Enterprise est figé en **v20.0** par S2-06 ([`data/manifest.yml`](../../data/manifest.yml) : SHA-256 vérifié, 706 techniques et sous-techniques actives). Ce petit sous-ensemble a été choisi à la main pour le retriever factice et **n'a pas encore été comparé** à l'export v20.0 (non versionné) ; d'où `attack_version: null` (Q13). Les extraits sont nos propres descriptions courtes, pas des copies d'ATT&CK.
+- Sigma : **aucune entrée**. S2-05 a sélectionné 5 candidates SigmaHQ ([`data/sigma/manifest.yml`](../../data/sigma/manifest.yml), commit `f083329`), mais aucune n'a été évaluée sur nos alertes (`verified_candidate_not_executed`) : le moteur factice n'en cite donc aucune. Aucun identifiant de règle n'est inventé ; une recherche avec `sources: ["sigma"]` est valide et renvoie `results: []`. Une correspondance Sigma n'est jamais une détection (S3-03).
 
 <!-- debut: tableau-corpus -->
 | Type | ID | Nom ou titre | Tactiques ATT&CK / étiquettes Sigma | `version` | Statut | Lien |
@@ -1425,8 +1425,8 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | # | Question | Pour qui | Lien |
 | --- | --- | --- | --- |
-| Q1 | Quelle version d'ATT&CK Enterprise figer pour le corpus et le benchmark (et donc `attack_version`, `Source.version`) ? | SecOps & KB | S2-06 |
-| Q2 | ChromaDB ou Qdrant ? Le choix fixe la mesure de distance, donc l'échelle du score. Quel dépôt Sigma sert de lien autorisé ? | ML, SecOps & KB | S3-01, S2-05, S3-03 |
+| Q1 | ~~Quelle version d'ATT&CK Enterprise figer ?~~ **Répondu : v20.0** (S2-06, `data/manifest.yml`, SHA-256 vérifié). Reste : passer `Source.version` de `"fake-0"` à la vraie version quand le pipeline réel lira l'export S2-06. | SecOps & KB | S2-06 |
+| Q2 | ChromaDB ou Qdrant ? Le choix fixe la mesure de distance, donc l'échelle du score. (Dépôt Sigma : **répondu**, SigmaHQ au commit `f083329`, S2-05.) | ML | S3-01 |
 | Q3 | Le score de `/retrieve` n'a pas encore d'échelle stable : quel seuil « aucune source suffisante », et doit-on renvoyer un score normalisé (0 à 1) ? | ML | S3-06 |
 | Q4 | Cinq scénarios sont prévus, mais il n'existe que 4 échantillons : SC-01 PowerShell (`sysmon_suspicious_powershell.json`, `sysmon_benign_admin.json`), SC-02 LSASS (`sysmon_lsass_access.json`) ; SC-03 tâche planifiée et SC-05 altération des défenses n'ont **aucun** échantillon ; SC-04 n'a que le cas « réseau inconnu » (abstention). Qui fournit les alertes manquantes (et les 20 du benchmark) ? | SecOps & KB | S2-04, S5 |
 | Q5 | `/chat` reçoit **le rapport complet** à chaque question (l'API ne stocke rien). Passer plus tard à un `report_id` imposerait un stockage côté serveur. On garde ce choix ? | Développement, ML | S4-07 |
@@ -1437,13 +1437,14 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 | Q10 | Le schéma d'alerte normalisée (S2-03) n'existe pas encore : à quelle date sera-t-il prêt pour mettre à jour la section 3 ? | SecOps & KB | S2-03 |
 | Q11 | `/retrieve` renvoie `422 invalid_alert` même quand la requête ne contient pas d'alerte (ex. `top_k` hors limites). Ajouter un code plus général `invalid_request` en v0.3 ? | Développement | S3-07 |
 | Q12 | `/retrieve` refuse les champs inconnus ; les autres routes les ignorent. Les refuser partout en v0.3 ? | Développement, ML | S3-07 |
-| Q13 | Le corpus factice (identifiants, noms officiels, tactiques ATT&CK) a été écrit à la main : à vérifier sur la version d'ATT&CK figée (Q1), puis à remplacer par le corpus S2-06. | SecOps & KB | S2-06 |
+| Q13 | Le corpus factice (10 identifiants, noms officiels, tactiques) a été choisi à la main : à comparer à l'export ATT&CK v20.0 de S2-06, puis à remplacer par cet export quand le retriever réel (S3-01) existera. | SecOps & KB, ML | S2-06, S3-01 |
 | Q14 | **Demande à Khalid (décision D1)** : passer `src/ingestion/__init__.py` et `sysmon.py` en imports relatifs (`from .models import …`), pour que l'API puisse importer `ingestion` sans `PYTHONPATH=src`. | SecOps & KB | S2-03 |
 | Q15 | Ajouter au modèle normalisé les champs de l'accès à un processus (Sysmon Event ID 10 : `target_image`, `granted_access`, `call_trace`) ? Sans eux, le scénario SC-02 (LSASS) ne peut pas être décrit. | SecOps & KB | S2-03, SC-02 |
 | Q16 | Ajouter `parent_command_line` (scénario SC-03 tâche planifiée, scripts d'administration) et `hashes` ? | SecOps & KB | S2-03 |
 | Q17 | Le livrable S2-03 annonçait `docs/contracts/alert-schema.json` : le modèle Pydantic (et son schéma JSON généré en section 3.2) suffit-il ? | SecOps & KB | S2-03 |
 | Q18 | Format d'entrée de l'API : Sysmon « à plat » (nos échantillons) ou JSON d'événement Windows (`Event.System` / `EventData`, lu par `src/ingestion/sysmon.py`) ? Qui convertit les 4 échantillons ? | SecOps & KB, Développement | S2-04 |
 | Q19 | Le nom du champ parent est `parent_image` dans le modèle (la carte S2-03 disait `parent`) : à confirmer. Ce contrat suit le modèle. | SecOps & KB | S2-03 |
+| Q20 | `data/manifest.yml` (source `sigmahq_sigma`) indique encore « No individual rule selected yet » / `rules_not_selected`, alors que `data/sigma/manifest.yml` (S2-05) liste 5 règles sélectionnées. À aligner par l'équipe data (fichier non modifié ici). | SecOps & KB | S2-05 |
 
 ## 10. Historique des versions
 

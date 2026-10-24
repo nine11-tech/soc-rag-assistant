@@ -2,11 +2,17 @@
 
 Rules (checked by tests/api/test_retrieve.py):
 - ATT&CK entries use REAL technique ids with their official names and ALL
-  their tactics. The list was written by hand: the data team must check it
-  against the ATT&CK version that will be frozen (open question Q1).
+  their tactics. ATT&CK is frozen at v20.0 by S2-06 (data/manifest.yml,
+  SHA-256 verified). This small subset was picked by hand for the fake
+  retriever and has NOT yet been checked against the v20.0 export (the
+  export is not committed). The real retriever (S3-01) will read the S2-06
+  export instead of this file.
 - Snippets are our own short descriptions, not text copied from ATT&CK.
-- There is NO Sigma entry: no rule ID is invented. /retrieve with
-  sources=["sigma"] returns no result. A Sigma match is never a detection (S3-03).
+- There is NO Sigma entry: no rule ID is invented. S2-05 selected 5 SigmaHQ
+  candidates (data/sigma/manifest.yml, commit f083329), but none has been
+  evaluated against our alerts (verified_candidate_not_executed), so nothing
+  here cites them. /retrieve with sources=["sigma"] returns no result.
+  A Sigma tag or match is never a detection (S3-03).
 - `keywords` (lowercase text -> weight) are used only by the fake scoring.
   They cover our 4 samples and the 5 scenarios of docs/scenarios/catalogue-scenarios.md.
   Port keywords are written "port: 443" so they match both the Sysmon label
@@ -17,7 +23,8 @@ so every report citation can be found here.
 """
 
 CORPUS_VERSION = "fake-0"
-ATTACK_VERSION = None  # not frozen yet (open question Q1)
+# None: this corpus is not the S2-06 export, so it does not claim the frozen v20.0.
+ATTACK_VERSION = None
 
 ATTACK_TECHNIQUES = [
     {

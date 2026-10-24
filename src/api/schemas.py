@@ -273,7 +273,7 @@ class RetrieveResult(BaseModel):
             if self.verification_status is None:
                 raise ValueError("Sigma result needs a verification_status")
             if self.link is not None:
-                raise ValueError("no permitted Sigma link yet (open question Q2)")
+                raise ValueError("Sigma links are not enabled yet: no rule has been evaluated (S2-05)")
         return self
 
     def as_source(self) -> Source:
@@ -286,7 +286,8 @@ class RetrieveResponse(BaseModel):
 
     query_used: str          # the text really searched (explainable query)
     corpus_version: str
-    attack_version: str | None = None  # frozen ATT&CK version, None until chosen (Q1)
+    # ATT&CK version of the indexed corpus ("20.0" for the S2-06 export); None for the fake corpus.
+    attack_version: str | None = None
     results: list[RetrieveResult]
 
     @model_validator(mode="after")
