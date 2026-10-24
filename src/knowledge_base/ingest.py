@@ -55,24 +55,31 @@ def load_stix_bundle(path: Path) -> dict[str, Any]:
 def _external_attack_id(obj: dict[str, Any]) -> str:
     references = obj.get("external_references", [])
     if not isinstance(references, list):
-        raise IngestionError(f"{obj.get('id', '<unknown STIX object>')}: external_references must be an array")
-    ids = {
-        ref.get("external_id")
-        for ref in references
-        if isinstance(ref, dict)
-        and isinstance(ref.get("source_name"), str)
-        and ref["source_name"].casefold() == "mitre-attack"
-        and isinstance(ref.get("external_id"), str)
-    }
-    ids.discard(None)
+        raise IngestionError(
+            f"{obj.get('id', '<unknown STIX object>')}: external_references must be an array"
+        )
+    ids: set[str] = set()
+    for ref in references:
+        if not isinstance(ref, dict):
+            continue
+        source_name = ref.get("source_name")
+        external_id = ref.get("external_id")
+        if (
+            isinstance(source_name, str)
+            and source_name.casefold() == "mitre-attack"
+            and isinstance(external_id, str)
+        ):
+            ids.add(external_id)
     if len(ids) != 1:
         raise IngestionError(
-            f"{obj.get('id', '<unknown STIX object>')}: expected exactly one MITRE ATT&CK external_id; found {sorted(ids)}"
+            f"{obj.get('id', '<unknown STIX object>')}: expected exactly one MITRE ATT&CK "
+            f"external_id; found {sorted(ids)}"
         )
     attack_id = next(iter(ids))
     if not ATTACK_ID_RE.fullmatch(attack_id):
         raise IngestionError(
-            f"{obj.get('id', '<unknown STIX object>')}: malformed MITRE ATT&CK technique ID {attack_id!r}"
+            f"{obj.get('id', '<unknown STIX object>')}: malformed MITRE ATT&CK technique ID "
+            f"{attack_id!r}"
         )
     return attack_id
 
@@ -84,10 +91,16 @@ def _reference_records(obj: dict[str, Any]) -> list[dict[str, str | None]]:
             continue
         result.append(
             {
-                "source_name": ref.get("source_name") if isinstance(ref.get("source_name"), str) else "",
-                "external_id": ref.get("external_id") if isinstance(ref.get("external_id"), str) else None,
+                "source_name": ref.get("source_name")
+                if isinstance(ref.get("source_name"), str)
+                else "",
+                "external_id": ref.get("external_id")
+                if isinstance(ref.get("external_id"), str)
+                else None,
                 "url": ref.get("url") if isinstance(ref.get("url"), str) else None,
-                "description": ref.get("description") if isinstance(ref.get("description"), str) else None,
+                "description": ref.get("description")
+                if isinstance(ref.get("description"), str)
+                else None,
             }
         )
     return sorted(
@@ -106,7 +119,9 @@ def _tactic_records(
 ) -> list[dict[str, str | None]]:
     phases = obj.get("kill_chain_phases", [])
     if not isinstance(phases, list):
-        raise IngestionError(f"{obj.get('id', '<unknown STIX object>')}: kill_chain_phases must be an array")
+        raise IngestionError(
+            f"{obj.get('id', '<unknown STIX object>')}: kill_chain_phases must be an array"
+        )
     records: dict[str, dict[str, str | None]] = {}
     for phase in phases:
         if not isinstance(phase, dict):
@@ -138,7 +153,12 @@ def _build_tactic_lookup(objects: list[Any]) -> dict[str, list[dict[str, str | N
             continue
         short_name = obj.get("x_mitre_shortname")
         name = obj.get("name")
-        if not isinstance(short_name, str) or not short_name or not isinstance(name, str) or not name:
+        if (
+            not isinstance(short_name, str)
+            or not short_name
+            or not isinstance(name, str)
+            or not name
+        ):
             continue
         tactic_ids: set[str] = set()
         refs = obj.get("external_references", [])
@@ -177,13 +197,18 @@ def _parent_relationships(
         child_stix_id, parent_stix_id = obj.get("source_ref"), obj.get("target_ref")
         if child_stix_id not in attack_id_by_stix_id or parent_stix_id not in attack_id_by_stix_id:
             continue
-        child_id, parent_id = attack_id_by_stix_id[child_stix_id], attack_id_by_stix_id[parent_stix_id]
+        child_id, parent_id = (
+            attack_id_by_stix_id[child_stix_id],
+            attack_id_by_stix_id[parent_stix_id],
+        )
         if "." not in child_id or "." in parent_id:
             raise IngestionError(
                 f"Malformed subtechnique-of relationship: {child_id!r} -> {parent_id!r}"
             )
         if child_id in parents and parents[child_id] != parent_id:
-            raise IngestionError(f"Conflicting parent techniques for {child_id}: {parents[child_id]} and {parent_id}")
+            raise IngestionError(
+                f"Conflicting parent techniques for {child_id}: {parents[child_id]} and {parent_id}"
+            )
         parents[child_id] = parent_id
     return parents
 
@@ -263,7 +288,9 @@ def normalize_attack_patterns(
                 "parent_technique_id": None,
                 "detection_guidance": detection,
                 "references": _reference_records(obj),
-                "attack_url": "https://attack.mitre.org/techniques/" + quote(attack_id.replace(".", "/")) + "/",
+                "attack_url": "https://attack.mitre.org/techniques/"
+                + quote(attack_id.replace(".", "/"))
+                + "/",
                 "source": {
                     "name": "MITRE ATT&CK Enterprise",
                     "version": version,
@@ -286,7 +313,8 @@ def normalize_attack_patterns(
             record["parent_technique_id"] = parent_id
         elif record["is_subtechnique"] and record["active"]:
             raise IngestionError(
-                f"{record['attack_id']}: sub-technique has no resolvable subtechnique-of parent relationship"
+                f"{record['attack_id']}: sub-technique has no resolvable subtechnique-of "
+                "parent relationship"
             )
 
     patterns.sort(key=lambda record: record["attack_id"])
@@ -311,7 +339,12 @@ def write_jsonl_atomic(path: Path, records: list[dict[str, Any]]) -> None:
     temp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", newline="\n", dir=path.parent, prefix=f".{path.name}.", delete=False
+            "w",
+            encoding="utf-8",
+            newline="\n",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            delete=False,
         ) as temporary:
             temp_path = Path(temporary.name)
             temporary.write(content)
@@ -329,7 +362,9 @@ def load_manifest_source(path: Path) -> tuple[dict[str, Any], Path, Path]:
     try:
         import yaml
     except ImportError as exc:  # pragma: no cover - covered by CLI error path in minimal installs
-        raise IngestionError("PyYAML is required to read data/manifest.yml; install requirements.txt") from exc
+        raise IngestionError(
+            "PyYAML is required to read data/manifest.yml; install requirements.txt"
+        ) from exc
     try:
         manifest = yaml.safe_load(path.read_text(encoding="utf-8"))
     except OSError as exc:
@@ -342,9 +377,15 @@ def load_manifest_source(path: Path) -> tuple[dict[str, Any], Path, Path]:
     if not isinstance(pipeline, dict):
         raise IngestionError("Source manifest must contain a 'pipeline' object")
     source_id = pipeline.get("mitre_source_id")
-    sources = [source for source in manifest["sources"] if isinstance(source, dict) and source.get("source_id") == source_id]
+    sources = [
+        source
+        for source in manifest["sources"]
+        if isinstance(source, dict) and source.get("source_id") == source_id
+    ]
     if len(sources) != 1:
-        raise IngestionError(f"Manifest must contain exactly one source with source_id {source_id!r}")
+        raise IngestionError(
+            f"Manifest must contain exactly one source with source_id {source_id!r}"
+        )
     source = sources[0]
     local_path = source.get("expected_local_storage_path")
     if not isinstance(local_path, str) or not local_path:
@@ -366,12 +407,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Normalize a pinned MITRE ATT&CK Enterprise STIX bundle to deterministic JSONL."
     )
-    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="source manifest YAML")
-    parser.add_argument("--input", type=Path, help="STIX JSON bundle (overrides manifest local path)")
-    parser.add_argument("--output", type=Path, help="JSONL output path (overrides manifest output path)")
+    parser.add_argument(
+        "--manifest", type=Path, default=DEFAULT_MANIFEST, help="source manifest YAML"
+    )
+    parser.add_argument(
+        "--input", type=Path, help="STIX JSON bundle (overrides manifest local path)"
+    )
+    parser.add_argument(
+        "--output", type=Path, help="JSONL output path (overrides manifest output path)"
+    )
     parser.add_argument("--version", help="source release version (defaults to manifest version)")
     parser.add_argument("--source-url", help="source URL for a custom --input bundle")
-    parser.add_argument("--include-inactive", action="store_true", help="include revoked/deprecated records with flags")
+    parser.add_argument(
+        "--include-inactive",
+        action="store_true",
+        help="include revoked/deprecated records with flags",
+    )
     return parser
 
 
@@ -383,14 +434,19 @@ def main(argv: list[str] | None = None) -> int:
         input_path = args.input or manifest_input
         output_path = args.output or manifest_output
         if args.input and not args.version:
-            raise IngestionError("When overriding --input, pass --version to keep source provenance accurate")
+            raise IngestionError(
+                "When overriding --input, pass --version to keep source provenance accurate"
+            )
         if args.input and not args.source_url:
-            raise IngestionError("When overriding --input, pass --source-url to keep source provenance traceable")
+            raise IngestionError(
+                "When overriding --input, pass --source-url to keep source provenance traceable"
+            )
         if input_path.resolve() == output_path.resolve():
             raise IngestionError("Input and output paths must differ")
         if not input_path.is_file():
             raise IngestionError(
-                f"MITRE STIX input not found: {input_path}. Download the pinned release in data/manifest.yml "
+                f"MITRE STIX input not found: {input_path}. Download the pinned release in "
+                "data/manifest.yml "
                 "to that path, or pass --input PATH."
             )
         version = args.version or str(source.get("version") or "") or None
@@ -407,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
             include_inactive=args.include_inactive,
         )
         write_jsonl_atomic(output_path, all_records)
-        counts = Counter()
+        counts: Counter[str] = Counter()
         for obj in bundle["objects"]:
             if isinstance(obj, dict) and obj.get("type") == "attack-pattern":
                 counts["attack_patterns"] += 1
@@ -415,7 +471,10 @@ def main(argv: list[str] | None = None) -> int:
                     counts["revoked"] += 1
                 if _is_true(obj.get("x_mitre_deprecated")):
                     counts["deprecated"] += 1
-        print(f"Source: {source.get('descriptive_name', source.get('source_id'))} {version or ''}".rstrip())
+        print(
+            "Source: "
+            f"{source.get('descriptive_name', source.get('source_id'))} {version or ''}".rstrip()
+        )
         print(f"Input: {input_path}")
         print(f"Output: {output_path}")
         print(f"ATT&CK attack-pattern objects: {counts['attack_patterns']}")
