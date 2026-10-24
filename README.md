@@ -4,10 +4,7 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 ## État du projet
 
-Le cadrage du **Sprint 1 — Phase 1 : Security Understanding** est conservé dans
-`docs/`. Le Sprint 2 débute avec le schéma Pydantic d'alerte normalisée et ses
-fixtures synthétiques (`S2-03`). Aucun pipeline RAG, service API, modèle ou jeu
-de données privé n'est installé ou implémenté à ce stade.
+**Sprint 2 — préparation des données / fondation de la base de connaissances.** Le dépôt conserve le cadrage de Sprint 1, ajoute le schéma Pydantic d'alerte normalisée et son parseur Sysmon (`S2-03`/`S2-04`), ainsi qu'une ADR, un manifeste versionné des sources et un normaliseur hors ligne du corpus ATT&CK Enterprise en JSONL (`S2-01`/`S2-02`/`S2-06`). Aucun modèle, embedding, recherche vectorielle, service API, interface ou jeu de données privé n'est installé ou implémenté.
 
 ## Finalité
 
@@ -17,7 +14,7 @@ Le projet vise à concevoir un assistant pour analystes SOC de niveau 1. À part
 
 `alerte brute → parsing/normalisation → recherche de connaissances → génération ancrée → validation déterministe → rapport structuré → revue analyste`
 
-La réalisation de ce flux est planifiée ultérieurement ; le présent Sprint documente seulement son cadrage de sécurité.
+La réalisation du flux complet est planifiée ultérieurement. Le normaliseur ATT&CK actuel prépare des records traçables ; il ne réalise pas de recherche ni de génération.
 
 ## Documentation
 
@@ -28,7 +25,11 @@ La réalisation de ce flux est planifiée ultérieurement ; le présent Sprint d
 - [Risques et décisions](docs/cadrage/risques-et-decisions.md).
 - [Catalogue des scénarios](docs/scenarios/catalogue-scenarios.md).
 - [Protocole d'évaluation](docs/evaluation/protocole-evaluation.md).
+- [Guide d'annotation](docs/evaluation/annotation-guide.md) et [protocole de benchmark v1](docs/evaluation/protocole-v1.md).
 - [Sources de référence](docs/references/sources.md).
+- [ADR-001 — cadrage MVP](docs/decisions/ADR-001-cadrage.md) — décisions documentées, propositions et validations en attente.
+- [Manifeste des sources](data/manifest.yml) — révisions, provenance, licences, formats et contraintes.
+- [Ingestion ATT&CK Enterprise](src/knowledge_base/README.md) — téléchargement épinglé, validation et export JSONL.
 
 ## Équipe — répartition alignée sur le sujet
 

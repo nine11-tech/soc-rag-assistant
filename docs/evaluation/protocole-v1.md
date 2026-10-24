@@ -1,9 +1,9 @@
 # Protocole d’évaluation — baseline v1
 
-Projet : SOC Assistant with RAG and MITRE ATT&CK  
-Ticket : S2-14 — Sprint 2  
-Responsable prévu : Hamza LAHBAL — Red Team, QA & MLOps  
-Version : 0.1 — 20 octobre 2026  
+Projet : SOC Assistant with RAG and MITRE ATT&CK<br>
+Ticket : S2-14 — Sprint 2<br>
+Responsable prévu : Hamza LAHBAL — Red Team, QA & MLOps<br>
+Version : 0.1 — 20 octobre 2026<br>
 Statut : proposition à valider par l’équipe et l’encadrant ; aucune campagne exécutée.
 
 ## 1. Objectif

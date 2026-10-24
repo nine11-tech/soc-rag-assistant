@@ -1,9 +1,9 @@
 # Guide d’annotation des alertes de référence
 
-Projet : SOC Assistant with RAG and MITRE ATT&CK  
-Ticket : S2-08 — Sprint 2  
-Responsable prévu : Hamza LAHBAL — Red Team, QA & MLOps  
-Version : 0.1 — 20 octobre 2026  
+Projet : SOC Assistant with RAG and MITRE ATT&CK<br>
+Ticket : S2-08 — Sprint 2<br>
+Responsable prévu : Hamza LAHBAL — Red Team, QA & MLOps<br>
+Version : 0.1 — 20 octobre 2026<br>
 Statut : proposition rédigée, exemples synthétiques annotés, revue humaine en attente.
 
 ## 1. Objectif et périmètre
