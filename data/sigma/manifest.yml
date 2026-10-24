@@ -44,7 +44,10 @@ rules:
     logsource:
       product: windows
       category: process_creation
-    required_fields: [Image, OriginalFileName, CommandLine]
+    required_fields: [CommandLine]
+    alternative_fields:
+      - [Image, OriginalFileName]
+    filter_only_fields: []
     upstream_attack_technique_ids: [T1059.001]
     attack_tags_are_evidence: false
     verification_status: verified_candidate_not_executed
@@ -71,17 +74,19 @@ rules:
     logsource:
       product: windows
       category: process_access
-    required_fields: [TargetImage, GrantedAccess, SourceImage, CallTrace]
+    required_fields: [TargetImage, GrantedAccess]
+    alternative_fields: []
+    filter_only_fields: [SourceImage, CallTrace]
     upstream_attack_technique_ids: [T1003.001]
     attack_tags_are_evidence: false
     verification_status: verified_candidate_not_executed
     scenario_fit: >-
-      Relevant to LSASS access only when TargetImage and one of the selected
-      GrantedAccess patterns survive the rule's exclusions.
+      Relevant to LSASS access only when TargetImage and one of the active
+      GrantedAccess selection patterns are present and no filter matches.
     current_fixture_result: known_non_match
     limitations:
       - Status is test, not stable.
-      - The scenario value 0x1010 is explicitly excluded by the upstream rule.
+      - The scenario value 0x1010 is commented out and is not selected by the active patterns.
       - Legitimate AV, EDR, diagnostic, and administrative tools can access LSASS.
       - An access event alone does not prove credential dumping.
 
@@ -99,7 +104,9 @@ rules:
     logsource:
       product: windows
       category: process_creation
-    required_fields: [Image, CommandLine, User, ParentImage]
+    required_fields: [Image, CommandLine]
+    alternative_fields: []
+    filter_only_fields: [User, ParentImage]
     upstream_attack_technique_ids: [T1053.005]
     attack_tags_are_evidence: false
     verification_status: verified_candidate_not_executed
@@ -131,6 +138,8 @@ rules:
         The advanced audit policy setting "Object Access > Audit Detailed File
         Share" must be configured for Success/Failure
     required_fields: [EventID, ShareName, RelativeTargetName, AccessList]
+    alternative_fields: []
+    filter_only_fields: []
     upstream_attack_technique_ids: [T1021.002]
     attack_tags_are_evidence: false
     verification_status: verified_candidate_not_executed
@@ -158,7 +167,10 @@ rules:
     logsource:
       product: windows
       category: process_creation
-    required_fields: [Image, OriginalFileName, CommandLine, ParentImage]
+    required_fields: [CommandLine]
+    alternative_fields:
+      - [Image, OriginalFileName]
+    filter_only_fields: [ParentImage]
     upstream_attack_technique_ids: [T1685.001, T1685.005]
     attack_tags_are_evidence: false
     verification_status: verified_candidate_not_executed

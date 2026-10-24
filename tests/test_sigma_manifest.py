@@ -1,11 +1,13 @@
 """Validation tests for the S2-05 verified Sigma selection."""
 
+import copy
 import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = ROOT / "data" / "sigma" / "manifest.yml"
@@ -21,11 +23,33 @@ def load_manifest() -> dict[str, Any]:
     return value
 
 
-def test_sigma_manifest_matches_schema() -> None:
-    manifest = load_manifest()
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+def load_validator() -> Draft202012Validator:
+    """Build the manifest validator with date and URI format checks enabled."""
 
-    Draft202012Validator(schema, format_checker=FormatChecker()).validate(manifest)
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    return Draft202012Validator(schema, format_checker=FormatChecker())
+
+
+def test_sigma_manifest_matches_schema() -> None:
+    load_validator().validate(load_manifest())
+
+
+@pytest.mark.parametrize(
+    ("object_name", "key", "bad_value"),
+    [
+        ("source", "revision", 123),
+        ("attack_tag_validation", "corpus_sha256", "not-a-sha256"),
+        ("selection_policy", "unexpected_key", True),
+    ],
+)
+def test_malformed_nested_metadata_is_rejected(
+    object_name: str, key: str, bad_value: object
+) -> None:
+    manifest = copy.deepcopy(load_manifest())
+    manifest[object_name][key] = bad_value
+
+    with pytest.raises(ValidationError):
+        load_validator().validate(manifest)
 
 
 def test_exactly_one_verified_rule_covers_each_scenario() -> None:
@@ -69,3 +93,12 @@ def test_known_fixture_mismatches_are_explicit() -> None:
         "SC-04": "incompatible_logsource",
         "SC-05": "known_non_match",
     }
+
+
+def test_detection_fields_distinguish_alternatives_and_filters() -> None:
+    rules = {rule["scenario_id"]: rule for rule in load_manifest()["rules"]}
+
+    assert rules["SC-01"]["required_fields"] == ["CommandLine"]
+    assert rules["SC-01"]["alternative_fields"] == [["Image", "OriginalFileName"]]
+    assert rules["SC-05"]["filter_only_fields"] == ["ParentImage"]
+    assert "0x1010 is commented out" in rules["SC-02"]["limitations"][1]

@@ -21,15 +21,47 @@
     "purpose": {"type": "string", "minLength": 1},
     "source": {
       "type": "object",
-      "required": ["source_id", "repository_url", "revision", "revision_type", "inherited_license", "license_url", "license_sha256", "individual_rule_license_present", "verification_status"]
+      "additionalProperties": false,
+      "required": ["source_id", "repository_url", "revision", "revision_type", "inherited_license", "license_url", "license_sha256", "individual_rule_license_present", "verification_status"],
+      "properties": {
+        "source_id": {"const": "sigmahq_sigma"},
+        "repository_url": {"type": "string", "format": "uri"},
+        "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "revision_type": {"const": "git_commit"},
+        "inherited_license": {"const": "DRL-1.1"},
+        "license_url": {"type": "string", "format": "uri"},
+        "license_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "individual_rule_license_present": {"type": "boolean"},
+        "verification_status": {"const": "verified_exact_checkout"}
+      }
     },
     "attack_tag_validation": {
       "type": "object",
-      "required": ["corpus", "corpus_version", "corpus_sha256", "status", "warning"]
+      "additionalProperties": false,
+      "required": ["corpus", "corpus_version", "corpus_sha256", "status", "warning"],
+      "properties": {
+        "corpus": {"const": "MITRE ATT&CK Enterprise STIX 2.1"},
+        "corpus_version": {"type": "string", "minLength": 1},
+        "corpus_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "status": {"const": "all_selected_technique_tags_exist_in_frozen_corpus"},
+        "warning": {"type": "string", "minLength": 1}
+      }
     },
     "selection_policy": {
       "type": "object",
-      "required": ["allowed_statuses", "rule_content_committed", "match_claim_requires_rule_evaluation", "technique_claim_requires_independent_alert_evidence"]
+      "additionalProperties": false,
+      "required": ["allowed_statuses", "rule_content_committed", "match_claim_requires_rule_evaluation", "technique_claim_requires_independent_alert_evidence"],
+      "properties": {
+        "allowed_statuses": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"enum": ["stable", "test"]}
+        },
+        "rule_content_committed": {"const": false},
+        "match_claim_requires_rule_evaluation": {"const": true},
+        "technique_claim_requires_independent_alert_evidence": {"const": true}
+      }
     },
     "rules": {
       "type": "array",
@@ -55,6 +87,8 @@
         "modified",
         "logsource",
         "required_fields",
+        "alternative_fields",
+        "filter_only_fields",
         "upstream_attack_technique_ids",
         "attack_tags_are_evidence",
         "verification_status",
@@ -76,6 +110,20 @@
         "modified": {"type": "string", "format": "date"},
         "logsource": {"type": "object", "minProperties": 2},
         "required_fields": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "alternative_fields": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          }
+        },
+        "filter_only_fields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
         "upstream_attack_technique_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"}},
         "attack_tags_are_evidence": {"const": false},
         "verification_status": {"const": "verified_candidate_not_executed"},
