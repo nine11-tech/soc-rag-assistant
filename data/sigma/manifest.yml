@@ -1,0 +1,184 @@
+manifest_schema_version: 1
+ticket: S2-05
+selection_date: "2026-10-24"
+purpose: "Verified Sigma candidates for the five documented SOC scenarios."
+
+source:
+  source_id: sigmahq_sigma
+  repository_url: https://github.com/SigmaHQ/sigma
+  revision: f083329893e4f44869bf7d283c7aa001ad86a0cd
+  revision_type: git_commit
+  inherited_license: DRL-1.1
+  license_url: https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/LICENSE
+  license_sha256: 4213ed7e21d9435b0aa0aa7d11016e6ab3e4664fa71738ff507306fadce79597
+  individual_rule_license_present: false
+  verification_status: verified_exact_checkout
+
+attack_tag_validation:
+  corpus: "MITRE ATT&CK Enterprise STIX 2.1"
+  corpus_version: "20.0"
+  corpus_sha256: 81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352
+  status: all_selected_technique_tags_exist_in_frozen_corpus
+  warning: >-
+    An ATT&CK tag is upstream rule metadata. It is not evidence that an alert
+    matched the rule or that the tagged technique occurred.
+
+selection_policy:
+  allowed_statuses: [stable, test]
+  rule_content_committed: false
+  match_claim_requires_rule_evaluation: true
+  technique_claim_requires_independent_alert_evidence: true
+
+rules:
+  - scenario_id: SC-01
+    scenario: suspicious_powershell
+    rule_id: ca2092a1-c273-4878-9b4b-0d60115bf5ea
+    title: Suspicious Encoded PowerShell Command Line
+    source_path: rules/windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml
+    source_url: https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml
+    source_sha256: aaa77a412c21e6e98226e130b58f552c9e1a758bb0ae16822225b2fbc284b10c
+    status: test
+    level: high
+    created: "2018-09-03"
+    modified: "2023-04-06"
+    logsource:
+      product: windows
+      category: process_creation
+    required_fields: [CommandLine]
+    alternative_fields:
+      - [Image, OriginalFileName]
+    filter_only_fields: []
+    upstream_attack_technique_ids: [T1059.001]
+    attack_tags_are_evidence: false
+    verification_status: verified_candidate_not_executed
+    scenario_fit: >-
+      Relevant when a PowerShell process and the rule's encoded-command
+      indicators are both present. Merely running PowerShell is insufficient.
+    current_fixture_result: not_evaluated_as_match
+    limitations:
+      - Status is test, not stable.
+      - Encoded administration commands can be legitimate.
+      - The current parser fixture contains no encoded command and must not be called a match.
+
+  - scenario_id: SC-02
+    scenario: lsass_access
+    rule_id: a18dd26b-6450-46de-8c91-9659150cf088
+    title: Potentially Suspicious GrantedAccess Flags On LSASS
+    source_path: rules/windows/process_access/proc_access_win_lsass_susp_access_flag.yml
+    source_url: https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/process_access/proc_access_win_lsass_susp_access_flag.yml
+    source_sha256: d1c3d367abe1a99a146f5c65ed687f00b027122a8d926534cca193936a05fd20
+    status: test
+    level: medium
+    created: "2021-11-22"
+    modified: "2026-06-29"
+    logsource:
+      product: windows
+      category: process_access
+    required_fields: [TargetImage, GrantedAccess]
+    alternative_fields: []
+    filter_only_fields: [SourceImage, CallTrace]
+    upstream_attack_technique_ids: [T1003.001]
+    attack_tags_are_evidence: false
+    verification_status: verified_candidate_not_executed
+    scenario_fit: >-
+      Relevant to LSASS access only when TargetImage and one of the active
+      GrantedAccess selection patterns are present and no filter matches.
+    current_fixture_result: known_non_match
+    limitations:
+      - Status is test, not stable.
+      - The scenario value 0x1010 is commented out and is not selected by the active patterns.
+      - Legitimate AV, EDR, diagnostic, and administrative tools can access LSASS.
+      - An access event alone does not prove credential dumping.
+
+  - scenario_id: SC-03
+    scenario: scheduled_task
+    rule_id: 92626ddd-662c-49e3-ac59-f6535f12d189
+    title: Scheduled Task Creation Via Schtasks.EXE
+    source_path: rules/windows/process_creation/proc_creation_win_schtasks_creation.yml
+    source_url: https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/process_creation/proc_creation_win_schtasks_creation.yml
+    source_sha256: 2f8ca8539179e6851171dd23f0d2e5a690e59b30d949aa6e29d04e7b33f82227
+    status: test
+    level: low
+    created: "2019-01-16"
+    modified: "2025-10-22"
+    logsource:
+      product: windows
+      category: process_creation
+    required_fields: [Image, CommandLine]
+    alternative_fields: []
+    filter_only_fields: [User, ParentImage]
+    upstream_attack_technique_ids: [T1053.005]
+    attack_tags_are_evidence: false
+    verification_status: verified_candidate_not_executed
+    scenario_fit: >-
+      Relevant when schtasks.exe executes with the /create argument and the
+      activity is not removed by the documented filters.
+    current_fixture_result: known_non_match
+    limitations:
+      - Status is test and severity is low.
+      - Administrative activity and software installation are documented false positives.
+      - The current parser fixture uses /Query rather than /create.
+      - Task creation alone does not prove persistence or malicious intent.
+
+  - scenario_id: SC-04
+    scenario: remote_services
+    rule_id: 586a8d6b-6bfe-4ad9-9d78-888cd2fe50c3
+    title: Remote Service Activity via SVCCTL Named Pipe
+    source_path: rules/windows/builtin/security/win_security_svcctl_remote_service.yml
+    source_url: https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/builtin/security/win_security_svcctl_remote_service.yml
+    source_sha256: 02a1504e28119169ee7a1ce2806005012d74bbe32b017140a6c9ab7429e57a3f
+    status: test
+    level: medium
+    created: "2019-04-03"
+    modified: "2024-08-01"
+    logsource:
+      product: windows
+      service: security
+      definition: >-
+        The advanced audit policy setting "Object Access > Audit Detailed File
+        Share" must be configured for Success/Failure
+    required_fields: [EventID, ShareName, RelativeTargetName, AccessList]
+    alternative_fields: []
+    filter_only_fields: []
+    upstream_attack_technique_ids: [T1021.002]
+    attack_tags_are_evidence: false
+    verification_status: verified_candidate_not_executed
+    scenario_fit: >-
+      Relevant only for Windows Security event 5145 showing write access to the
+      svcctl named pipe; it is complementary to the Sysmon network event.
+    current_fixture_result: incompatible_logsource
+    limitations:
+      - Status is test, not stable.
+      - Detailed File Share auditing must be enabled.
+      - The current Sysmon Event ID 3 fixture cannot satisfy this Security-log rule.
+      - Remote service activity is not by itself proof of lateral movement.
+
+  - scenario_id: SC-05
+    scenario: defense_impairment
+    rule_id: cc36992a-4671-4f21-a91d-6c2b72a2edf5
+    title: Suspicious Eventlog Clearing or Configuration Change Activity
+    source_path: rules/windows/process_creation/proc_creation_win_susp_eventlog_clear.yml
+    source_url: https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/process_creation/proc_creation_win_susp_eventlog_clear.yml
+    source_sha256: 8e7219c92a73b60128a7192521879f97407d37c12a1c567a6975247340cb5624
+    status: stable
+    level: high
+    created: "2019-09-26"
+    modified: "2026-06-01"
+    logsource:
+      product: windows
+      category: process_creation
+    required_fields: [CommandLine]
+    alternative_fields:
+      - [Image, OriginalFileName]
+    filter_only_fields: [ParentImage]
+    upstream_attack_technique_ids: [T1685.001, T1685.005]
+    attack_tags_are_evidence: false
+    verification_status: verified_candidate_not_executed
+    scenario_fit: >-
+      Relevant when the process image and command line satisfy one of the
+      event-log clearing or configuration-change selections.
+    current_fixture_result: known_non_match
+    limitations:
+      - Maintenance and approved administrative activity are documented false positives.
+      - The current parser fixture queries a synthetic service and does not clear a log.
+      - A matching command does not prove that logging was successfully impaired.

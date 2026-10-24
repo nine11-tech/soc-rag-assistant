@@ -1,5 +1,5 @@
-# Architecture — état Sprint 1
+# Architecture — état Sprint 2
 
-L'architecture est au stade conceptuel. Le flux cible est : ingestion d'alerte, normalisation, recherche dans les sources approuvées, génération ancrée, validation déterministe, rapport structuré et revue humaine.
+Le flux complet reste conceptuel : ingestion d'alerte, normalisation, recherche dans les sources approuvées, génération ancrée, validation déterministe, rapport structuré et revue humaine. Le Sprint 2 ajoute un composant isolé de préparation du corpus : lecture locale de MITRE ATT&CK Enterprise STIX 2.1, normalisation déterministe des techniques et export JSONL traçable.
 
-Les choix détaillés (modèle, magasin vectoriel, schémas d'échange et contrôle d'accès) restent soumis à validation.
+Le composant de connaissances n'embarque ni embeddings ni recherche vectorielle. Les choix détaillés (modèle, magasin vectoriel, schémas d'échange et contrôle d'accès) restent soumis à validation ; voir [ADR-001](../decisions/ADR-001-cadrage.md) et le [manifeste](../../data/manifest.yml).

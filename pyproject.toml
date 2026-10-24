@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools==84.0.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "soc-rag-assistant"
+version = "0.1.0"
+description = "Tier-1 SOC assistant grounded in MITRE ATT&CK and Sigma"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+dependencies = [
+  "pydantic==2.14.1",
+  "PyYAML==6.0.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "jsonschema==4.25.1",
+  "mypy==2.4.0",
+  "pytest==9.1.1",
+  "ruff==0.16.8",
+  "types-PyYAML==6.0.12.20260906",
+  "types-jsonschema==4.26.0.20261006",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+addopts = "--strict-config --strict-markers -ra"
+# "." lets the API/UI tests import "src.api..."; "src" lets the data tests import "ingestion...".
+pythonpath = [".", "src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "RUF", "SIM", "UP"]
+
+[tool.mypy]
+check_untyped_defs = true
+disallow_any_generics = true
+disallow_incomplete_defs = true
+disallow_untyped_defs = true
+files = ["src", "tests"]
+mypy_path = "src"
+no_implicit_optional = true
+plugins = ["pydantic.mypy"]
+python_version = "3.11"
+strict_equality = true
+warn_redundant_casts = true
+warn_return_any = true
+warn_unreachable = true
+warn_unused_configs = true
+warn_unused_ignores = true

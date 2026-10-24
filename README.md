@@ -4,9 +4,9 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 ## État du projet
 
-**Sprint 1 — Phase 1 : Security Understanding / cadrage uniquement.** Ce dépôt contient la structure de collaboration et les documents de conception initiaux. Aucun pipeline RAG, modèle, index vectoriel ou jeu de données privé n'est implémenté à ce stade.
+**Sprint 2 — préparation des données / fondation de la base de connaissances.** Le dépôt conserve le cadrage de Sprint 1, ajoute le schéma Pydantic d'alerte normalisée et son parseur Sysmon (`S2-03`/`S2-04`), ainsi qu'une ADR, un manifeste versionné des sources et un normaliseur hors ligne du corpus ATT&CK Enterprise en JSONL (`S2-01`/`S2-02`/`S2-06`). Aucun modèle, embedding, recherche vectorielle ou jeu de données privé n'est installé ou implémenté.
 
-**Branche `feature/api-skeleton` :** un squelette FastAPI avec un pipeline **factice** (mock-first) est disponible dans `src/api/`. Il choisit un rapport modèle par des règles simples sur les champs de l'alerte (`Image`, `ParentImage`, `CommandLine`, `TargetImage`, `GrantedAccess`, `CallTrace`) : accès à la mémoire de lsass.exe par un processus non système (Sysmon Event ID 10) → `T1003.001` confiance élevée ; PowerShell lancé par Office ou encodé → `T1059.001` confiance moyenne ; script d'administration lancé par le Planificateur de tâches → confiance faible, activité probablement légitime ; autre alerte → abstention motivée. Ce n'est **pas** une analyse réelle (aucun LLM, aucune base de connaissances).
+**API et interface (mock-first, équipe Integration & Dev) :** un squelette FastAPI avec des moteurs **factices** est disponible dans `src/api/`, et une interface Streamlit dans `src/ui/`. Le pipeline factice choisit un rapport modèle par des règles simples sur les champs de l'alerte (`Image`, `ParentImage`, `CommandLine`, `TargetImage`, `GrantedAccess`, `CallTrace`) : accès à la mémoire de lsass.exe par un processus non système (Sysmon Event ID 10) → `T1003.001` confiance élevée ; PowerShell lancé par Office ou encodé → `T1059.001` confiance moyenne ; script d'administration lancé par le Planificateur de tâches → confiance faible, activité probablement légitime ; autre alerte → abstention motivée. Ce n'est **pas** une analyse réelle (aucun LLM, aucune base de connaissances).
 
 ## Lancer l'API (How to run the API)
 
@@ -18,8 +18,8 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 # (si l'activation est bloquée : Set-ExecutionPolicy -Scope CurrentUser RemoteSigned)
 
-# 2. Installer les dépendances épinglées
-pip install -r requirements.txt
+# 2. Installer les dépendances épinglées (requirements-dev.txt : outils de test des données)
+pip install -r requirements.txt -r requirements-dev.txt
 
 # 3. Lancer l'API (moteurs factices par défaut : PIPELINE=fake, RETRIEVER=fake)
 $env:PIPELINE = "fake"
@@ -38,7 +38,7 @@ pytest -v
 
 Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (alerte → rapport d'incident `{fr, en}`), `POST /chat` (question sur un rapport) et `POST /retrieve` (recherche de documents ATT&CK / Sigma liés à une alerte ou à un texte ; retriever factice `RETRIEVER=fake` sur un petit corpus fixe, en attendant S3-01). Aucune autre route : l'API n'a aucun outil d'action SOC et chaque recommandation exige la validation d'un analyste.
 
-**Le contrat complet** — champs, limites, codes d'erreur, règles FR/EN, règles de sécurité, exemples réels et proposition `POST /retrieve` — est dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md) (v0.2, brouillon en attente d'approbation SecOps / ML / Développement). Ses exemples sont générés par `python scripts/contract_examples.py --write` et vérifiés par `tests/contracts/test_triage_api_doc.py`.
+**Le contrat complet** — champs, limites, codes d'erreur, règles FR/EN, règles de sécurité, exemples réels et `POST /retrieve` — est dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md) (v0.2, brouillon en attente d'approbation SecOps / ML / Développement). Ses exemples sont générés par `python scripts/contract_examples.py --write` et vérifiés par `tests/contracts/test_triage_api_doc.py`.
 
 Les limites (taille, profondeur, longueur de question, délai) se règlent par variables d'environnement, à définir avant de lancer l'API **et** l'interface ; liste et valeurs par défaut : section 5 du contrat, modèle dans `.env.example`.
 
@@ -90,7 +90,7 @@ Le projet vise à concevoir un assistant pour analystes SOC de niveau 1. À part
 
 `alerte brute → parsing/normalisation → recherche de connaissances → génération ancrée → validation déterministe → rapport structuré → revue analyste`
 
-La réalisation de ce flux est planifiée ultérieurement ; le présent Sprint documente seulement son cadrage de sécurité.
+La réalisation du flux complet est planifiée ultérieurement. Le normaliseur ATT&CK actuel prépare des records traçables ; il ne réalise pas de recherche ni de génération.
 
 ## Documentation
 
@@ -102,7 +102,11 @@ La réalisation de ce flux est planifiée ultérieurement ; le présent Sprint d
 - [Risques et décisions](docs/cadrage/risques-et-decisions.md).
 - [Catalogue des scénarios](docs/scenarios/catalogue-scenarios.md).
 - [Protocole d'évaluation](docs/evaluation/protocole-evaluation.md).
+- [Guide d'annotation](docs/evaluation/annotation-guide.md) et [protocole de benchmark v1](docs/evaluation/protocole-v1.md).
 - [Sources de référence](docs/references/sources.md).
+- [ADR-001 — cadrage MVP](docs/decisions/ADR-001-cadrage.md) — décisions documentées, propositions et validations en attente.
+- [Manifeste des sources](data/manifest.yml) — révisions, provenance, licences, formats et contraintes.
+- [Ingestion ATT&CK Enterprise](src/knowledge_base/README.md) — téléchargement épinglé, validation et export JSONL.
 
 ## Équipe — répartition alignée sur le sujet
 
@@ -117,9 +121,12 @@ Le document `Subject_2.1_SOC_Assistant_RAG_MITRE` attribue les quatre rôles off
 
 La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/cadrage/parties-prenantes-et-roles.md).
 
-## Technologies envisagées (non installées)
+## Technologies
 
-- Python pour les composants futurs ; FastAPI pour l'API ; Streamlit ou Gradio pour l'interface.
+- Python et Pydantic pour le schéma normalisé ; pytest, Ruff et mypy pour les
+  contrôles automatisés.
+- FastAPI pour l'API et Streamlit pour l'interface, en place avec des moteurs
+  factices (équipe Integration & Dev).
 - ChromaDB ou Qdrant pour l'index vectoriel — décision à valider.
 - MITRE ATT&CK Enterprise et Sigma comme corpus de référence.
 - Docker comme livrable futur obligatoire ; aucun `Dockerfile` n'est créé avant une fonctionnalité concrète.
