@@ -4,6 +4,7 @@ import json
 
 import httpx
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from src.api.main import app
@@ -407,10 +408,13 @@ def test_alert_card_from_sysmon_and_plain_json():
 def test_sources_line():
     en, fr = helpers.load_labels("en"), helpers.load_labels("fr")
     attack = {"type": "attack", "id": "T1059.001", "version": "fake-0"}
-    sigma = {"type": "sigma", "id": "FAKE-SIGMA-0001", "version": "unverified"}
+    # A real rule ID from the S2-05 manifest (the fake engines cite no Sigma rule).
+    manifest = yaml.safe_load((helpers.PROJECT_ROOT / "data" / "sigma" / "manifest.yml").read_text(encoding="utf-8"))
+    rule_id = manifest["rules"][0]["rule_id"]
+    sigma = {"type": "sigma", "id": rule_id, "version": "unverified"}
     assert helpers.sources_line([attack], en) == "Source: MITRE ATT&CK T1059.001"
     assert helpers.sources_line([attack, sigma], fr) == \
-        "Sources : MITRE ATT&CK T1059.001 · Sigma FAKE-SIGMA-0001 (non vérifiée)"
+        f"Sources : MITRE ATT&CK T1059.001 · Sigma {rule_id} (non vérifiée)"
 
 
 # --- Report header card, welcome cards, palette ---------------------------

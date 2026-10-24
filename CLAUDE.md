@@ -29,8 +29,9 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
   - `normalized.py`: bridge to Khalid's `NormalizedAlert` (S2-03, `src/ingestion/models.py`, never edited here).
     Always import it as `ingestion.models`, never `src.ingestion` (tested). `source: "normalized"` = strict
     validation (422), facts keep his field names, his `missing_fields` go into `missing_evidence`.
-  - `fake_corpus.py`: real ATT&CK IDs + official names + all tactics; Sigma entries are `FAKE-SIGMA-…`,
-    `unverified`, no link. Every source cited by `FakePipeline` must exist here (tested per sample).
+  - `fake_corpus.py`: real ATT&CK IDs + official names + all tactics, and NO Sigma entry (no rule ID is ever
+    invented; `/retrieve` with `sources=["sigma"]` returns `[]`). Every source cited by `FakePipeline` must exist
+    here (tested per sample).
 - `src/ui/` — Streamlit chat UI, talks to the API only over HTTP (`API_URL`, default `http://127.0.0.1:8000`)
   - `app.py` (page), `helpers.py` (API calls, formatting), `conversation.py` (request queue, session history),
     `style.py` (PALETTE + the one static CSS block), `i18n/fr.json` + `en.json` (same keys, see `i18n/README.md`).

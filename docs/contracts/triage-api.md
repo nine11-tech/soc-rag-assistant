@@ -269,11 +269,6 @@ Réponse produite :
       "type": "attack",
       "id": "T1059.001",
       "version": "fake-0"
-    },
-    {
-      "type": "sigma",
-      "id": "FAKE-SIGMA-0001",
-      "version": "unverified"
     }
   ],
   "abstained": false,
@@ -294,7 +289,7 @@ Résultat pour chacun des 4 échantillons (tableau généré par le même script
 | `sysmon_benign_admin.json` | T1059.001 | low | `false` | PROBABLEMENT LÉGITIME | attack:T1059.001 (fake-0) |
 | `sysmon_lsass_access.json` | T1003.001 | low | `false` | À INVESTIGUER | attack:T1003.001 (fake-0) |
 | `sysmon_network_unknown.json` | — | — | `true` | PREUVES INSUFFISANTES | — |
-| `sysmon_suspicious_powershell.json` | T1059.001 | medium | `false` | À INVESTIGUER | attack:T1059.001 (fake-0), sigma:FAKE-SIGMA-0001 (unverified) |
+| `sysmon_suspicious_powershell.json` | T1059.001 | medium | `false` | À INVESTIGUER | attack:T1059.001 (fake-0) |
 <!-- fin: tableau-echantillons -->
 
 Exemple d'abstention : réponse produite pour `data/samples/sysmon_network_unknown.json` (requête envoyée telle quelle, comme ci-dessus). Les preuves sont insuffisantes : `abstained` vaut `true`, `hypotheses` et `sources` sont vides (aucune source inventée), et `abstention_reason` donne la raison dans les deux langues.
@@ -537,11 +532,6 @@ Exemple de requête (le rapport de l'exemple 2.3 et une question en français) :
         "type": "attack",
         "id": "T1059.001",
         "version": "fake-0"
-      },
-      {
-        "type": "sigma",
-        "id": "FAKE-SIGMA-0001",
-        "version": "unverified"
       }
     ],
     "abstained": false,
@@ -572,11 +562,6 @@ Réponse produite :
       "type": "attack",
       "id": "T1059.001",
       "version": "fake-0"
-    },
-    {
-      "type": "sigma",
-      "id": "FAKE-SIGMA-0001",
-      "version": "unverified"
     }
   ],
   "topic": "missing"
@@ -1105,22 +1090,6 @@ Exemple réel — `/retrieve` en mode `alert` avec la même fixture valide :
       "link": "https://attack.mitre.org/techniques/T1071/001/",
       "verification_status": null,
       "limitations": null
-    },
-    {
-      "rank": 3,
-      "type": "sigma",
-      "id": "FAKE-SIGMA-0001",
-      "version": "unverified",
-      "title": "FAKE - Office application starting encoded PowerShell",
-      "score": 0.25,
-      "snippet": "Placeholder rule: an Office program starts PowerShell with an encoded command.",
-      "tags": [
-        "attack.execution",
-        "attack.t1059.001"
-      ],
-      "link": null,
-      "verification_status": "unverified",
-      "limitations": "Fake rule for tests and demos. A match is not a detection without the associated events (S3-03)."
     }
   ]
 }
@@ -1173,7 +1142,7 @@ Modèle `IncidentReport`. Tous les champs sont **obligatoires**, sauf `abstentio
 | `id` | chaîne | identifiant du document (`T1059.001`, identifiant de règle Sigma) |
 | `version` | chaîne | version du document ou du corpus ; `"unverified"` = règle non vérifiée |
 
-Aujourd'hui les sources sont des **marqueurs factices** : `version` `"fake-0"` pour ATT&CK, et des identifiants Sigma `FAKE-SIGMA-000x` marqués `"unverified"` (aucune règle Sigma réelle n'est encore sélectionnée, voir S2-05).
+Aujourd'hui les moteurs factices ne citent que des techniques ATT&CK (`version` `"fake-0"`). Ils ne citent **aucune règle Sigma** : aucun identifiant de règle n'est inventé.
 
 ### 4.1 Les quatre verdicts
 
@@ -1352,22 +1321,6 @@ Le modèle refuse un résultat qui ne respecte pas ces règles (identifiant ATT&
   "results": [
     {
       "rank": 1,
-      "type": "sigma",
-      "id": "FAKE-SIGMA-0001",
-      "version": "unverified",
-      "title": "FAKE - Office application starting encoded PowerShell",
-      "score": 0.75,
-      "snippet": "Placeholder rule: an Office program starts PowerShell with an encoded command.",
-      "tags": [
-        "attack.execution",
-        "attack.t1059.001"
-      ],
-      "link": null,
-      "verification_status": "unverified",
-      "limitations": "Fake rule for tests and demos. A match is not a detection without the associated events (S3-03)."
-    },
-    {
-      "rank": 2,
       "type": "attack",
       "id": "T1059.001",
       "version": "fake-0",
@@ -1382,7 +1335,7 @@ Le modèle refuse un résultat qui ne respecte pas ces règles (identifiant ATT&
       "limitations": null
     },
     {
-      "rank": 3,
+      "rank": 2,
       "type": "attack",
       "id": "T1027",
       "version": "fake-0",
@@ -1393,6 +1346,21 @@ Le modèle refuse un résultat qui ne respecte pas ces règles (identifiant ATT&
         "defense-evasion"
       ],
       "link": "https://attack.mitre.org/techniques/T1027/",
+      "verification_status": null,
+      "limitations": null
+    },
+    {
+      "rank": 3,
+      "type": "attack",
+      "id": "T1204.002",
+      "version": "fake-0",
+      "title": "User Execution: Malicious File",
+      "score": 0.22,
+      "snippet": "A user opens a file (for example an Office document with macros) that runs code.",
+      "tags": [
+        "execution"
+      ],
+      "link": "https://attack.mitre.org/techniques/T1204/002/",
       "verification_status": null,
       "limitations": null
     }
@@ -1436,7 +1404,7 @@ Un résultat de `/retrieve` porte les trois mêmes champs `type`, `id`, `version
 Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py`](../../src/api/fake_corpus.py)), qui couvre nos 4 échantillons et les 5 scénarios de [`docs/scenarios/catalogue-scenarios.md`](../scenarios/catalogue-scenarios.md) (tableau généré par le script) :
 
 - ATT&CK : uniquement de **vrais** identifiants, avec leur nom officiel et toutes leurs tactiques. La liste a été écrite à la main : elle doit être vérifiée par l'équipe data sur la version d'ATT&CK qui sera figée (Q1, Q13). Les extraits sont nos propres descriptions courtes, pas des copies d'ATT&CK.
-- Sigma : uniquement des règles **factices**, avec des identifiants visiblement faux (`FAKE-SIGMA-…`), un titre commençant par « FAKE », `verification_status: "unverified"` et aucun lien. Aucune règle Sigma réelle n'est encore sélectionnée (S2-05) ; une correspondance n'est jamais une détection (S3-03).
+- Sigma : **aucune entrée**. Aucun identifiant de règle n'est inventé ; une recherche avec `sources: ["sigma"]` est valide et renvoie `results: []`. Une correspondance Sigma n'est jamais une détection (S3-03).
 
 <!-- debut: tableau-corpus -->
 | Type | ID | Nom ou titre | Tactiques ATT&CK / étiquettes Sigma | `version` | Statut | Lien |
@@ -1451,9 +1419,6 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 | attack | `T1021` | Remote Services | lateral-movement | `fake-0` | — | <https://attack.mitre.org/techniques/T1021/> |
 | attack | `T1071.001` | Application Layer Protocol: Web Protocols | command-and-control | `fake-0` | — | <https://attack.mitre.org/techniques/T1071/001/> |
 | attack | `T1562.001` | Impair Defenses: Disable or Modify Tools | defense-evasion | `fake-0` | — | <https://attack.mitre.org/techniques/T1562/001/> |
-| sigma | `FAKE-SIGMA-0001` | FAKE - Office application starting encoded PowerShell | attack.execution, attack.t1059.001 | `unverified` | unverified | — |
-| sigma | `FAKE-SIGMA-0002` | FAKE - LSASS memory access through comsvcs.dll | attack.credential-access, attack.t1003.001 | `unverified` | unverified | — |
-| sigma | `FAKE-SIGMA-0003` | FAKE - Scheduled task created from the command line | attack.persistence, attack.t1053.005 | `unverified` | unverified | — |
 <!-- fin: tableau-corpus -->
 
 ## 9. Questions ouvertes pour l'équipe data

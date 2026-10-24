@@ -326,8 +326,6 @@ class FakePipeline(Pipeline):
             ),
             "sources": [
                 Source(type="attack", id="T1059.001", version="fake-0"),
-                # Placeholder: no real Sigma rule has been selected or verified yet.
-                Source(type="sigma", id="FAKE-SIGMA-0001", version="unverified"),
             ],
             "abstained": False,
             "abstention_reason": None,

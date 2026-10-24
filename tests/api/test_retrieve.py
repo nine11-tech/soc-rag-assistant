@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from src.api import fake_corpus, main
@@ -70,7 +71,8 @@ def test_query_returns_ranked_results_best_first():
     assert [r["rank"] for r in results] == list(range(1, len(results) + 1))
     scores = [r["score"] for r in results]
     assert scores == sorted(scores, reverse=True) and all(0 < s <= 1 for s in scores)
-    assert {"T1059.001", "FAKE-SIGMA-0001"} <= {r["id"] for r in results}
+    assert "T1059.001" in {r["id"] for r in results}
+    assert {r["type"] for r in results} == {"attack"}  # the fake corpus has no Sigma rule
 
 
 def test_same_input_gives_exactly_the_same_results():
@@ -85,10 +87,17 @@ def test_top_k_is_respected(top_k):
     assert 1 <= len(results) <= top_k
 
 
-@pytest.mark.parametrize("sources", [["attack"], ["sigma"], ["attack", "sigma"], ["sigma", "sigma"]])
+@pytest.mark.parametrize("sources", [["attack"], ["attack", "sigma"]])
 def test_sources_filter_is_respected(sources):
     results = retrieve({"query": QUERY, "top_k": 20, "sources": sources})["results"]
     assert results and {r["type"] for r in results} <= set(sources)
+
+
+@pytest.mark.parametrize("sources", [["sigma"], ["sigma", "sigma"]])
+def test_sigma_search_returns_nothing(sources):
+    """No Sigma rule is invented: a Sigma-only search is valid and finds nothing."""
+    data = retrieve({"query": QUERY, "top_k": 20, "sources": sources})
+    assert data["results"] == []
 
 
 def test_ties_are_sorted_by_type_then_id():
@@ -250,6 +259,11 @@ def test_retriever_is_chosen_with_the_retriever_variable(monkeypatch):
 # Corpus rules
 # ---------------------------------------------------------------------------
 
+# A real rule ID from the S2-05 manifest, only to test the model's Sigma rules
+# (the fake corpus itself has no Sigma entry).
+SIGMA_RULE_ID = yaml.safe_load((ROOT / "data" / "sigma" / "manifest.yml").read_text(encoding="utf-8"))[
+    "rules"][0]["rule_id"]
+
 DOCUMENTS = FakeRetriever().documents
 ATTACK = [d for d in DOCUMENTS if d["type"] == "attack"]
 SIGMA = [d for d in DOCUMENTS if d["type"] == "sigma"]
@@ -288,15 +302,28 @@ def test_attack_tags_are_all_real_tactics():
     assert scheduled_task["tags"] == ["execution", "persistence", "privilege-escalation"]
 
 
-def test_fake_sigma_entries_are_obviously_fake():
-    assert SIGMA
-    for doc in SIGMA:
-        assert doc["id"].startswith("FAKE-SIGMA-"), doc["id"]
-        assert not re.search(r"T\d{4}", doc["id"])  # nothing that looks like a real ATT&CK id
-        assert doc["title"].startswith("FAKE")
-        assert doc["verification_status"] == "unverified" and doc["version"] == "unverified"
-        assert doc["link"] is None
-        assert "not a detection" in doc["limitations"]
+def test_corpus_has_no_sigma_entry():
+    assert SIGMA == []
+    assert not hasattr(fake_corpus, "FAKE_SIGMA_RULES")
+
+
+# The invented-ID prefix, built in two parts so this file does not contain it.
+INVENTED_SIGMA_PREFIX = "FAKE-" + "SIGMA"
+
+
+def test_no_invented_sigma_id_anywhere():
+    """Review #76: no invented Sigma ID (the old fake prefix) in code, tests, docs or samples."""
+    roots = [ROOT / "src", ROOT / "tests", ROOT / "docs", ROOT / "data" / "samples", ROOT / "scripts"]
+    found = []
+    for root in roots:
+        for path in root.rglob("*"):
+            if path.is_file() and path.suffix in {".py", ".md", ".json", ".yml", ".yaml", ".toml"}:
+                if INVENTED_SIGMA_PREFIX in path.read_text(encoding="utf-8", errors="replace"):
+                    found.append(str(path.relative_to(ROOT)))
+    for name in ("README.md", "CLAUDE.md"):
+        if INVENTED_SIGMA_PREFIX in (ROOT / name).read_text(encoding="utf-8"):
+            found.append(name)
+    assert found == []
 
 
 @pytest.mark.parametrize("mitre_id, link", [
@@ -320,8 +347,8 @@ def test_every_attack_link_is_the_official_page():
     {"type": "attack", "id": "T1059.001", "link": "https://attack.mitre.org/techniques/T1059.001/"},  # dot
     {"type": "attack", "id": "TA0002"},                                                  # not a technique id
     {"type": "attack", "id": "T1059.001", "verification_status": "unverified"},         # Sigma-only field
-    {"type": "sigma", "id": "FAKE-SIGMA-0001"},                                         # missing status
-    {"type": "sigma", "id": "FAKE-SIGMA-0001", "verification_status": "unverified",
+    {"type": "sigma", "id": SIGMA_RULE_ID},                                             # missing status
+    {"type": "sigma", "id": SIGMA_RULE_ID, "verification_status": "unverified",
      "link": "https://github.com/x"},                                                   # no Sigma link yet
 ])
 def test_result_model_refuses_inconsistent_results(bad):

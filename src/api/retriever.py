@@ -77,12 +77,12 @@ class FakeRetriever(Retriever):
     attack_version = fake_corpus.ATTACK_VERSION
 
     def __init__(self):
-        self.documents = (
-            [{**t, "type": "attack", "version": self.corpus_version, "link": attack_link(t["id"]),
-              "verification_status": None, "limitations": None} for t in fake_corpus.ATTACK_TECHNIQUES]
-            + [{**r, "type": "sigma", "version": "unverified", "link": None,
-                "verification_status": "unverified"} for r in fake_corpus.FAKE_SIGMA_RULES]
-        )
+        # ATT&CK only: the fake corpus has no Sigma rule, so a "sigma" search finds nothing.
+        self.documents = [
+            {**t, "type": "attack", "version": self.corpus_version, "link": attack_link(t["id"]),
+             "verification_status": None, "limitations": None}
+            for t in fake_corpus.ATTACK_TECHNIQUES
+        ]
 
     @staticmethod
     def score(text: str, keywords: dict[str, int]) -> float:
