@@ -1,6 +1,6 @@
-# MITRE ATT&CK Enterprise ingestion
+# MITRE ATT&CK ingestion and knowledge index
 
-This package reads a local, pinned MITRE ATT&CK Enterprise STIX 2.1 JSON bundle and exports deterministic JSONL technique records. It does not create embeddings, use a vector database, perform retrieval, or infer technique mappings from alert content.
+This package reads a local, pinned MITRE ATT&CK Enterprise STIX 2.1 JSON bundle and exports deterministic JSONL technique records (S2-06). Since S2-11 it also builds canonical knowledge chunks, embeds them locally with MiniLM, indexes them in ChromaDB, and runs retrieval smoke tests with provenance. It does not expose an API, generate reports, or infer technique mappings from alert content.
 
 ## Reproduce locally
 
@@ -35,13 +35,53 @@ The CLI fails with a non-zero exit status on invalid JSON, malformed or ambiguou
 
 By default, revoked and `x_mitre_deprecated` attack patterns are excluded. `--include-inactive` includes them with `revoked`, `deprecated`, and `active` flags. Parent techniques are resolved from STIX `subtechnique-of` relationships. Tactic records are derived from MITRE ATT&CK kill-chain phases and tactic objects.
 
+## S2-11 — Knowledge index
+
+The index builder consumes the normalized ATT&CK JSONL from S2-06 and the verified Sigma manifest from S2-05. It follows the contract in [knowledge-index.md](../../docs/architecture/knowledge-index.md) and the store/model decision in [ADR-002](../../docs/decisions/ADR-002-vector-store.md).
+
+```bash
+# validate chunks only; writes a .chunks_only manifest and no vectors
+python -m src.knowledge_base.indexing --dry-run
+
+# build chunks, embed, index, and run the retrieval smoke tests
+python -m src.knowledge_base.indexing
+```
+
+The first run downloads the local MiniLM ONNX model (~80 MB) into Chroma's cache. No API key or network call is needed at query time. The default path expects `data/external/mitre/enterprise-attack-v20.0.json` to exist; run the S2-06 command above first if needed.
+
+Generated artifacts (all git-ignored):
+
+| Path | Content |
+| --- | --- |
+| `data/processed/knowledge_chunks.jsonl` | One canonical chunk per line, deterministic order. |
+| `data/processed/knowledge_index_manifest.json` | Active pointer: index version, source versions/checksums, embedding model, counts, token stats, smoke-test results, previous collection. |
+| `data/processed/chroma/` | Persistent ChromaDB storage; one collection per index version. |
+
+Useful flags: `--attack-input PATH`, `--index-version ID`, `--collection NAME`, `--top-k N`, `--embedding-batch-size N`, `--skip-smoke` (development only; manifest status becomes `unverified`), and `--smoke-queries PATH`.
+
+Design rules enforced by the builder:
+
+- one chunk per active ATT&CK record, one chunk per verified Sigma rule; parents are metadata, never merged into a child;
+- Sigma rules stay `metadata_only` until their exact YAML is pinned;
+- deterministic chunk IDs versioned by source, SHA-256 over content and sources, and no silent truncation;
+- token-aware splitting at paragraph, sentence, then clause boundaries with the MiniLM tokenizer; each part repeats ID/title/source and carries `chunk_part`/`chunk_count`;
+- a new collection is written for each build and the manifest is replaced atomically; the previous collection is retained for rollback;
+- every expected smoke-test match must expose `source_id`, `source_version`, `source_url`, `source_sha256`, and `content_sha256`.
+
+The smoke queries live in [`data/indexing/smoke_queries.yml`](../../data/indexing/smoke_queries.yml). They cover SC-01 to SC-05 for both ATT&CK techniques and Sigma rules, plus one unrelated negative control. The real-corpus result is recorded in the generated index manifest; the unit tests use a deterministic hash embedder and never download a model.
+
 ## Tests
 
 Install development dependencies and run the standard-library test runner:
 
 ```bash
 python -m pip install -r requirements-dev.txt
+PYTHONPATH=src python -m pytest -q
 python -m unittest discover -s tests -p 'test_knowledge_base_ingest.py' -v
+ruff check .
+PYTHONPATH=src mypy
 ```
 
-The unit fixture is synthetic and explicitly not copied MITRE ATT&CK content. For a dataset integration check, follow the pinned-download steps above and run the CLI; record the release, checksum, record counts and selected sample mappings alongside the result.
+The unit fixtures are synthetic and explicitly not copied MITRE ATT&CK content. `tests/fixtures/synthetic_attack_index_stix.json` covers every technique tag used by the Sigma manifest, so the full S2-06 → S2-11 path is exercised without a network download. The ChromaDB integration tests inject a deterministic bag-of-words embedder; they do not validate semantic quality, only storage, filtering, provenance, manifest writes, rollback pointers, and dry-run behaviour.
+
+For a dataset integration check, follow the pinned-download steps above, run the S2-06 CLI, then run the S2-11 CLI; record the release, checksum, record/chunk counts and smoke-test results alongside the generated manifest.

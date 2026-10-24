@@ -9,8 +9,8 @@
 | Responsable | Abdelhak Ait Kadir |
 | Dépendance | S2-06 — corpus MITRE ATT&CK Enterprise normalisé |
 | Livrable | `docs/architecture/knowledge-index.md` |
-| Version | 0.1 — 2026-10-24 |
-| Statut | Proposition de conception ; aucun embedding, index vectoriel ni recherche n'est implémenté par ce ticket |
+| Version | 0.2 — 2026-10-24 (amendement S2-11 : découpage de secours aux frontières de propositions) |
+| Statut | Contrat de découpage ; l'index vectoriel et la recherche sont implémentés par S2-11 (voir [ADR-002](../decisions/ADR-002-vector-store.md)) |
 
 ## 1. Objet et périmètre
 
@@ -23,8 +23,8 @@ Il couvre deux sources :
 
 Il ne couvre pas :
 
-- le choix du modèle d'embedding, du tokenizer ou du magasin vectoriel ;
-- la génération d'embeddings, la création d'une collection, la recherche ou l'API (S2-11 et suivants) ;
+- le choix du modèle d'embedding, du tokenizer ou du magasin vectoriel (consigné dans [ADR-002](../decisions/ADR-002-vector-store.md)) ;
+- l'implémentation du build, des embeddings, des smoke tests de récupération et de l'API (le build est réalisé en S2-11 ; l'API et la génération restent hors périmètre) ;
 - l'inférence d'un mapping ATT&CK depuis une alerte ;
 - la traduction du corpus : le contenu indexé reste dans la langue de la source, la sortie FR/EN relève de la génération ;
 - les logs d'alerte, qui ne sont jamais versés dans l'index de connaissances.
@@ -63,7 +63,7 @@ Volume de référence à la version 20.0 : **706 records actifs**, dont **479 so
 | Aspect | Décision |
 | --- | --- |
 | Unité | Une règle Sigma sélectionnée et vérifiée. |
-| Découpage | **Un chunk par `rule_id`.** La logique de détection n'est jamais répartie sur plusieurs chunks. |
+| Découpage | **Un chunk par `rule_id` et par partie de métadonnées.** La logique de détection n'est jamais répartie sur plusieurs chunks ; en mode `metadata_only`, le contenu descriptif peut être découpé aux frontières de phrases ou de propositions si la fenêtre du modèle l'exige. |
 | Contenu minimal | Titre, ID, statut, niveau, log source, champs requis/alternatifs/filtrés, scénario, tags ATT&CK amont, adéquation au scénario, limites. |
 | Contenu complet | Si le fichier YAML exact est épinglé et relu, ajouter la logique de détection et les faux positifs documentés, dans une section explicitement étiquetée comme donnée de règle. |
 | Contenu indisponible | Tant que le YAML n'est pas épinglé localement, le chunk reste `content_completeness: metadata_only`. Aucune logique de détection n'est inventée. |
@@ -74,12 +74,16 @@ Volume de référence à la version 20.0 : **706 records actifs**, dont **479 so
 
 Volume minimal avant tout découpage supplémentaire : **706 chunks ATT&CK + 5 chunks Sigma = 711 chunks**.
 
-Le modèle d'embedding n'étant pas encore choisi, la limite de tokens n'est pas fixée. La règle suivante s'applique dès S2-11 :
+Avec MiniLM (fenêtre de 256 tokens), le build S2-11 du corpus 20.0 produit **1 994 parties ATT&CK + 7 parties Sigma = 2 001 chunks**. Les comptes exacts et les statistiques de tokens sont consignés dans le manifeste d'index, pas figés dans ce document.
 
-1. Mesurer `content_token_count` avec le tokenizer du modèle retenu.
-2. Si le contenu dépasse la fenêtre d'entrée du modèle, découper **uniquement aux frontières de paragraphes ou de phrases**, de façon déterministe, sans jamais couper un identifiant ni une phrase.
+Le modèle d'embedding retenu est MiniLM ; la règle suivante s'applique :
+
+1. Mesurer `content_token_count` avec le tokenizer du modèle retenu (MiniLM, fenêtre de 256 tokens en S2-11).
+2. Si le contenu dépasse la fenêtre d'entrée du modèle, découper de façon déterministe aux frontières de paragraphes, puis de phrases. Si une phrase isolée dépasse encore la fenêtre, découper aux frontières de propositions : point-virgule, deux-points, tiret cadratin, puis virgule suivie d'une espace. Ne jamais couper un mot, un identifiant, une URL ou un extrait de code.
 3. Chaque partie conserve toutes les métadonnées du document, reçoit `chunk_part` et `chunk_count`, et répète l'en-tête d'identification (ID, titre, source) dans son contenu.
-4. Aucune troncature : si un découpage valide est impossible, le build échoue.
+4. Aucune troncature : si aucun découpage valide n'est possible, le build échoue.
+
+**Amendement S2-11.** Le corpus 20.0 contient une phrase réelle de `T1016.002` qui dépasse 256 tokens même seule. Le découpage aux frontières de propositions a donc été ajouté pour que le build reste complet sans troncature. Les statistiques de tokens mesurées sont consignées dans le manifeste d'index (`chunks.token_stats`).
 
 ## 4. Schéma de métadonnées
 
@@ -200,8 +204,10 @@ Le libellé `NOT ALERT EVIDENCE` empêche qu'une guidance générique de détect
 <texte source>
 [LIMITATIONS]
 <liste source>
-[SOURCE] SigmaHQ commit f083329893e4f44869bf7d283c7aa001ad86a0cd — <url>
+[SOURCE] SigmaHQ commit f083329893e4f44869bf7d283c7aa001ad86a0cd
 ```
+
+L'URL exacte de la règle reste dans la métadonnée `source_url` ; elle n'est pas recopiée dans le contenu, conformément à §5.1.
 
 Si `content_completeness = full`, une section supplémentaire est ajoutée avant `[SOURCE]` :
 
@@ -211,6 +217,8 @@ Si `content_completeness = full`, une section supplémentaire est ajoutée avant
 ```
 
 La logique YAML est traitée comme du texte, jamais exécutée. Un match Sigma ne prouve pas qu'un événement s'est produit.
+
+En mode `metadata_only`, si le contenu descriptif dépasse la fenêtre du modèle, il est découpé aux frontières de sections, de phrases ou de propositions, avec `chunk_part` et `chunk_count`. Chaque partie répète le titre, l'ID et la ligne `[SOURCE]`. La logique de détection, lorsqu'elle sera disponible, ne sera jamais répartie entre plusieurs chunks.
 
 ### 5.4 Exemple de chunk Sigma (abrégé)
 
@@ -265,7 +273,8 @@ L'exemple est abrégé : `content_sha256` doit être recalculé sur le contenu r
 | --- | --- | --- |
 | ATT&CK, non découpé | `attack:{source_version}:{document_id}` | `attack:20.0:T1059.001` |
 | ATT&CK, découpé | `attack:{source_version}:{document_id}:part-{n}-of-{m}` | `attack:20.0:T1059.001:part-2-of-3` |
-| Sigma | `sigma:{document_id}:{source_sha256[:16]}` | `sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea:aaa77a412c21e6e9` |
+| Sigma, non découpé | `sigma:{document_id}:{source_sha256[:16]}` | `sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea:aaa77a412c21e6e9` |
+| Sigma, découpé (`metadata_only`) | `sigma:{document_id}:{source_sha256[:16]}:part-{n}-of-{m}` | `sigma:ca2092a1-…:aaa77a412c21e6e9:part-2-of-2` |
 
 Règles :
 
@@ -281,7 +290,7 @@ Règles :
 | Corpus ATT&CK normalisé | `data/processed/mitre_enterprise_active.jsonl` | Non (généré) | Entrée de S2-06. |
 | Chunks canoniques | `data/processed/knowledge_chunks.jsonl` | Non (généré) | Un objet JSON par ligne, avant embedding. |
 | Manifeste d'index | `data/processed/knowledge_index_manifest.json` | Non (généré) | `index_version`, versions/checksums des sources, modèle, tokenizer, comptes, résultats des smoke tests, `index_version` précédent. |
-| Index vectoriel | À définir (S2-11) | Non | ChromaDB ou Qdrant selon la décision d'équipe. |
+| Index vectoriel | `data/processed/chroma/` (ChromaDB) | Non | Collection versionnée ; collection active pointée par le manifeste d'index. |
 
 Ordre de sérialisation : `chunk_type`, puis `document_id` (ordre lexical pour ATT&CK, `scenario_id` puis `document_id` pour Sigma), puis `chunk_part`. Les clés JSON sont triées, l'encodage est UTF-8 et les fins de ligne sont `\n`. Le build est atomique : aucun fichier partiel n'est publié.
 
@@ -358,19 +367,20 @@ Lorsque le fichier exact d'une règle est épinglé et relu :
 
 | Sujet | État | Impact |
 | --- | --- | --- |
-| Modèle d'embedding et tokenizer | Non choisi (Data/ML + encadrant) | La limite de tokens et le découpage ne peuvent pas être figés ; aucune troncature n'est autorisée en attendant. |
-| Magasin vectoriel (ChromaDB/Qdrant) | Non choisi | Le mécanisme d'alias/collection reste abstrait ; S2-11 le concrétisera. |
+| Modèle d'embedding et tokenizer | **MiniLM `all-MiniLM-L6-v2` (ONNX, ChromaDB), 384 dimensions, fenêtre 256 tokens** — S2-11 | Le tokenizer du modèle est utilisé pour découper et compter ; aucune troncature. |
+| Magasin vectoriel (ChromaDB/Qdrant) | **ChromaDB persistant local** — S2-11, [ADR-002](../decisions/ADR-002-vector-store.md) | Chaque build écrit une collection versionnée ; le manifeste d'index pointe la collection active. |
 | Contenu des règles Sigma | Non téléchargé (`rule_content_committed: false`) | Chunks `metadata_only` ; la logique de détection n'est pas indexée. |
 | Plateformes ATT&CK | Non exportées par le schéma S2-06 | Pas de filtre par plateforme sans extension du schéma. |
 | Nombre de chunks | 711 avant découpage, à la version 20.0 | Évolue avec chaque release ATT&CK et chaque règle Sigma ajoutée. |
 | Langue du corpus | Anglais (langue source) | La sortie bilingue relève de la génération ; le corpus n'est pas dupliqué par langue. |
-| Tokenizer et comptage | Dépend du modèle | `content_token_count` sera mesuré à l'indexation, pas dans ce document. |
-| Schéma JSON formel | À créer en S2-11 | Ce document est normatif jusqu'à l'ajout de `docs/schemas/knowledge-chunk.schema.json`. |
+| Tokenizer et comptage | Tokenizer MiniLM, fenêtre 256 tokens | Les comptes sont mesurés à l'indexation et résumés dans `chunks.token_stats` du manifeste d'index. |
+| Schéma JSON formel | Ajouté en S2-11 | [knowledge-chunk.schema.json](../schemas/knowledge-chunk.schema.json) valide chaque chunk au build. |
 
 ## 12. Références
 
 - [Architecture — état Sprint 2](README.md)
-- [Ingestion MITRE ATT&CK](../../src/knowledge_base/README.md)
+- [ADR-002 — magasin vectoriel et embeddings](../decisions/ADR-002-vector-store.md)
+- [Ingestion MITRE ATT&CK et index de connaissances](../../src/knowledge_base/README.md)
 - [Manifeste des sources](../../data/manifest.yml)
 - [Manifeste Sigma](../../data/sigma/manifest.yml)
 - [Schéma du record ATT&CK normalisé](../schemas/mitre-technique-record.schema.json)

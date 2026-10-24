@@ -1,1 +1,4 @@
 PyYAML==6.0.2
+chromadb==1.5.9
+jsonschema==4.25.1
+tokenizers==0.23.3

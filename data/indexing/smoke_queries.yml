@@ -1,0 +1,76 @@
+schema_version: 1
+ticket: S2-11
+purpose: >-
+  Retrieval smoke tests for the five Sprint 2 scenarios plus one negative
+  control. Every hit keeps its chunk ID, source, version and checksum.
+top_k: 10
+
+queries:
+  - id: SM-T01
+    scenario_id: SC-01
+    kind: technique
+    query: PowerShell encoded command execution used to run a hidden script
+    expected_document_ids: [T1059.001]
+
+  - id: SM-S01
+    scenario_id: SC-01
+    kind: sigma
+    query: Suspicious Encoded PowerShell Command Line
+    expected_document_ids: [ca2092a1-c273-4878-9b4b-0d60115bf5ea]
+
+  - id: SM-T02
+    scenario_id: SC-02
+    kind: technique
+    query: LSASS process memory access for credential dumping
+    expected_document_ids: [T1003.001]
+
+  - id: SM-S02
+    scenario_id: SC-02
+    kind: sigma
+    query: Potentially Suspicious GrantedAccess Flags On LSASS
+    expected_document_ids: [a18dd26b-6450-46de-8c91-9659150cf088]
+
+  - id: SM-T03
+    scenario_id: SC-03
+    kind: technique
+    query: create a scheduled task with schtasks.exe for persistence
+    expected_document_ids: [T1053.005]
+
+  - id: SM-S03
+    scenario_id: SC-03
+    kind: sigma
+    query: Scheduled Task Creation Via Schtasks.EXE
+    expected_document_ids: [92626ddd-662c-49e3-ac59-f6535f12d189]
+
+  - id: SM-T04
+    scenario_id: SC-04
+    kind: technique
+    query: remote service creation over SMB named pipe for lateral movement
+    expected_document_ids: [T1021.002]
+
+  - id: SM-S04
+    scenario_id: SC-04
+    kind: sigma
+    query: Remote Service Activity via SVCCTL Named Pipe
+    expected_document_ids: [586a8d6b-6bfe-4ad9-9d78-888cd2fe50c3]
+
+  - id: SM-T05
+    scenario_id: SC-05
+    kind: technique
+    query: clear Windows event logs to impair defenses and evade detection
+    expected_document_ids: [T1685.001, T1685.005]
+    match_mode: any
+
+  - id: SM-S05
+    scenario_id: SC-05
+    kind: sigma
+    query: Suspicious Eventlog Clearing or Configuration Change Activity
+    expected_document_ids: [cc36992a-4671-4f21-a91d-6c2b72a2edf5]
+
+  - id: SM-N01
+    scenario_id: null
+    kind: negative
+    query: weather forecast for tomorrow in Paris
+    expected_document_ids: []
+    expect_no_match: true
+    max_top_distance: 0.75

@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import yaml
@@ -195,7 +196,7 @@ class VerifySourceChecksumTests(unittest.TestCase):
             )
 
     def test_rejects_missing_or_malformed_checksum_metadata(self) -> None:
-        invalid_sources = (
+        invalid_sources: tuple[dict[str, Any], ...] = (
             {},
             {"checksum": None},
             {"checksum": {}},
@@ -206,11 +207,13 @@ class VerifySourceChecksumTests(unittest.TestCase):
                 verify_source_checksum(source, self.input_path)
 
     def test_reports_source_file_read_failure(self) -> None:
-        with patch.object(Path, "open", side_effect=OSError("permission denied")):
-            with self.assertRaisesRegex(IngestionError, "Cannot checksum.*permission denied"):
-                verify_source_checksum(
-                    {"checksum": {"official_release_asset_digest": self.digest}}, self.input_path
-                )
+        with (
+            patch.object(Path, "open", side_effect=OSError("permission denied")),
+            self.assertRaisesRegex(IngestionError, "Cannot checksum.*permission denied"),
+        ):
+            verify_source_checksum(
+                {"checksum": {"official_release_asset_digest": self.digest}}, self.input_path
+            )
 
 
 if __name__ == "__main__":
