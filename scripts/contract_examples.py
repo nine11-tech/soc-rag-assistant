@@ -24,16 +24,20 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))  # so "src..." can be imported when run as a script
+# "src..." for the API, and src/ itself for "ingestion..." (same as PYTHONPATH=src, decision D2).
+sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from src.api import normalized  # noqa: E402
 from src.api.main import app  # noqa: E402
 from src.api.retriever import FakeRetriever  # noqa: E402
 from src.ui import helpers  # noqa: E402  (verdict rule and FR labels, no Streamlit)
 
 DOC = ROOT / "docs" / "contracts" / "triage-api.md"
 SAMPLES_DIR = ROOT / "data" / "samples"
+# Khalid's fixtures (S2-03), only read here.
+NORMALIZED_FIXTURES = ROOT / "tests" / "fixtures" / "alerts"
 
 ANALYZE_SAMPLE = "sysmon_suspicious_powershell.json"  # fills every list, ATT&CK + Sigma sources
 ABSTAIN_SAMPLE = "sysmon_network_unknown.json"        # abstains: shows abstention_reason {fr, en}
@@ -57,6 +61,10 @@ VOLATILE_FIELDS = ("report_id", "created_at")
 
 def load_sample(name: str) -> dict[str, Any]:
     return json.loads((SAMPLES_DIR / name).read_text(encoding="utf-8"))
+
+
+def load_fixture(name: str) -> dict[str, Any]:
+    return json.loads((NORMALIZED_FIXTURES / name).read_text(encoding="utf-8"))
 
 
 def build_examples(previous: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -84,6 +92,9 @@ def build_examples(previous: dict[str, Any] | None = None) -> dict[str, Any]:
                     "question": CHAT_QUESTION, "language": "fr", "history": []}
     chat_response = client.post("/chat", json=chat_request).json()
 
+    normalized_request = {"source": "normalized", "language": "fr", "alert": load_fixture("valid.json")}
+    retrieve_normalized = {"source": "normalized", "alert": load_fixture("valid.json"), "top_k": 3}
+
     # Two real error bodies.
     bad_language = {**analyze_request, "language": "de"}
     too_big = {"source": "json", "language": "fr", "alert": {"data": "A" * 70_000}}
@@ -103,6 +114,14 @@ def build_examples(previous: dict[str, Any] | None = None) -> dict[str, Any]:
         # Both query and alert: refused. (The part after the code says which route.)
         "error-invalid_alert-retrieve": client.post(
             "/retrieve", json={"query": "powershell", "alert": {"EventID": 1}}).json(),
+        # Normalized alerts (S2-03): Khalid's valid and invalid fixtures.
+        "normalized-alert-schema": normalized.NormalizedAlert.model_json_schema(),
+        "analyze-request-normalized": normalized_request,
+        "analyze-response-normalized": analyze(normalized_request, "analyze-response-normalized"),
+        "error-invalid_alert-normalized": client.post("/analyze", json={
+            "source": "normalized", "language": "fr", "alert": load_fixture("invalid.json")}).json(),
+        "retrieve-request-normalized": retrieve_normalized,
+        "retrieve-response-normalized": client.post("/retrieve", json=retrieve_normalized).json(),
     }
 
 
@@ -135,9 +154,30 @@ def corpus_table() -> str:
     return "\n".join(rows)
 
 
+def normalized_fields_table() -> str:
+    """Markdown table of Khalid's NormalizedAlert fields, read from his model."""
+    schema = normalized.NormalizedAlert.model_json_schema()
+    network = schema["$defs"]["NetworkObservation"]
+    rows = ["| Champ | Type (JSON Schema) | Obligatoire | Nom Sysmon lu par les règles factices |",
+            "| --- | --- | --- | --- |"]
+    for path in normalized.schema_field_paths():
+        part = network if path.startswith("network.") else schema
+        name = path.removeprefix("network.")
+        prop = part["properties"][name]
+        kinds = [o.get("type", o.get("$ref", "").rsplit("/", 1)[-1]) for o in prop.get("anyOf", [prop])]
+        detail = " ou ".join(f"`{k}`" for k in kinds if k)
+        if prop.get("format") or any(o.get("format") for o in prop.get("anyOf", [])):
+            fmt = prop.get("format") or next(o["format"] for o in prop["anyOf"] if o.get("format"))
+            detail += f" (format `{fmt}`)"
+        required = "oui" if name in part.get("required", []) else "non (`null` = absent)"
+        rows.append(f"| `{path}` | {detail} | {required} | `{normalized.SYSMON_NAMES[path]}` |")
+    return "\n".join(rows)
+
+
 def build_tables() -> dict[str, str]:
     """Every generated table, by marker name."""
-    return {"tableau-echantillons": samples_table(), "tableau-corpus": corpus_table()}
+    return {"tableau-echantillons": samples_table(), "tableau-corpus": corpus_table(),
+            "tableau-alerte-normalisee": normalized_fields_table()}
 
 
 def render(value: Any) -> str:

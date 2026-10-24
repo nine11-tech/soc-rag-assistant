@@ -10,7 +10,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .normalized import validate_normalized
 from .settings import get_settings
+
+# Alert formats: flat Sysmon fields, any JSON, or the normalized schema of S2-03.
+AlertSource = Literal["sysmon", "json", "normalized"]
 
 # Size, nesting depth and content type of the request body are checked
 # before parsing, by the middleware in limits.py (see settings.py for the values).
@@ -35,11 +39,22 @@ def attack_link(mitre_id: str) -> str:
 
 
 class AnalyzeRequest(BaseModel):
-    """Body of POST /analyze."""
+    """Body of POST /analyze.
 
-    source: Literal["sysmon", "json"]
+    source "sysmon" / "json": `alert` is free JSON (flat Sysmon fields).
+    source "normalized": `alert` must match the S2-03 schema
+    (src/ingestion/models.py), otherwise the request is refused (422).
+    """
+
+    source: AlertSource
     language: Literal["fr", "en", "both"] = "both"
     alert: dict[str, Any]
+
+    @model_validator(mode="after")
+    def check_normalized_alert(self) -> "AnalyzeRequest":
+        if self.source == "normalized":
+            validate_normalized(self.alert)
+        return self
 
 
 # ---------------------------------------------------------------------------
@@ -195,6 +210,8 @@ class RetrieveRequest(BaseModel):
 
     query: str | None = None
     alert: dict[str, Any] | None = None
+    # Format of `alert`, same values as /analyze. Not used with `query`.
+    source: AlertSource = "sysmon"
     # strict: "5", 1.5 or true are refused instead of being converted.
     top_k: int = Field(default=DEFAULT_TOP_K, ge=1, le=MAX_TOP_K, strict=True)
     sources: list[Literal["attack", "sigma"]] = Field(default_factory=lambda: list(ALL_SOURCES), min_length=1)
@@ -219,6 +236,8 @@ class RetrieveRequest(BaseModel):
     def query_or_alert(self) -> "RetrieveRequest":
         if (self.query is None) == (self.alert is None):
             raise ValueError("send exactly one of 'query' or 'alert'")
+        if self.alert is not None and self.source == "normalized":
+            validate_normalized(self.alert)
         return self
 
 

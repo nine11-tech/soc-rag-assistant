@@ -44,13 +44,17 @@ MODELS = {
     "version-response": PipelineVersion,
     "retrieve-request": RetrieveRequest,
     "retrieve-response": RetrieveResponse,
+    "analyze-request-normalized": AnalyzeRequest,
+    "analyze-response-normalized": IncidentReport,
+    "retrieve-request-normalized": RetrieveRequest,
+    "retrieve-response-normalized": RetrieveResponse,
     "analyze-request": AnalyzeRequest,
     "analyze-response": IncidentReport,
     "analyze-response-abstained": IncidentReport,
     "chat-request": ChatRequest,
     "chat-response": ChatResponse,
 }
-OTHER_EXAMPLES = {"health-response"}
+OTHER_EXAMPLES = {"health-response", "normalized-alert-schema"}
 ERROR_EXAMPLES = {name for name in EXAMPLES if name.startswith("error-")}
 
 
@@ -73,6 +77,19 @@ def test_no_unknown_example_name():
 @pytest.mark.parametrize("name", sorted(MODELS))
 def test_example_passes_its_pydantic_model(name):
     MODELS[name].model_validate(EXAMPLES[name])
+
+
+def test_normalized_schema_example_is_khalids_model():
+    from ingestion.models import NormalizedAlert  # his model, imported as the API does
+
+    assert EXAMPLES["normalized-alert-schema"] == NormalizedAlert.model_json_schema()
+
+
+def test_normalized_examples_use_khalids_fixtures():
+    assert EXAMPLES["analyze-request-normalized"]["alert"] == generator.load_fixture("valid.json")
+    assert EXAMPLES["retrieve-request-normalized"]["alert"] == generator.load_fixture("valid.json")
+    produced = client.post("/analyze", json=EXAMPLES["analyze-request-normalized"]).json()
+    assert stable_part(produced) == stable_part(EXAMPLES["analyze-response-normalized"])
 
 
 def test_health_example_is_the_real_answer():
@@ -134,7 +151,7 @@ def test_version_example_matches_the_code():
     assert EXAMPLES["version-response"] == client.get("/version").json()
 
 
-@pytest.mark.parametrize("name", ["tableau-echantillons", "tableau-corpus"])
+@pytest.mark.parametrize("name", sorted(generator.build_tables()))
 def test_generated_tables_match_the_code(name):
     match = generator.table_re(name).search(DOC)
     assert match, f"{name} markers missing"
@@ -144,7 +161,9 @@ def test_generated_tables_match_the_code(name):
 def test_running_the_generator_would_change_nothing_but_the_wording():
     """Same check as above for every generated example, in one place."""
     expected = generator.build_examples(EXAMPLES)
-    exact = ("health-response", "version-response", "analyze-request", "retrieve-request", "retrieve-response")
+    exact = ("health-response", "version-response", "analyze-request", "retrieve-request", "retrieve-response",
+             "normalized-alert-schema", "analyze-request-normalized", "retrieve-request-normalized",
+             "retrieve-response-normalized")
     for name in exact + tuple(sorted(ERROR_EXAMPLES)):
         assert EXAMPLES[name] == expected[name], f"{name} is out of date"
 

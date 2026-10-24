@@ -83,7 +83,7 @@ async def analyze(request: AnalyzeRequest) -> IncidentReport:
     type), then FastAPI validates it with AnalyzeRequest: an invalid request
     gets an error and never reaches the pipeline. The alert is only data.
     """
-    return await run_with_timeout(pipeline.analyze, request.alert, request.language)
+    return await run_with_timeout(pipeline.analyze, request.alert, request.language, request.source)
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -107,7 +107,8 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     and returned as query_used. Results are related documents, not proof:
     a Sigma rule found here is never a detection.
     """
-    query_text = request.query if request.query is not None else build_query_from_alert(request.alert)
+    query_text = (request.query if request.query is not None
+                  else build_query_from_alert(request.alert, request.source))
     if not query_text.strip():  # an alert with nothing to search: honest "nothing found"
         results = []
     else:

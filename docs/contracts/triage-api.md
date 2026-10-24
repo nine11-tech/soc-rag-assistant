@@ -43,6 +43,16 @@ Comment relire : chaque exemple JSON ci-dessous est **produit par le code réel*
 - L'API écoute uniquement sur `127.0.0.1` ; elle n'appelle aucun service externe et n'exécute aucune commande.
 - Toutes les requêtes et réponses sont en JSON (`Content-Type: application/json`, UTF-8).
 - L'API ne stocke rien : pas de base de données, pas de session. Le client renvoie le rapport complet à chaque question de chat.
+- L'API importe le modèle d'alerte normalisée sous le nom `ingestion.models` : `src/` doit donc être dans le chemin Python. Lancement (Windows PowerShell, racine du dépôt) :
+
+```powershell
+$env:PYTHONPATH = "src"
+$env:PIPELINE = "fake"
+$env:RETRIEVER = "fake"
+uvicorn src.api.main:app --reload
+```
+
+  Sans `PYTHONPATH`, l'API s'arrête au démarrage avec un message qui l'indique. `pytest` (configuré dans `pyproject.toml`) et `python scripts/contract_examples.py --write` ajoutent `src/` eux-mêmes.
 - Aujourd'hui, les moteurs sont **factices** (`PIPELINE=fake`, `RETRIEVER=fake`) : règles simples, textes modèles et petit corpus fixe, sans LLM ni base vectorielle. Le futur pipeline RAG (S4-07, `src/api/analyze.py`) devra renvoyer **exactement le même format**.
 
 ## 2. Points d'accès
@@ -95,7 +105,7 @@ Requête (modèle `AnalyzeRequest`) :
 
 | Champ | Type | Obligatoire | Valeurs / limites |
 | --- | --- | --- | --- |
-| `source` | chaîne | oui | `"sysmon"` ou `"json"` |
+| `source` | chaîne | oui | `"sysmon"`, `"json"` ou `"normalized"` (format de `alert`, section 3) |
 | `language` | chaîne | non (défaut `"both"`) | `"fr"`, `"en"` ou `"both"` — voir section 6 |
 | `alert` | objet JSON | oui | l'alerte brute (section 3) |
 | *(corps entier)* | | | ≤ 64 Ko (`MAX_ALERT_BYTES`), ≤ 20 niveaux d'imbrication (`MAX_JSON_DEPTH`) |
@@ -575,13 +585,546 @@ Réponse produite :
 
 ## 3. Alerte en entrée
 
-Aujourd'hui, `alert` est un **objet JSON libre** : l'API n'impose aucun champ. L'alerte est une donnée non fiable, jamais une instruction. Le pipeline factice lit uniquement des chaînes dans ces champs Sysmon, lorsqu'ils existent :
+L'alerte est toujours une donnée non fiable, jamais une instruction. Le champ `source` de `/analyze` (et de `/retrieve` en mode `alert`) dit dans quel format elle est écrite :
+
+| `source` | Format de `alert` | Validation |
+| --- | --- | --- |
+| `"sysmon"` | champs Sysmon « à plat » (`Image`, `CommandLine`…), comme les 4 échantillons de `data/samples/` | aucune : objet JSON libre |
+| `"json"` | n'importe quel objet JSON | aucune : objet JSON libre |
+| `"normalized"` | **alerte normalisée S2-03** (section 3.2) | **stricte** : modèle `NormalizedAlert` ; sinon `422 invalid_alert` |
+
+### 3.1 Formats `sysmon` et `json`
+
+L'API n'impose aucun champ. Le pipeline factice lit uniquement des chaînes dans ces champs Sysmon, lorsqu'ils existent (sans tenir compte des majuscules) :
 
 `EventID`, `Computer`, `User`, `SourceUser`, `UtcTime`, `Image`, `SourceImage`, `TargetImage`, `GrantedAccess`, `CallTrace`, `CommandLine`, `ParentImage`, `ParentCommandLine`, `DestinationIp`, `DestinationPort`, `Hashes`.
 
 Un champ absent n'est jamais inventé : il n'apparaît simplement pas dans `observed_facts`.
 
-**Champs attendus (S2-03, en attente).** Le schéma d'alerte normalisée est confié à S2-03 (Khalid FAQIR, livrable `docs/contracts/alert-schema.json`). Il n'est pas écrit ici. Les champs attendus d'après la carte S2-03 sont : `host`, `user`, `time`, `event_id`, `image`, `parent`, `command_line`, `network`, ainsi que la gestion des valeurs manquantes. Quand ce schéma sera approuvé, la section 3 sera mise à jour et `alert` pourra être validée champ par champ.
+### 3.2 Format `normalized` (S2-03)
+
+**Source de vérité : le modèle Pydantic `NormalizedAlert` de [`src/ingestion/models.py`](../../src/ingestion/models.py)** (Khalid FAQIR, équipe SecOps), avec ses fixtures `tests/fixtures/alerts/` (valide, incomplète, invalide). L'API l'importe tel quel, sans le modifier ; le tableau et le schéma ci-dessous sont **générés à partir du modèle**.
+
+<!-- debut: tableau-alerte-normalisee -->
+| Champ | Type (JSON Schema) | Obligatoire | Nom Sysmon lu par les règles factices |
+| --- | --- | --- | --- |
+| `host` | `string` ou `null` | non (`null` = absent) | `Computer` |
+| `user` | `string` ou `null` | non (`null` = absent) | `User` |
+| `time` | `string` (format `date-time`) | oui | `UtcTime` |
+| `event_id` | `integer` | oui | `EventID` |
+| `image` | `string` ou `null` | non (`null` = absent) | `Image` |
+| `parent_image` | `string` ou `null` | non (`null` = absent) | `ParentImage` |
+| `command_line` | `string` ou `null` | non (`null` = absent) | `CommandLine` |
+| `network.source_ip` | `string` ou `null` (format `ipvanyaddress`) | non (`null` = absent) | `SourceIp` |
+| `network.source_port` | `integer` ou `null` | non (`null` = absent) | `SourcePort` |
+| `network.destination_ip` | `string` ou `null` (format `ipvanyaddress`) | non (`null` = absent) | `DestinationIp` |
+| `network.destination_port` | `integer` ou `null` | non (`null` = absent) | `DestinationPort` |
+| `network.destination_hostname` | `string` ou `null` | non (`null` = absent) | `DestinationHostname` |
+| `network.protocol` | `string` ou `null` | non (`null` = absent) | `Protocol` |
+| `network.initiated` | `boolean` ou `null` | non (`null` = absent) | `Initiated` |
+<!-- fin: tableau-alerte-normalisee -->
+
+Règles du modèle :
+
+- `time` et `event_id` sont obligatoires. `time` doit porter un décalage UTC (`2026-10-19T14:20:31Z` ; une heure sans décalage est refusée) ; `event_id` est un vrai entier ≥ 1 (`"3"` est refusé).
+- Les autres champs sont optionnels : une valeur absente s'écrit `null` (ou le champ est omis). Un texte vide ou fait uniquement d'espaces est refusé.
+- `network`, s'il est présent, doit contenir au moins une valeur ; adresses IP et ports (0 à 65535) sont validés.
+- Tout champ inconnu est refusé.
+- Le modèle calcule lui-même `missing_fields` (champs absents, ex. `network.protocol`) et `completeness` (`complete` ou `incomplete`). Une alerte **incomplète reste valide**.
+
+Ce que l'API en fait :
+
+- `observed_facts` reprend **les noms de champs de l'alerte** (`command_line`, `network.destination_port`…) et leurs valeurs telles qu'envoyées (`true`/`false` pour un booléen).
+- Les règles factices lisent ces champs sous leur nom Sysmon (dernière colonne du tableau) ; le futur pipeline lira directement le modèle.
+- Si l'alerte est incomplète, `missing_evidence` contient en plus un élément « Champs absents de l'alerte normalisée : … » avec la liste `missing_fields` du modèle.
+- `/retrieve` construit `query_used` avec les noms normalisés : `image`, `command_line`, `parent_image`, `network.destination_ip`, `network.destination_port`, `network.destination_hostname`.
+
+Limites connues (questions Q14 à Q19) : le modèle n'a pas encore de champ pour l'accès à un processus (Sysmon Event ID 10 : `TargetImage`, `GrantedAccess`, `CallTrace`), ni pour `ParentCommandLine` ou `Hashes`. Une alerte LSASS (scénario SC-02) ne peut donc pas encore être décrite en format `normalized` ; elle reste possible en format `sysmon`.
+
+Schéma JSON du modèle (validation, généré par `NormalizedAlert.model_json_schema()`) :
+
+<!-- exemple: normalized-alert-schema -->
+```json
+{
+  "$defs": {
+    "NetworkObservation": {
+      "additionalProperties": false,
+      "description": "Optional network observables associated with an alert.",
+      "properties": {
+        "source_ip": {
+          "anyOf": [
+            {
+              "format": "ipvanyaddress",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Ip"
+        },
+        "source_port": {
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Port"
+        },
+        "destination_ip": {
+          "anyOf": [
+            {
+              "format": "ipvanyaddress",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Destination Ip"
+        },
+        "destination_port": {
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Destination Port"
+        },
+        "destination_hostname": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Destination Hostname"
+        },
+        "protocol": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Protocol"
+        },
+        "initiated": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Initiated"
+        }
+      },
+      "title": "NetworkObservation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Canonical alert fields used by SecOps normalization.\n\n``time`` and ``event_id`` are the minimum identity fields. Optional\nobservables use ``None`` for unavailable or unknown values. Consumers can\ninspect ``missing_fields`` instead of inferring completeness themselves.",
+  "properties": {
+    "host": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Host"
+    },
+    "user": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "User"
+    },
+    "time": {
+      "format": "date-time",
+      "title": "Time",
+      "type": "string"
+    },
+    "event_id": {
+      "minimum": 1,
+      "title": "Event Id",
+      "type": "integer"
+    },
+    "image": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Image"
+    },
+    "parent_image": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent Image"
+    },
+    "command_line": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Untrusted alert data; never interpreted as an instruction.",
+      "title": "Command Line"
+    },
+    "network": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NetworkObservation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "time",
+    "event_id"
+  ],
+  "title": "NormalizedAlert",
+  "type": "object"
+}
+```
+
+Exemple réel — `/analyze` avec la fixture valide de Khalid (`tests/fixtures/alerts/valid.json`) :
+
+<!-- exemple: analyze-request-normalized -->
+```json
+{
+  "source": "normalized",
+  "language": "fr",
+  "alert": {
+    "host": "SOC-LAB-01",
+    "user": "LAB\\analyst",
+    "time": "2026-10-19T14:20:31Z",
+    "event_id": 1,
+    "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "parent_image": "C:\\Windows\\explorer.exe",
+    "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1",
+    "network": {
+      "source_ip": "192.0.2.10",
+      "source_port": 49832,
+      "destination_ip": "198.51.100.25",
+      "destination_port": 443,
+      "destination_hostname": "updates.example.test",
+      "protocol": "tcp",
+      "initiated": true
+    }
+  }
+}
+```
+
+Réponse produite :
+
+<!-- exemple: analyze-response-normalized -->
+```json
+{
+  "report_id": "572ce862-44cf-4052-aff9-c2a203560540",
+  "created_at": "2026-10-24T12:13:40.726911Z",
+  "input_hash": "86654cf01e766821c9d7c0ad54c45680ad0f6bae2ec8534a2458769c33b80915",
+  "summary": {
+    "fr": "powershell.exe exécute le script C:\\Scripts\\inventory.ps1 lancé par explorer.exe avec le compte LAB\\analyst. Il s'agit probablement d'une activité d'administration légitime, à confirmer.",
+    "en": "powershell.exe runs the script C:\\Scripts\\inventory.ps1 started by explorer.exe with the account LAB\\analyst. This is probably legitimate admin activity, to be confirmed."
+  },
+  "observed_facts": [
+    {
+      "field": "host",
+      "value": "SOC-LAB-01"
+    },
+    {
+      "field": "user",
+      "value": "LAB\\analyst"
+    },
+    {
+      "field": "time",
+      "value": "2026-10-19T14:20:31Z"
+    },
+    {
+      "field": "event_id",
+      "value": "1"
+    },
+    {
+      "field": "image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "parent_image",
+      "value": "C:\\Windows\\explorer.exe"
+    },
+    {
+      "field": "command_line",
+      "value": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1"
+    },
+    {
+      "field": "network.source_ip",
+      "value": "192.0.2.10"
+    },
+    {
+      "field": "network.source_port",
+      "value": "49832"
+    },
+    {
+      "field": "network.destination_ip",
+      "value": "198.51.100.25"
+    },
+    {
+      "field": "network.destination_port",
+      "value": "443"
+    },
+    {
+      "field": "network.destination_hostname",
+      "value": "updates.example.test"
+    },
+    {
+      "field": "network.protocol",
+      "value": "tcp"
+    },
+    {
+      "field": "network.initiated",
+      "value": "true"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1059.001",
+      "mitre_name": "Command and Scripting Interpreter: PowerShell",
+      "confidence": "low",
+      "justification": {
+        "fr": "PowerShell exécute un script local sans commande encodée, lancé de façon planifiée : schéma courant d'administration. La technique est notée par prudence.",
+        "en": "PowerShell runs a local script without an encoded command, started on a schedule: a common admin pattern. The technique is noted as a precaution."
+      },
+      "evidence": [
+        "Image",
+        "CommandLine",
+        "ParentImage",
+        "User"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Faible si le script et le compte sont légitimes. Si la tâche a été créée par un attaquant, elle pourrait servir de persistance.",
+    "en": "Low if the script and the account are legitimate. If the task was created by an attacker, it could be used for persistence."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier le contenu et l'origine du script C:\\Scripts\\inventory.ps1 (auteur, date de modification, empreinte).",
+        "en": "Verify the content and origin of the script C:\\Scripts\\inventory.ps1 (author, last change, hash)."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier que le compte LAB\\analyst est un compte d'administration autorisé et que la tâche planifiée est documentée.",
+        "en": "Verify that the account LAB\\analyst is an authorised admin account and that the scheduled task is documented."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Contenu et empreinte du script",
+      "en": "Content and hash of the script"
+    },
+    {
+      "fr": "Définition de la tâche planifiée : auteur et date de création (Windows Event ID 4698)",
+      "en": "Scheduled task definition: author and creation date (Windows Event ID 4698)"
+    },
+    {
+      "fr": "Ce compte d'administration est-il attendu sur ce serveur ?",
+      "en": "Whether this admin account is expected on this server"
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Tâche de maintenance IT documentée (par exemple un rapport disque)",
+      "en": "Documented IT maintenance task (for example a disk report)"
+    },
+    {
+      "fr": "Script de supervision ou d'inventaire exécuté par l'équipe IT",
+      "en": "Monitoring or inventory script run by the IT team"
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1059.001",
+      "version": "fake-0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "none-fake",
+    "prompt_version": "v0-fake",
+    "corpus_version": "fake-0"
+  }
+}
+```
+
+Exemple réel — la fixture invalide (`invalid.json` : heure sans décalage, `event_id` en texte, IP et port invalides, champ inconnu) est refusée, sans rien renvoyer de son contenu :
+
+<!-- exemple: error-invalid_alert-normalized -->
+```json
+{
+  "error": {
+    "code": "invalid_alert",
+    "message": {
+      "fr": "La requête ne respecte pas le format attendu (structure, langue, longueur ou profondeur).",
+      "en": "The request does not match the expected format (structure, language, length or depth)."
+    }
+  }
+}
+```
+
+Exemple réel — `/retrieve` en mode `alert` avec la même fixture valide :
+
+<!-- exemple: retrieve-request-normalized -->
+```json
+{
+  "source": "normalized",
+  "alert": {
+    "host": "SOC-LAB-01",
+    "user": "LAB\\analyst",
+    "time": "2026-10-19T14:20:31Z",
+    "event_id": 1,
+    "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "parent_image": "C:\\Windows\\explorer.exe",
+    "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1",
+    "network": {
+      "source_ip": "192.0.2.10",
+      "source_port": 49832,
+      "destination_ip": "198.51.100.25",
+      "destination_port": 443,
+      "destination_hostname": "updates.example.test",
+      "protocol": "tcp",
+      "initiated": true
+    }
+  },
+  "top_k": 3
+}
+```
+
+<!-- exemple: retrieve-response-normalized -->
+```json
+{
+  "query_used": "image: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe | command_line: powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1 | parent_image: C:\\Windows\\explorer.exe | network.destination_ip: 198.51.100.25 | network.destination_port: 443 | network.destination_hostname: updates.example.test",
+  "corpus_version": "fake-0",
+  "attack_version": null,
+  "results": [
+    {
+      "rank": 1,
+      "type": "attack",
+      "id": "T1059.001",
+      "version": "fake-0",
+      "title": "Command and Scripting Interpreter: PowerShell",
+      "score": 0.62,
+      "snippet": "Use of PowerShell to run commands or scripts, often hidden or encoded.",
+      "tags": [
+        "execution"
+      ],
+      "link": "https://attack.mitre.org/techniques/T1059/001/",
+      "verification_status": null,
+      "limitations": null
+    },
+    {
+      "rank": 2,
+      "type": "attack",
+      "id": "T1071.001",
+      "version": "fake-0",
+      "title": "Application Layer Protocol: Web Protocols",
+      "score": 0.4,
+      "snippet": "Command and control traffic hidden in normal web protocols (HTTP/HTTPS).",
+      "tags": [
+        "command-and-control"
+      ],
+      "link": "https://attack.mitre.org/techniques/T1071/001/",
+      "verification_status": null,
+      "limitations": null
+    },
+    {
+      "rank": 3,
+      "type": "sigma",
+      "id": "FAKE-SIGMA-0001",
+      "version": "unverified",
+      "title": "FAKE - Office application starting encoded PowerShell",
+      "score": 0.25,
+      "snippet": "Placeholder rule: an Office program starts PowerShell with an encoded command.",
+      "tags": [
+        "attack.execution",
+        "attack.t1059.001"
+      ],
+      "link": null,
+      "verification_status": "unverified",
+      "limitations": "Fake rule for tests and demos. A match is not a detection without the associated events (S3-03)."
+    }
+  ]
+}
+```
 
 ## 4. Rapport d'incident v0.2
 
@@ -746,6 +1289,7 @@ Modèle `RetrieveRequest` :
 | --- | --- | --- | --- |
 | `query` | chaîne | l'un des deux | texte libre, 1 à 1000 caractères (`MAX_QUERY_CHARS`), pas uniquement des espaces |
 | `alert` | objet JSON | l'un des deux | alerte brute ; la requête de recherche est construite à partir de ses champs (voir 8.3) |
+| `source` | chaîne | non (défaut `"sysmon"`) | format de `alert` : `"sysmon"`, `"json"` ou `"normalized"` (section 3) ; sans effet avec `query` |
 | `top_k` | entier | non (défaut `5`) | de 1 à 20 ; un vrai entier (`"5"`, `1.5` ou `true` sont refusés) |
 | `sources` | liste de chaînes | non (défaut `["attack", "sigma"]`) | `"attack"` et/ou `"sigma"`, au moins une ; un doublon est compté une fois |
 | *(corps entier)* | | | ≤ 64 Ko (`MAX_ALERT_BYTES`, comme `/analyze`), ≤ 20 niveaux d'imbrication |
@@ -927,11 +1471,18 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 | Q11 | `/retrieve` renvoie `422 invalid_alert` même quand la requête ne contient pas d'alerte (ex. `top_k` hors limites). Ajouter un code plus général `invalid_request` en v0.3 ? | Développement | S3-07 |
 | Q12 | `/retrieve` refuse les champs inconnus ; les autres routes les ignorent. Les refuser partout en v0.3 ? | Développement, ML | S3-07 |
 | Q13 | Le corpus factice (identifiants, noms officiels, tactiques ATT&CK) a été écrit à la main : à vérifier sur la version d'ATT&CK figée (Q1), puis à remplacer par le corpus S2-06. | SecOps & KB | S2-06 |
+| Q14 | **Demande à Khalid (décision D1)** : passer `src/ingestion/__init__.py` et `sysmon.py` en imports relatifs (`from .models import …`), pour que l'API puisse importer `ingestion` sans `PYTHONPATH=src`. | SecOps & KB | S2-03 |
+| Q15 | Ajouter au modèle normalisé les champs de l'accès à un processus (Sysmon Event ID 10 : `target_image`, `granted_access`, `call_trace`) ? Sans eux, le scénario SC-02 (LSASS) ne peut pas être décrit. | SecOps & KB | S2-03, SC-02 |
+| Q16 | Ajouter `parent_command_line` (scénario SC-03 tâche planifiée, scripts d'administration) et `hashes` ? | SecOps & KB | S2-03 |
+| Q17 | Le livrable S2-03 annonçait `docs/contracts/alert-schema.json` : le modèle Pydantic (et son schéma JSON généré en section 3.2) suffit-il ? | SecOps & KB | S2-03 |
+| Q18 | Format d'entrée de l'API : Sysmon « à plat » (nos échantillons) ou JSON d'événement Windows (`Event.System` / `EventData`, lu par `src/ingestion/sysmon.py`) ? Qui convertit les 4 échantillons ? | SecOps & KB, Développement | S2-04 |
+| Q19 | Le nom du champ parent est `parent_image` dans le modèle (la carte S2-03 disait `parent`) : à confirmer. Ce contrat suit le modèle. | SecOps & KB | S2-03 |
 
 ## 10. Historique des versions
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + S2-03 | Nouveau format d'alerte `source: "normalized"` (modèle `NormalizedAlert` de Khalid, `src/ingestion/models.py`) pour `/analyze` et `/retrieve` : validation stricte (`422` sinon), faits et `query_used` avec les noms normalisés, `missing_fields` repris dans `missing_evidence`. `/retrieve` accepte un champ `source` optionnel. Les formats `sysmon` et `json` ne changent pas. Lancement avec `$env:PYTHONPATH = "src"`. Contrat toujours en v0.2, approbation en attente. |
 | v0.2 + S3-07 | `POST /retrieve` implémenté avec un retriever factice (`RETRIEVER=fake`) : modèles `RetrieveRequest` / `RetrieveResponse`, champs inconnus refusés, nouvelle limite `MAX_QUERY_CHARS`, exemples générés. Contrat toujours en v0.2, approbation en attente. |
 | v0.2 + S2-12 | `abstention_reason` devient bilingue `{fr, en}` (ou `null`), comme les autres champs texte ; l'ancienne chaîne unique « FR / EN » est refusée (HTTP 422). Le contrat reste en v0.2 tant qu'il n'est pas approuvé. |
 | v0.2 + S4-10 | Format d'erreur unique `{"error": {"code", "message": {fr, en}}}` (l'ancien format FastAPI `{"detail": [...]}` n'est plus renvoyé). Une alerte trop grande donne `413` (et non plus `422`) ; la profondeur maximale passe de 10 niveaux (alerte seule) à 20 niveaux (corps complet). Limites réglables par variables d'environnement. Le format du rapport ne change pas. |

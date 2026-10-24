@@ -12,7 +12,7 @@ and searched for keywords; it is never executed or followed as instructions.
 import os
 from typing import Any
 
-from . import fake_corpus
+from . import fake_corpus, normalized
 from .schemas import RetrieveResult, attack_link
 from .settings import get_settings
 
@@ -21,18 +21,29 @@ from .settings import get_settings
 QUERY_FIELDS = ["Image", "CommandLine", "ParentImage", "ParentCommandLine", "SourceImage",
                 "TargetImage", "GrantedAccess", "CallTrace", "DestinationIp", "DestinationPort",
                 "DestinationHostname"]
+# The same idea for a normalized alert (S2-03), with its own field names.
+NORMALIZED_QUERY_FIELDS = ["image", "command_line", "parent_image", "network.destination_ip",
+                           "network.destination_port", "network.destination_hostname"]
 
 
-def build_query_from_alert(alert: dict[str, Any]) -> str:
+def build_query_from_alert(alert: dict[str, Any], source: str = "sysmon") -> str:
     """'Field: value | Field: value' from the alert, cut at MAX_QUERY_CHARS.
 
-    Explainable on purpose: query_used shows exactly what was searched. A
-    missing field is skipped (never invented); an alert with none of these
-    fields gives an empty text, so nothing is searched.
+    Explainable on purpose: query_used shows exactly what was searched, with
+    the field names the alert really used. A missing field is skipped (never
+    invented); an alert with none of these fields gives an empty text, so
+    nothing is searched.
     """
+    if source == "normalized":
+        values = dict(normalized.present_fields(alert))
+        names = NORMALIZED_QUERY_FIELDS
+    else:
+        values = {str(key).lower(): value for key, value in alert.items()}  # case-insensitive, like the pipeline
+        names = QUERY_FIELDS
+
     parts = []
-    for name in QUERY_FIELDS:
-        value = alert.get(name)
+    for name in names:
+        value = values.get(name if source == "normalized" else name.lower())
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             continue  # missing, null, list, object...: not searched
         text = str(value).strip()

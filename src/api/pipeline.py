@@ -13,6 +13,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from . import normalized
 from .schemas import (
     BilingualText,
     Hypothesis,
@@ -104,6 +105,12 @@ def classify_alert(alert: dict[str, Any]) -> str:
     return "unknown"
 
 
+def normalized_facts(alert: dict[str, Any]) -> list[ObservedFact]:
+    """Facts of a normalized alert (S2-03), with HIS field names: 'command_line', 'network.destination_port'..."""
+    return [ObservedFact(field=path, value=normalized.as_text(value)[:MAX_FACT_CHARS])
+            for path, value in normalized.present_fields(alert)]
+
+
 def observed_facts(alert: dict[str, Any]) -> list[ObservedFact]:
     """Facts copied from the real alert (Sysmon fields, or the first plain fields)."""
     facts = [ObservedFact(field=name, value=_field(alert, name)[:MAX_FACT_CHARS])
@@ -128,7 +135,8 @@ class Pipeline:
 
     version: PipelineVersion
 
-    def analyze(self, alert: dict[str, Any], language: str) -> IncidentReport:
+    def analyze(self, alert: dict[str, Any], language: str, source: str = "sysmon") -> IncidentReport:
+        """`source` is "sysmon", "json" or "normalized" (S2-03 schema, already validated)."""
         raise NotImplementedError
 
 
@@ -142,21 +150,35 @@ class FakePipeline(Pipeline):
 
     version = PIPELINE_VERSION
 
-    def analyze(self, alert: dict[str, Any], language: str) -> IncidentReport:
-        kind = classify_alert(alert)
+    def analyze(self, alert: dict[str, Any], language: str, source: str = "sysmon") -> IncidentReport:
+        if source == "normalized":
+            # The rules read Sysmon names; the facts keep the names the alert really used.
+            fields = normalized.to_sysmon_fields(alert)
+            facts = normalized_facts(alert)
+            missing = normalized.missing_fields(alert)
+        else:
+            fields, facts, missing = alert, observed_facts(alert), ()
+
+        kind = classify_alert(fields)
         build = {
             "lsass_access": self._lsass_access,
             "office_powershell": self._office_powershell,
             "admin_script": self._admin_script,
             "unknown": self._unknown,
         }[kind]
+        content = build(fields)
+        if missing:  # his own list of unavailable observables
+            content["missing_evidence"] = content["missing_evidence"] + [BilingualText(
+                fr="Champs absents de l'alerte normalisée : " + ", ".join(missing),
+                en="Fields missing from the normalized alert: " + ", ".join(missing),
+            )]
         return IncidentReport(
             report_id=str(uuid.uuid4()),
             created_at=datetime.now(timezone.utc),
             input_hash=hash_alert(alert),
-            observed_facts=observed_facts(alert),
+            observed_facts=facts,
             pipeline_version=self.version,
-            **build(alert),
+            **content,
         )
 
     # --- 0. LSASS memory access (credential dumping) -----------------------

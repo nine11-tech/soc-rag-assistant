@@ -22,6 +22,8 @@ python -m venv .venv
 pip install -r requirements.txt -r requirements-dev.txt
 
 # 3. Lancer l'API (moteurs factices par défaut : PIPELINE=fake, RETRIEVER=fake)
+#    PYTHONPATH=src : l'API importe le modèle d'alerte normalisée (S2-03) sous le nom ingestion.models
+$env:PYTHONPATH = "src"
 $env:PIPELINE = "fake"
 $env:RETRIEVER = "fake"
 uvicorn src.api.main:app --reload
@@ -55,9 +57,12 @@ L'interface (`src/ui/app.py`) est un chat qui parle **uniquement** à l'API en H
 ```powershell
 # Terminal 1 — l'API
 .\.venv\Scripts\Activate.ps1
+$env:PYTHONPATH = "src"
+$env:PIPELINE = "fake"
+$env:RETRIEVER = "fake"
 uvicorn src.api.main:app --reload
 
-# Terminal 2 — l'interface
+# Terminal 2 — l'interface (n'importe pas ingestion : PYTHONPATH n'est pas nécessaire ici)
 .\.venv\Scripts\Activate.ps1
 streamlit run src/ui/app.py
 # S'ouvre sur http://127.0.0.1:8501

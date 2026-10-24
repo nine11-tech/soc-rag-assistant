@@ -26,6 +26,9 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
   - `chat.py`: `FakeChat` — keyword topics, answers only from the report fields.
   - `retriever.py`: `Retriever` interface + `FakeRetriever` (deterministic keyword scoring, score 0 dropped);
     fake query builder from alert fields (S3-04 will replace it). `RetrieveRequest` refuses unknown fields.
+  - `normalized.py`: bridge to Khalid's `NormalizedAlert` (S2-03, `src/ingestion/models.py`, never edited here).
+    Always import it as `ingestion.models`, never `src.ingestion` (tested). `source: "normalized"` = strict
+    validation (422), facts keep his field names, his `missing_fields` go into `missing_evidence`.
   - `fake_corpus.py`: real ATT&CK IDs + official names + all tactics; Sigma entries are `FAKE-SIGMA-…`,
     `unverified`, no link. Every source cited by `FakePipeline` must exist here (tested per sample).
 - `src/ui/` — Streamlit chat UI, talks to the API only over HTTP (`API_URL`, default `http://127.0.0.1:8000`)
@@ -53,7 +56,9 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # Terminal 1 — API (http://127.0.0.1:8000/docs)
+$env:PYTHONPATH = "src"   # the API imports Khalid's model as ingestion.models (decision D2)
 $env:PIPELINE = "fake"
+$env:RETRIEVER = "fake"
 uvicorn src.api.main:app --reload
 
 # Terminal 2 — UI (http://127.0.0.1:8501)

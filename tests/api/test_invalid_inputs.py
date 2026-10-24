@@ -291,7 +291,7 @@ class SlowPipeline:
 
     version = main.pipeline.version
 
-    def analyze(self, alert, language):
+    def analyze(self, alert, language, source="sysmon"):
         time.sleep(0.5)
         raise AssertionError("the timeout should have answered first")
 
@@ -324,7 +324,7 @@ def test_slow_chat_gives_504(monkeypatch, env_settings, report):
 class BrokenPipeline:
     version = main.pipeline.version
 
-    def analyze(self, alert, language):
+    def analyze(self, alert, language, source="sysmon"):
         raise RuntimeError(f"database password is hunter2 ({MARKER})")
 
 

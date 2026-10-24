@@ -10,6 +10,8 @@ Rules (checked by tests/api/test_retrieve.py):
   rule has been selected yet (S2-05). A Sigma match is never a detection (S3-03).
 - `keywords` (lowercase text -> weight) are used only by the fake scoring.
   They cover our 4 samples and the 5 scenarios of docs/scenarios/catalogue-scenarios.md.
+  Port keywords are written "port: 443" so they match both the Sysmon label
+  ("DestinationPort: 443") and the normalized one ("network.destination_port: 443").
 
 The versions match what FakePipeline cites in its reports ("fake-0" for
 ATT&CK, "unverified" for Sigma), so every report citation can be found here.
@@ -73,15 +75,14 @@ ATTACK_TECHNIQUES = [
         "title": "Remote Services",
         "tags": ["lateral-movement"],
         "snippet": "Remote services (RDP, SMB, WinRM...) used with valid accounts to move between hosts.",
-        "keywords": {"psexec": 3, "winrm": 2, "mstsc.exe": 2, "admin$": 2, "destinationport: 445": 1,
-                     "destinationport: 3389": 1},
+        "keywords": {"psexec": 3, "winrm": 2, "mstsc.exe": 2, "admin$": 2, "port: 445": 1, "port: 3389": 1},
     },
     {
         "id": "T1071.001",
         "title": "Application Layer Protocol: Web Protocols",
         "tags": ["command-and-control"],
         "snippet": "Command and control traffic hidden in normal web protocols (HTTP/HTTPS).",
-        "keywords": {"destinationport: 443": 2, "destinationport: 80": 2, "http": 1},
+        "keywords": {"port: 443": 2, "port: 80": 2, "http": 1},
     },
     {
         "id": "T1562.001",

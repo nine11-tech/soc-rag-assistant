@@ -117,3 +117,25 @@ def test_abstention_reason_is_shown_in_one_language(page, language):
     page_text = "\n".join(visible_strings(at))
     assert report["abstention_reason"][language] in page_text
     assert report["abstention_reason"][other] not in page_text
+
+
+# Expected verdict for each sample (CLAUDE.md), shown by the unchanged UI.
+EXPECTED_VERDICTS = {
+    "sysmon_benign_admin.json": "legitimate",
+    "sysmon_lsass_access.json": "malicious",
+    "sysmon_network_unknown.json": "insufficient",
+    "sysmon_suspicious_powershell.json": "investigate",
+}
+
+
+@pytest.mark.parametrize("sample", sorted(EXPECTED_VERDICTS))
+def test_ui_triages_each_sample_unchanged(page, sample):
+    """The page still sends the 4 samples as "sysmon" and shows the same verdicts."""
+    at = page.run()
+    index = page_helpers.list_samples().index(sample)
+    next(b for b in at.button if b.key == f"qbtn-{index}").click().run()
+    assert not at.exception
+    report = at.session_state["report"]
+    assert report is not None
+    assert page_helpers.verdict(report) == EXPECTED_VERDICTS[sample]
+    assert page_helpers.load_labels("fr")[f"verdict_{EXPECTED_VERDICTS[sample]}"] in visible_strings(at)
