@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
@@ -17,6 +19,7 @@ from knowledge_base.ingest import (
     load_stix_bundle,
     normalize_attack_patterns,
     serialize_jsonl,
+    verify_source_checksum,
     write_jsonl_atomic,
 )
 
@@ -170,6 +173,44 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(source["source_id"], "mitre_attack_enterprise")
         self.assertEqual(input_path, ROOT / "data/external/mitre/enterprise-attack-v20.0.json")
         self.assertEqual(output_path, ROOT / "data/processed/mitre_enterprise_active.jsonl")
+
+
+class VerifySourceChecksumTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_directory.cleanup)
+        self.input_path = Path(self.temp_directory.name) / "source.json"
+        self.input_path.write_bytes(b'{"type":"bundle"}\n')
+        self.digest = hashlib.sha256(self.input_path.read_bytes()).hexdigest()
+
+    def test_accepts_matching_official_digest(self) -> None:
+        verify_source_checksum(
+            {"checksum": {"official_release_asset_digest": self.digest}}, self.input_path
+        )
+
+    def test_rejects_mismatched_digest(self) -> None:
+        with self.assertRaisesRegex(IngestionError, "SHA-256 mismatch"):
+            verify_source_checksum(
+                {"checksum": {"official_release_asset_digest": "0" * 64}}, self.input_path
+            )
+
+    def test_rejects_missing_or_malformed_checksum_metadata(self) -> None:
+        invalid_sources = (
+            {},
+            {"checksum": None},
+            {"checksum": {}},
+            {"checksum": {"official_release_asset_digest": "not-a-digest"}},
+        )
+        for source in invalid_sources:
+            with self.subTest(source=source), self.assertRaises(IngestionError):
+                verify_source_checksum(source, self.input_path)
+
+    def test_reports_source_file_read_failure(self) -> None:
+        with patch.object(Path, "open", side_effect=OSError("permission denied")):
+            with self.assertRaisesRegex(IngestionError, "Cannot checksum.*permission denied"):
+                verify_source_checksum(
+                    {"checksum": {"official_release_asset_digest": self.digest}}, self.input_path
+                )
 
 
 if __name__ == "__main__":
