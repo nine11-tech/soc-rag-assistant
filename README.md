@@ -4,7 +4,7 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 ## État du projet
 
-**Sprint 2 — préparation des données / fondation de la base de connaissances.** Le dépôt conserve le cadrage de Sprint 1 et ajoute une ADR, un manifeste versionné des sources et un normaliseur hors ligne du corpus ATT&CK Enterprise en JSONL. Aucun modèle, embedding, recherche vectorielle, service API, interface ou jeu de données privé n'est installé ou implémenté.
+**Sprint 2 — préparation des données / fondation de la base de connaissances.** Le dépôt conserve le cadrage de Sprint 1, ajoute le schéma Pydantic d'alerte normalisée et son parseur Sysmon (`S2-03`/`S2-04`), ainsi qu'une ADR, un manifeste versionné des sources et un normaliseur hors ligne du corpus ATT&CK Enterprise en JSONL (`S2-01`/`S2-02`/`S2-06`). Aucun modèle, embedding, recherche vectorielle, service API, interface ou jeu de données privé n'est installé ou implémenté.
 
 ## Finalité
 
@@ -25,6 +25,7 @@ La réalisation du flux complet est planifiée ultérieurement. Le normaliseur A
 - [Risques et décisions](docs/cadrage/risques-et-decisions.md).
 - [Catalogue des scénarios](docs/scenarios/catalogue-scenarios.md).
 - [Protocole d'évaluation](docs/evaluation/protocole-evaluation.md).
+- [Guide d'annotation](docs/evaluation/annotation-guide.md) et [protocole de benchmark v1](docs/evaluation/protocole-v1.md).
 - [Sources de référence](docs/references/sources.md).
 - [ADR-001 — cadrage MVP](docs/decisions/ADR-001-cadrage.md) — décisions documentées, propositions et validations en attente.
 - [Manifeste des sources](data/manifest.yml) — révisions, provenance, licences, formats et contraintes.
@@ -43,9 +44,12 @@ Le document `Subject_2.1_SOC_Assistant_RAG_MITRE` attribue les quatre rôles off
 
 La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/cadrage/parties-prenantes-et-roles.md).
 
-## Technologies envisagées (non installées)
+## Technologies
 
-- Python pour les composants futurs ; FastAPI pour l'API ; Streamlit ou Gradio pour l'interface.
+- Python et Pydantic pour le schéma normalisé ; pytest, Ruff et mypy pour les
+  contrôles automatisés.
+- FastAPI pour l'API ; Streamlit ou Gradio pour l'interface — choix futurs sous
+  responsabilité de l'équipe Integration & Dev.
 - ChromaDB ou Qdrant pour l'index vectoriel — décision à valider.
 - MITRE ATT&CK Enterprise et Sigma comme corpus de référence.
 - Docker comme livrable futur obligatoire ; aucun `Dockerfile` n'est créé avant une fonctionnalité concrète.

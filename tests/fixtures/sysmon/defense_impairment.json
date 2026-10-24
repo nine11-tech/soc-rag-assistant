@@ -1,0 +1,17 @@
+{
+  "Event": {
+    "System": {
+      "EventID": 1,
+      "TimeCreated": {"@SystemTime": "2026-10-20T08:50:00Z"},
+      "Computer": "SOC-LAB-01"
+    },
+    "EventData": {
+      "RuleName": "-",
+      "User": "LAB\\analyst",
+      "Image": "C:\\Windows\\System32\\sc.exe",
+      "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+      "CommandLine": "sc.exe query SyntheticLabService",
+      "ExitStatus": "0"
+    }
+  }
+}

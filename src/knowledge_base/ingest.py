@@ -102,7 +102,7 @@ def _reference_records(obj: dict[str, Any]) -> list[dict[str, str | None]]:
 
 
 def _tactic_records(
-    obj: dict[str, Any], tactic_by_short_name: dict[str, dict[str, str | None]]
+    obj: dict[str, Any], tactic_by_short_name: dict[str, list[dict[str, str | None]]]
 ) -> list[dict[str, str | None]]:
     phases = obj.get("kill_chain_phases", [])
     if not isinstance(phases, list):
@@ -116,20 +116,23 @@ def _tactic_records(
         short_name = phase.get("phase_name")
         if not isinstance(short_name, str) or not short_name:
             continue
-        record = tactic_by_short_name.get(
-            short_name,
-            {
-                "short_name": short_name,
-                "name": short_name.replace("-", " ").title(),
-                "attack_id": None,
-            },
-        )
-        records[short_name] = dict(record)
+        matches = tactic_by_short_name.get(short_name, [])
+        if not matches:
+            raise IngestionError(
+                f"{obj.get('id', '<unknown STIX object>')}: referenced MITRE ATT&CK tactic "
+                f"{short_name!r} cannot be resolved from the corpus"
+            )
+        if len(matches) > 1:
+            raise IngestionError(
+                f"{obj.get('id', '<unknown STIX object>')}: referenced MITRE ATT&CK tactic "
+                f"{short_name!r} is ambiguous in the corpus"
+            )
+        records[short_name] = dict(matches[0])
     return [records[key] for key in sorted(records)]
 
 
-def _build_tactic_lookup(objects: list[Any]) -> dict[str, dict[str, str | None]]:
-    result: dict[str, dict[str, str | None]] = {}
+def _build_tactic_lookup(objects: list[Any]) -> dict[str, list[dict[str, str | None]]]:
+    result: dict[str, list[dict[str, str | None]]] = {}
     for obj in objects:
         if not isinstance(obj, dict) or obj.get("type") != "x-mitre-tactic":
             continue
@@ -148,11 +151,13 @@ def _build_tactic_lookup(objects: list[Any]) -> dict[str, dict[str, str | None]]
                 and isinstance(ref.get("external_id"), str)
                 and TACTIC_ID_RE.fullmatch(ref["external_id"])
             }
-        result[short_name] = {
-            "short_name": short_name,
-            "name": name,
-            "attack_id": sorted(tactic_ids)[0] if tactic_ids else None,
-        }
+        result.setdefault(short_name, []).append(
+            {
+                "short_name": short_name,
+                "name": name,
+                "attack_id": sorted(tactic_ids)[0] if tactic_ids else None,
+            }
+        )
     return result
 
 

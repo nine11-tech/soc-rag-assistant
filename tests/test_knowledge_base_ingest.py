@@ -48,6 +48,21 @@ class NormalizeAttackPatternsTests(unittest.TestCase):
         self.assertEqual(child["parent_technique_id"], "T1059")
         self.assertEqual(child["attack_url"], "https://attack.mitre.org/techniques/T1059/001/")
 
+    def test_rejects_missing_or_ambiguous_tactic_object(self) -> None:
+        missing = copy.deepcopy(self.bundle)
+        missing["objects"] = [obj for obj in missing["objects"] if obj.get("type") != "x-mitre-tactic"]
+        with self.assertRaisesRegex(IngestionError, "tactic 'execution' cannot be resolved"):
+            normalize_attack_patterns(missing, version="test-version")
+
+        ambiguous = copy.deepcopy(self.bundle)
+        tactic = next(obj for obj in ambiguous["objects"] if obj.get("type") == "x-mitre-tactic")
+        duplicate = copy.deepcopy(tactic)
+        duplicate["id"] = "x-mitre-tactic--99999999-9999-4999-8999-999999999999"
+        duplicate["name"] = "Different Execution Name"
+        ambiguous["objects"].append(duplicate)
+        with self.assertRaisesRegex(IngestionError, "tactic 'execution' is ambiguous"):
+            normalize_attack_patterns(ambiguous, version="test-version")
+
     def test_excludes_revoked_and_deprecated_by_default(self) -> None:
         active = normalize_attack_patterns(self.bundle, version="test-version")
         self.assertEqual([record["attack_id"] for record in active], ["T1059", "T1059.001"])

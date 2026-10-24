@@ -1,0 +1,14 @@
+{
+  "Event": {
+    "System": {
+      "EventID": 13,
+      "TimeCreated": {"@SystemTime": "2026-10-20T09:00:00Z"},
+      "Computer": "SOC-LAB-01"
+    },
+    "EventData": {
+      "RuleName": "-",
+      "TargetObject": "HKLM\\Software\\Example\\SyntheticValue",
+      "Details": null
+    }
+  }
+}
