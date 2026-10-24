@@ -22,9 +22,9 @@ echo '81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352  data/ext
 python -m src.knowledge_base
 ```
 
-The default command reads the MITRE input path and output path from [data/manifest.yml](../../data/manifest.yml). The normalized JSONL output is written to the ignored `data/processed/mitre_enterprise_active.jsonl` path. Neither downloaded source data nor generated output should be committed.
+The default command reads the MITRE input path and output path from [data/manifest.yml](../../data/manifest.yml), verifies the input against the manifest's pinned SHA-256 digest, and then normalizes it. The normalized JSONL output is written to the ignored `data/processed/mitre_enterprise_active.jsonl` path. Neither downloaded source data nor generated output should be committed. The checksum command above provides a separate manual verification step.
 
-To use a different local path or preserve inactive records for an archival export:
+To use a different local path or preserve inactive records for an archival export (custom input paths require an explicit version and source URL; the manifest checksum applies only to the pinned default input):
 
 ```bash
 python -m src.knowledge_base --input /path/to/enterprise-attack.json --version 20.0 --source-url https://example.org/pinned.json --output /tmp/attack.jsonl
