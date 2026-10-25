@@ -1,0 +1,25 @@
+{
+  "alert_id": "BM-002",
+  "scenario": "SC-01",
+  "scenario_name": "Suspicious PowerShell activity",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 1,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-12T02:35:10Z",
+      "computer": "WKS-1044",
+      "user": "CORP\\svc_sccm",
+      "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "CommandLine": "powershell.exe -File C:\\Windows\\CCM\\Deploy\\install-pkg.ps1",
+      "ParentImage": "C:\\Windows\\CCM\\CcmExec.exe",
+      "IntegrityLevel": "High",
+      "Hash": "SHA256=<known_good_synthetic>",
+      "Signed": "true",
+      "SignatureStatus": "Valid",
+      "MaintenanceWindow": "true"
+    }
+  ]
+}

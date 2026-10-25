@@ -1,0 +1,30 @@
+{
+  "alert_id": "BM-017",
+  "scenario": "SC-05",
+  "scenario_name": "Logging/defense tampering",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 1,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-16T22:30:41Z",
+      "computer": "WKS-6001",
+      "user": "CORP\\a.user",
+      "Image": "C:\\Windows\\System32\\wevtutil.exe",
+      "CommandLine": "wevtutil cl Security",
+      "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "event_id": 1,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-16T22:30:58Z",
+      "computer": "WKS-6001",
+      "user": "CORP\\a.user",
+      "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "CommandLine": "Set-MpPreference -DisableRealtimeMonitoring $true",
+      "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+    }
+  ]
+}

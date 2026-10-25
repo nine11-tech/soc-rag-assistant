@@ -1,0 +1,21 @@
+{
+  "alert_id": "BM-011",
+  "scenario": "SC-03",
+  "scenario_name": "Scheduled-task persistence",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 1,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-14T15:55:02Z",
+      "computer": "WKS-4044",
+      "user": "CORP\\admin",
+      "Image": "C:\\Windows\\System32\\schtasks.exe",
+      "CommandLine": "schtasks /create /tn UpdateCheck /tr C:\\ProgramData\\sample.exe /sc onlogon",
+      "ParentImage": "C:\\Windows\\System32\\cmd.exe",
+      "Signed": "unknown"
+    }
+  ]
+}

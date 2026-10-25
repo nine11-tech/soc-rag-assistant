@@ -1,0 +1,21 @@
+{
+  "alert_id": "BM-008",
+  "scenario": "SC-02",
+  "scenario_name": "Suspected LSASS credential dump",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 10,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-13T19:12:00Z",
+      "computer": "WKS-3077",
+      "user": "",
+      "SourceImage": "",
+      "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+      "GrantedAccess": "0x1410",
+      "Hash": ""
+    }
+  ]
+}

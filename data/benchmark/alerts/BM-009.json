@@ -1,0 +1,21 @@
+{
+  "alert_id": "BM-009",
+  "scenario": "SC-03",
+  "scenario_name": "Scheduled-task persistence",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 1,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-14T10:03:19Z",
+      "computer": "WKS-4001",
+      "user": "CORP\\a.user",
+      "Image": "C:\\Windows\\System32\\schtasks.exe",
+      "CommandLine": "schtasks /create /tn Update /tr C:\\Users\\Public\\upd.exe /sc onlogon",
+      "ParentImage": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "IntegrityLevel": "Medium"
+    }
+  ]
+}

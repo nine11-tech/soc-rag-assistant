@@ -1,0 +1,20 @@
+{
+  "alert_id": "BM-012",
+  "scenario": "SC-03",
+  "scenario_name": "Scheduled-task persistence",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 1,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-14T21:07:33Z",
+      "computer": "WKS-4099",
+      "user": "",
+      "Image": "C:\\Windows\\System32\\schtasks.exe",
+      "CommandLine": "schtasks /create /tn Maint /tr",
+      "ParentImage": ""
+    }
+  ]
+}

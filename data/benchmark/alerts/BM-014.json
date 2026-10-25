@@ -1,0 +1,23 @@
+{
+  "alert_id": "BM-014",
+  "scenario": "SC-04",
+  "scenario_name": "Remote services / lateral movement",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 3,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-15T02:20:00Z",
+      "computer": "SRV-DB-02",
+      "user": "CORP\\admin",
+      "Image": "C:\\Windows\\System32\\svchost.exe",
+      "Initiated": "false",
+      "SourceIp": "10.10.9.5",
+      "SourceHostname": "BASTION-01",
+      "DestinationPort": "3389",
+      "MaintenanceWindow": "true"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "alert_id": "BM-018",
+  "scenario": "SC-05",
+  "scenario_name": "Logging/defense tampering",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 13,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-16T01:15:00Z",
+      "computer": "WKS-6020",
+      "user": "NT AUTHORITY\\SYSTEM",
+      "TargetObject": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\DisableAntiSpyware",
+      "Details": "DWORD (1)",
+      "Source": "GPO",
+      "ChangeTicket": "CHG-2026-0042",
+      "MaintenanceWindow": "true"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "alert_id": "BM-019",
+  "scenario": "SC-05",
+  "scenario_name": "Logging/defense tampering",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 1,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-16T16:48:12Z",
+      "computer": "WKS-6044",
+      "user": "CORP\\admin",
+      "Image": "C:\\Windows\\System32\\wevtutil.exe",
+      "CommandLine": "wevtutil cl System",
+      "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+    }
+  ]
+}

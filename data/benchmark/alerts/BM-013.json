@@ -1,0 +1,34 @@
+{
+  "alert_id": "BM-013",
+  "scenario": "SC-04",
+  "scenario_name": "Remote services / lateral movement",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 3,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-15T03:01:11Z",
+      "computer": "WKS-5001",
+      "user": "CORP\\a.user",
+      "Image": "C:\\Windows\\System32\\svchost.exe",
+      "Initiated": "true",
+      "SourceIp": "10.10.5.21",
+      "DestinationIp": "10.10.5.40",
+      "DestinationPort": "445"
+    },
+    {
+      "event_id": 3,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-15T03:02:05Z",
+      "computer": "WKS-5001",
+      "user": "CORP\\a.user",
+      "Image": "C:\\Windows\\System32\\svchost.exe",
+      "Initiated": "true",
+      "SourceIp": "10.10.5.21",
+      "DestinationIp": "10.10.5.52",
+      "DestinationPort": "3389"
+    }
+  ]
+}

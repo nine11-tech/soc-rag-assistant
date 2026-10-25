@@ -1,0 +1,22 @@
+{
+  "alert_id": "BM-001",
+  "scenario": "SC-01",
+  "scenario_name": "Suspicious PowerShell activity",
+  "source": "sysmon",
+  "synthetic": true,
+  "sanitized": true,
+  "events": [
+    {
+      "event_id": 1,
+      "provider": "Microsoft-Windows-Sysmon",
+      "utc_time": "2026-01-12T09:14:22Z",
+      "computer": "WKS-1021",
+      "user": "CORP\\j.doe",
+      "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "CommandLine": "powershell.exe -NoProfile -EncodedCommand <synthetic_b64>",
+      "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+      "IntegrityLevel": "Medium",
+      "Hash": "SHA256=<synthetic>"
+    }
+  ]
+}
