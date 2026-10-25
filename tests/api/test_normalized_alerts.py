@@ -1,0 +1,261 @@
+"""Normalized alerts (S2-03, Khalid's schema) through /analyze and /retrieve.
+
+His model (src/ingestion/models.py) and his fixtures (tests/fixtures/alerts/)
+are only READ here, never changed.
+"""
+
+import importlib
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from api import main, normalized
+from api.pipeline import FakePipeline
+from api.retriever import build_query_from_alert
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "tests" / "fixtures" / "alerts"
+SAMPLES = sorted((ROOT / "data" / "samples").glob("*.json"))
+client = TestClient(main.app)
+
+
+def fixture(name: str) -> dict[str, Any]:
+    result: dict[str, Any] = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+    return result
+
+
+def analyze(alert: dict[str, Any], source: str = "normalized") -> httpx.Response:
+    result: httpx.Response = client.post(
+        "/analyze", json={"source": source, "language": "en", "alert": alert}
+    )
+    return result
+
+
+def retrieve(alert: dict[str, Any], source: str = "normalized", top_k: int = 5) -> httpx.Response:
+    result: httpx.Response = client.post(
+        "/retrieve", json={"source": source, "alert": alert, "top_k": top_k}
+    )
+    return result
+
+
+# ---------------------------------------------------------------------------
+# His 3 fixtures through /analyze
+# ---------------------------------------------------------------------------
+
+
+def test_valid_fixture_is_analyzed() -> None:
+    response = analyze(fixture("valid"))
+    assert response.status_code == 200
+    report = response.json()
+    # PowerShell running a plain -File script: the admin-script rule (low confidence).
+    assert [(h["mitre_id"], h["confidence"]) for h in report["hypotheses"]] == [
+        ("T1059.001", "low")
+    ]
+    assert report["abstained"] is False and report["benign_alternatives"]
+    # Complete alert: no extra "missing fields" item.
+    assert not any("normalized alert" in m["en"] for m in report["missing_evidence"])
+
+
+def test_facts_keep_his_field_names_and_exact_values() -> None:
+    alert = fixture("valid")
+    facts = {f["field"]: f["value"] for f in analyze(alert).json()["observed_facts"]}
+    assert list(facts) == normalized.schema_field_paths()  # every field, in his order
+    assert facts["command_line"] == alert["command_line"]
+    assert facts["time"] == alert["time"]  # as sent, not reformatted
+    assert facts["network.destination_port"] == "443"
+    assert facts["network.initiated"] == "true"
+    assert "CommandLine" not in facts and "Image" not in facts  # no Sysmon names
+
+
+def test_incomplete_fixture_abstains_and_lists_his_missing_fields() -> None:
+    response = analyze(fixture("incomplete"))
+    assert response.status_code == 200
+    report = response.json()
+    assert report["abstained"] is True and report["hypotheses"] == [] and report["sources"] == []
+    expected = ", ".join(normalized.missing_fields(fixture("incomplete")))
+    assert expected == "user, parent_image, command_line, network"
+    item = report["missing_evidence"][-1]
+    assert item["en"] == f"Fields missing from the normalized alert: {expected}"
+    assert item["fr"] == f"Champs absents de l'alerte normalisée : {expected}"
+    assert [f["field"] for f in report["observed_facts"]] == ["host", "time", "event_id", "image"]
+
+
+def test_invalid_fixture_is_refused_without_echo() -> None:
+    alert = fixture("invalid")
+    response = analyze(alert)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_alert"
+    for text in ("999.51.100.10", "must not be accepted", "unexpected_field", "SOC-LAB-03"):
+        assert text not in response.text
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"time": "2026-10-19T14:30:00"},  # no UTC offset
+        {"event_id": "1"},  # not a real integer
+        {"event_id": 0},
+        {"user": "   "},  # blank text
+        {"network": {}},  # network without any value
+        {"network": {"destination_port": 70000}},
+        {"extra": "x"},  # unknown field
+    ],
+)
+def test_his_rules_are_enforced(change: dict[str, Any]) -> None:
+    assert analyze({**fixture("valid"), **change}).status_code == 422
+
+
+def test_time_and_event_id_are_required() -> None:
+    alert = fixture("valid")
+    for field in ("time", "event_id"):
+        assert analyze({k: v for k, v in alert.items() if k != field}).status_code == 422
+
+
+def test_same_fixtures_as_free_json_are_unchanged() -> None:
+    """source "json" stays free JSON: even invalid.json is accepted (as before S2-03)."""
+    for name in ("valid", "incomplete", "invalid"):
+        assert analyze(fixture(name), source="json").status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# His 3 fixtures through /retrieve
+# ---------------------------------------------------------------------------
+
+
+def test_valid_fixture_is_searched_with_his_names() -> None:
+    response = retrieve(fixture("valid"))
+    assert response.status_code == 200
+    data = response.json()
+    assert data["query_used"].startswith("image: C:\\Windows\\System32\\WindowsPowerShell")
+    assert "command_line: powershell.exe -NoProfile -File" in data["query_used"]
+    assert "network.destination_port: 443" in data["query_used"]
+    ids = [r["id"] for r in data["results"]]
+    assert ids[0] == "T1059.001" and "T1071.001" in ids  # port 443 matches web protocols
+
+
+def test_report_sources_are_found_by_retrieve_for_the_valid_fixture() -> None:
+    report = analyze(fixture("valid")).json()
+    results = retrieve(fixture("valid"), top_k=20).json()["results"]
+    found = {(r["type"], r["id"], r["version"]) for r in results}
+    assert {(s["type"], s["id"], s["version"]) for s in report["sources"]} <= found
+
+
+def test_incomplete_fixture_searches_only_what_exists() -> None:
+    data = retrieve(fixture("incomplete")).json()
+    assert data["query_used"] == "image: C:\\Tools\\synthetic-diagnostic.exe"
+    assert data["results"] == []
+
+
+def test_invalid_fixture_is_refused_by_retrieve() -> None:
+    response = retrieve(fixture("invalid"))
+    assert response.status_code == 422 and response.json()["error"]["code"] == "invalid_alert"
+    assert "999.51.100.10" not in response.text
+
+
+def test_retrieve_source_is_optional_and_ignored_with_query() -> None:
+    assert (
+        client.post("/retrieve", json={"query": "powershell", "source": "normalized"}).status_code
+        == 200
+    )
+    assert (
+        client.post("/retrieve", json={"query": "powershell", "source": "csv"}).status_code == 422
+    )
+
+
+def test_flat_query_builder_ignores_letter_case_like_the_pipeline() -> None:
+    assert (
+        build_query_from_alert({"image": "a.exe", "COMMANDLINE": "x"})
+        == "Image: a.exe | CommandLine: x"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The bridge stays in sync with his model
+# ---------------------------------------------------------------------------
+
+
+def test_every_field_of_his_model_has_a_sysmon_name() -> None:
+    assert set(normalized.SYSMON_NAMES) == set(normalized.schema_field_paths())
+
+
+def test_mapping_lets_the_old_rules_read_a_normalized_alert() -> None:
+    flat = normalized.to_sysmon_fields(fixture("valid"))
+    assert flat["Image"].endswith("powershell.exe") and flat["CommandLine"].startswith(
+        "powershell.exe"
+    )
+    assert flat["DestinationPort"] == 443 and "network" not in flat
+
+
+def test_pipeline_interface_keeps_its_default_source() -> None:
+    """Callers that pass only (alert, language) still get the Sysmon behaviour."""
+    body = json.loads(SAMPLES[0].read_text(encoding="utf-8"))
+    report = FakePipeline().analyze(body["alert"], "en")
+    assert report.observed_facts and report.observed_facts[0].field == "EventID"
+
+
+@pytest.mark.parametrize("sample", SAMPLES, ids=lambda p: p.name)
+def test_our_4_samples_are_unchanged_in_sysmon_format(sample: Path) -> None:
+    """The UI sends source "sysmon": same results as before S2-03."""
+    body = json.loads(sample.read_text(encoding="utf-8"))
+    assert analyze(body["alert"], source="sysmon").status_code == 200
+    assert retrieve(body["alert"], source="sysmon").status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Import rule: his model is always `ingestion.models`, never `src.ingestion`
+# ---------------------------------------------------------------------------
+
+
+# "from src.ingestion...", "import src.ingestion...", or a relative "from ..ingestion".
+FORBIDDEN_IMPORT = re.compile(
+    r"^\s*(from\s+(src\.ingestion|\.\.+ingestion)\b|import\s+src\.ingestion\b)", re.MULTILINE
+)
+
+
+def test_no_file_in_src_api_imports_src_ingestion() -> None:
+    for path in sorted((ROOT / "src" / "api").rglob("*.py")):
+        found = FORBIDDEN_IMPORT.search(path.read_text(encoding="utf-8"))
+        assert not found, f"{path.name} imports {found.group(0).strip()!r}: use 'ingestion.models'"
+
+
+def test_import_guard_catches_the_forbidden_forms() -> None:
+    for line in (
+        "from src.ingestion.models import NormalizedAlert",
+        "import src.ingestion.models",
+        "    from src.ingestion import models",
+        "from ..ingestion.models import X",
+    ):
+        assert FORBIDDEN_IMPORT.search(line), line
+    for line in ("from ingestion.models import NormalizedAlert", "# never src.ingestion.models"):
+        assert not FORBIDDEN_IMPORT.search(line), line
+
+
+# Any import through the old "src" package: "from src.api ...", "import src.ui ...".
+SRC_PREFIX_IMPORT = re.compile(r"^\s*(from|import)\s+src\.", re.MULTILINE)
+
+
+def test_single_import_root_src() -> None:
+    """Review #76: src/ is the only import root; nothing imports through "src."."""
+    assert not (ROOT / "src" / "__init__.py").exists()
+    files = sorted((ROOT / "src").rglob("*.py")) + sorted((ROOT / "tests").rglob("*.py"))
+    files += sorted((ROOT / "scripts").rglob("*.py"))
+    found = [
+        str(p.relative_to(ROOT))
+        for p in files
+        if SRC_PREFIX_IMPORT.search(p.read_text(encoding="utf-8"))
+    ]
+    assert found == []
+
+
+def test_the_api_uses_the_ingestion_models_module() -> None:
+    importlib.import_module("api.main")
+    assert not [name for name in sys.modules if name == "src" or name.startswith("src.")]
+    from ingestion.models import NormalizedAlert
+
+    assert normalized.NormalizedAlert is NormalizedAlert  # one single class

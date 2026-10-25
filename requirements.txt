@@ -1,1 +1,12 @@
+# Pinned dependencies: API, UI, tests, and data manifests.
+fastapi==0.146.0
+# Pinned too (review #76): fastapi only asks for starlette>=0.46.0, so a fresh
+# install could get another Starlette/anyio than the one the tests ran with.
+starlette==1.9.0
+anyio==4.15.1
+uvicorn==0.54.0
+pydantic==2.14.1
+pytest==9.1.1
+httpx==0.28.1
+streamlit==1.66.0
 PyYAML==6.0.2
