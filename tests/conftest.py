@@ -7,7 +7,8 @@ Two levels, both with the standard library only:
    where it is stuck. It only prints; the test keeps running.
 2. The hard stop below: if one test runs longer than HARD_STOP_SECONDS, the
    stacks are printed again and the whole run stops (exit code 1). The same
-   guard covers the end of the run, when Python waits for leftover threads.
+   guard covers test collection (importing the test files) and the end of
+   the run, when Python waits for leftover threads.
 
 The hard stop uses its own watchdog thread, NOT faulthandler.dump_traceback_later:
 Python allows only one such timer, and pytest uses it for level 1.
@@ -63,6 +64,20 @@ def start_watchdog(where: str) -> threading.Timer:
     timer.daemon = True  # never keeps the process alive by itself
     timer.start()
     return timer
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_collection(session: pytest.Session) -> Generator[None, object, object]:
+    """Importing every test file must end within HARD_STOP_SECONDS too.
+
+    Code at module level or in a parametrize list runs here, before any test,
+    so the per-test watchdog below cannot see a hang there (review #76).
+    """
+    timer = start_watchdog("test collection")
+    try:
+        return (yield)
+    finally:
+        timer.cancel()
 
 
 @pytest.hookimpl(wrapper=True)

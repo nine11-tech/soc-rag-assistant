@@ -55,3 +55,29 @@ def test_watchdog_is_a_daemon_and_can_be_cancelled() -> None:
 def test_default_hard_stop_is_300_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TEST_HARD_STOP_SECONDS", raising=False)
     assert load_conftest().HARD_STOP_SECONDS == 300
+
+
+def test_collection_is_watched_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hang while pytest imports the test files also prints the stacks and stops."""
+    guard = load_conftest()
+    started: list[str] = []
+    cancelled: list[str] = []
+
+    class FakeTimer:
+        def __init__(self, where: str) -> None:
+            self.where = where
+
+        def cancel(self) -> None:
+            cancelled.append(self.where)
+
+    def fake_watchdog(where: str) -> FakeTimer:
+        started.append(where)
+        return FakeTimer(where)
+
+    monkeypatch.setattr(guard, "start_watchdog", fake_watchdog)
+    hook = guard.pytest_collection(session=None)  # the wrapper, driven by hand
+    next(hook)  # collection starts
+    assert started == ["test collection"] and cancelled == []
+    with pytest.raises(StopIteration):
+        hook.send(None)  # collection ends
+    assert cancelled == ["test collection"]

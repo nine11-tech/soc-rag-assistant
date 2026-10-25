@@ -159,11 +159,27 @@ def test_version_example_matches_the_code() -> None:
     assert EXAMPLES["version-response"] == client.get("/version").json()
 
 
-@pytest.mark.parametrize("name", sorted(generator.build_tables()))
-def test_generated_tables_match_the_code(name: str) -> None:
+# Fixed names, NOT generator.build_tables(): parametrize runs while pytest
+# collects the tests, and build_tables() calls the API (review #76: a hang
+# there was outside every per-test watchdog). The API calls run in the fixture.
+TABLE_NAMES = ("tableau-alerte-normalisee", "tableau-corpus", "tableau-echantillons")
+
+
+@pytest.fixture(scope="module")
+def tables() -> dict[str, str]:
+    built: dict[str, str] = generator.build_tables()
+    return built
+
+
+def test_table_names_are_every_generated_table(tables: dict[str, str]) -> None:
+    assert sorted(tables) == sorted(TABLE_NAMES)
+
+
+@pytest.mark.parametrize("name", TABLE_NAMES)
+def test_generated_tables_match_the_code(name: str, tables: dict[str, str]) -> None:
     match = generator.table_re(name).search(DOC)
     assert match, f"{name} markers missing"
-    assert match.group("body").strip() == generator.build_tables()[name]
+    assert match.group("body").strip() == tables[name]
 
 
 def test_running_the_generator_would_change_nothing_but_the_wording() -> None:

@@ -118,13 +118,32 @@ class RequestLimitsMiddleware:
             return await reject("invalid_alert")
 
         # Give the body we already read to FastAPI, as if it came from the client.
-        body_sent = False
+        await self.app(scope, replay_body(body, receive), send)
 
-        async def replay() -> Message:
-            nonlocal body_sent
-            if not body_sent:
-                body_sent = True
-                return {"type": "http.request", "body": body, "more_body": False}
-            return await receive()  # later calls: wait for a disconnect, like the server
 
-        await self.app(scope, replay, send)
+def replay_body(body: bytes, receive: Receive) -> Receive:
+    """A receive() that gives `body` again, then hands over to the real one.
+
+    1st call: the whole body. 2nd call: an empty last chunk, at once, so code
+    that reads the body a second time (a new Request, for example) ends
+    instead of waiting. Later calls: the real receive(), which waits for the
+    client to disconnect, so a disconnect still reaches the app.
+
+    Calling the real receive() on the 2nd call caused review #76's deadlock:
+    after the body, the server only answers once the response is sent, and
+    the app cannot send it while it waits.
+    Same pattern as Starlette's own BaseHTTPMiddleware ("return an empty body
+    so that downstream apps don't hang waiting for a disconnect").
+    """
+    calls = 0
+
+    async def replay() -> Message:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"type": "http.request", "body": body, "more_body": False}
+        if calls == 2:
+            return {"type": "http.request", "body": b"", "more_body": False}
+        return await receive()
+
+    return replay
