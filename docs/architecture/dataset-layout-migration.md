@@ -175,7 +175,7 @@ revue projet. Aucun ne remplace l'autre.
   du formatage et des annotations de réponse `httpx2` issues de la fusion dev.
 - Aucune donnée déplacée.
 
-### Phase 1 — Abstraction des chemins et règles Git
+### Phase 1 — Abstraction des chemins et règles Git (terminée)
 
 - Centraliser les chemins dans un module unique ; conserver des alias explicites
   pour les anciens chemins pendant la migration.
@@ -185,15 +185,21 @@ revue projet. Aucun ne remplace l'autre.
 
 **Critère de sortie** : aucun comportement modifié, tests verts.
 
-### Phase 2 — Acquisition et manifestes
+### Phase 2 — Acquisition et manifestes (terminée le 2026-10-26)
 
 - Script `scripts/fetch_sources.py` : URLs épinglées, SHA-256, écriture atomique,
   mode `--check`, aucune exécution du contenu.
-- Catalogue `data/manifest.yml` + manifestes de version.
-- Tests de checksum avec fixtures ; aucun réseau dans les tests.
+- Catalogue `data/manifest.yml` + manifestes de version
+  (`data/sources/mitre_attack/v20.0/manifest.yml`,
+  `data/sources/sigma/<commit>/manifest.yml`).
+- Schéma `source-version-manifest.schema.json` et tests hors ligne (chemin,
+  URL, hash, doublons, taille, fetch idempotent, atomicité).
+- Artefacts réels récupérés et vérifiés : MITRE 55 271 014 octets, cinq YAML
+  Sigma et la licence DRL-1.1. Les fichiers bruts sont ignorés ; les manifestes
+  et la licence sont versionnés.
 
 **Critère de sortie** : `fetch --check` valide les cinq YAML, la licence et le
-corpus MITRE ; un hash erroné échoue sans écrire.
+corpus MITRE ; un hash erroné échoue sans écrire. Vérifié le 2026-10-26.
 
 ### Phase 3 — Normalisation Sigma
 

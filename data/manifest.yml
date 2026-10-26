@@ -1,5 +1,5 @@
 manifest_schema_version: 1
-manifest_date: "2026-10-19"
+manifest_date: "2026-10-26"
 project: "SOC Assistant avec RAG et MITRE ATT&CK"
 policy:
   raw_external_datasets_committed_to_git: false
@@ -29,6 +29,7 @@ sources:
     expected_format: "STIX 2.1 JSON bundle"
     scope_and_filtering: "Enterprise domain only. Parse attack-pattern objects. Default active output excludes revoked and x_mitre_deprecated records; retain their flags in archival mode. Resolve sub-technique parent via subtechnique-of relationships."
     expected_local_storage_path: data/external/mitre/enterprise-attack-v20.0.json
+    version_manifest: data/sources/mitre_attack/v20.0/manifest.yml
     checksum:
       algorithm: SHA-256
       official_release_asset_digest: "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352"
@@ -45,10 +46,10 @@ sources:
     official_repository_url: https://github.com/SigmaHQ/sigma
     official_dataset_url: https://github.com/SigmaHQ/sigma/tree/f083329893e4f44869bf7d283c7aa001ad86a0cd
     dataset_type: detection_rules
-    intended_use: "Candidate detections for the five documented Windows/Sysmon scenarios after per-rule review."
+    intended_use: "Candidate detections for the five documented Windows/Sysmon scenarios after per-rule review; five rules selected, one per scenario."
     version: "Commit snapshot 2026-10-19"
     source_revision: "master commit f083329893e4f44869bf7d283c7aa001ad86a0cd"
-    retrieval_date: "2026-10-19 (repository metadata only; no rules downloaded)"
+    retrieval_date: "2026-10-26 (five selected rule files and LICENSE fetched and checksum-verified; not committed)"
     provenance:
       - https://github.com/SigmaHQ/sigma
       - https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/README.md
@@ -59,14 +60,16 @@ sources:
       url: https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/README.md
       redistribution_restrictions: "Repository states Detection Rule License 1.1; individual rule license metadata is optional and may vary. Inspect the exact rule, its license field, DRL terms, and repository notices before copying or redistributing it."
     expected_format: "Sigma rule YAML; optional per-rule SPDX license metadata"
-    scope_and_filtering: "No individual rule selected yet. Candidate filter: Windows/Sysmon logsource matching a documented scenario; stable or testing status; high or critical level as a starting set; inspect rule ID, title, detection logic, references, modified date, license, false positives and ATT&CK tags. Treat tags as metadata, not event evidence."
-    expected_local_storage_path: data/external/sigma/<pinned-rule-subset>/
+    scope_and_filtering: "Selected subset only: five Windows rules, one per scenario SC-01 to SC-05. The full SigmaHQ repository is not indexed. Each rule's ID, title, source path, SHA-256, logsource, required/alternative/filter fields and ATT&CK tags are pinned in data/sigma/manifest.yml. Treat tags as metadata, not event evidence."
+    expected_local_storage_path: data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/
+    version_manifest: data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/manifest.yml
     checksum:
       algorithm: SHA-256
       locally_downloaded_artifact_digest: null
-      locally_verified: false
-    verification_status: repository_revision_and_license_notice_verified_rules_not_selected
-    verification_notes: "Repository metadata and documented DRL notice checked 2026-10-19. No rule file was downloaded or declared compatible with project scenarios."
+      locally_verified: true
+      retrieval_path: "data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/manifest.yml (per-file SHA-256)"
+    verification_status: verified_pinned_artifacts_and_checksums
+    verification_notes: "Five selected rule YAML files and the DRL-1.1 LICENSE were fetched from commit f083329893e4f44869bf7d283c7aa001ad86a0cd on 2026-10-26. Every SHA-256 matches data/sigma/manifest.yml and the version manifest. The YAML content is not committed and is never executed. Coverage is the selected subset only, not the full Sigma repository."
     may_commit_to_git: false
     security_privacy_constraints: "Review YAML safely as data; do not execute rule content. A Sigma match is not proof of malicious activity."
 

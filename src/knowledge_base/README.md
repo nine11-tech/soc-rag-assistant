@@ -2,6 +2,12 @@
 
 This package reads a local, pinned MITRE ATT&CK Enterprise STIX 2.1 JSON bundle and exports deterministic JSONL technique records (S2-06). Since S2-11 it also builds canonical knowledge chunks, embeds them locally with MiniLM, indexes them in ChromaDB, and runs retrieval smoke tests with provenance. It does not expose an API, generate reports, or infer technique mappings from alert content.
 
+## Pinned source artifacts (dataset layout v2)
+
+`python scripts/fetch_sources.py` downloads or verifies the pinned MITRE release and the five selected Sigma YAML files into `data/sources/<source>/<version>/`, using the version manifests and their SHA-256 values. `--check` verifies existing files offline. The raw files stay outside Git; the manifests and the DRL-1.1 licence are committed.
+
+The S2-06 and S2-11 defaults still read `data/external/` and `data/processed/` until the dataset migration switches the readers. Keep the legacy files for rollback. See [the migration plan](../../docs/architecture/dataset-layout-migration.md).
+
 ## Reproduce locally
 
 Use Python 3.12 and install the lightweight runtime dependency:

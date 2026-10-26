@@ -29,7 +29,7 @@ LEGACY_CHROMA = DATA / "processed" / "chroma"
 # Target layout (phases 2 to 5).
 SOURCES = DATA / "sources"
 MITRE_VERSION = "20.0"
-MITRE_SOURCE_DIR = SOURCES / "mitre_attack" / MITRE_VERSION
+MITRE_SOURCE_DIR = SOURCES / "mitre_attack" / f"v{MITRE_VERSION}"
 MITRE_SOURCE = MITRE_SOURCE_DIR / "enterprise-attack.json"
 MITRE_SOURCE_MANIFEST = MITRE_SOURCE_DIR / "manifest.yml"
 
