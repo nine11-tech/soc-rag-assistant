@@ -85,6 +85,37 @@ Utilisation :
 
 `.streamlit/config.toml` désactive l'envoi de statistiques d'usage à Streamlit, n'écoute que sur `127.0.0.1` (pas d'accès depuis le réseau) et limite les fichiers importés à 1 Mo.
 
+### Lancer avec Docker (fresh clone)
+
+L'API et l'interface tournent dans une seule image (`Dockerfile`) lancée deux fois par `compose.yaml`. Prérequis : Docker avec **Docker Compose 2.24 ou plus récent** (nécessaire pour `env_file` avec `required: false`) ; vérifier avec `docker compose version`. Détails et choix : [`infra/README.md`](infra/README.md).
+
+```powershell
+# 1. Cloner le dépôt
+git clone https://github.com/nine11-tech/soc-rag-assistant.git
+cd soc-rag-assistant
+
+# 2. Créer le fichier de configuration local (valeurs sûres, aucun secret)
+Copy-Item .env.example .env          # Linux / macOS : cp .env.example .env
+
+# 3. Construire et démarrer ; --wait attend que les deux contrôles de santé passent
+docker compose up -d --build --wait
+docker compose ps                    # api et ui doivent être "healthy"
+
+# 4. Vérifier la santé
+Invoke-RestMethod http://127.0.0.1:8000/health          # {"status": "ok"}
+Invoke-RestMethod http://127.0.0.1:8501/_stcore/health  # ok
+# Linux / macOS : curl -fsS http://127.0.0.1:8000/health ; curl -fsS http://127.0.0.1:8501/_stcore/health
+
+# 5. Ouvrir l'interface http://127.0.0.1:8501 et la documentation de l'API http://127.0.0.1:8000/docs
+
+# 6. Arrêter et tout supprimer (conteneurs, réseau, volumes)
+docker compose down -v
+```
+
+Dans Compose, l'interface appelle l'API par `API_URL=http://api:8000` ; les ports ne sont publiés que sur `127.0.0.1`. La base vectorielle n'est pas encore choisie (ChromaDB ou Qdrant) : un emplacement commenté l'attend dans `compose.yaml`. Le workflow GitHub Actions `.github/workflows/docker-compose.yml` refait ces étapes à chaque PR vers `dev`.
+
+**Windows sans virtualisation.** Si la virtualisation est désactivée dans le BIOS, ni Docker Desktop ni WSL2 ne peuvent fonctionner. Utiliser alors la méthode avec l'environnement virtuel ci-dessus (même code, mêmes ports) ; la preuve que l'image démarre est donnée par le workflow GitHub Actions. Les tests `tests/test_docker_files.py` vérifient les fichiers Docker sans Docker.
+
 ### Évolutions du contrat de rapport (Report contract changes)
 
 Le contrat `IncidentReport` est défini dans `src/api/schemas.py` et décrit dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md). À l'attention de l'équipe data : tout producteur (futur pipeline RAG) et tout consommateur du rapport doit suivre la version courante (**v0.2**). L'historique des versions est à la section 10 du contrat.
@@ -136,7 +167,8 @@ La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/
   factices (équipe Integration & Dev).
 - ChromaDB ou Qdrant pour l'index vectoriel — décision à valider.
 - MITRE ATT&CK Enterprise et Sigma comme corpus de référence.
-- Docker comme livrable futur obligatoire ; aucun `Dockerfile` n'est créé avant une fonctionnalité concrète.
+- Docker et Docker Compose : une image partagée API + interface (`Dockerfile`, `compose.yaml`, S6-01/S6-02) ;
+  voir « Lancer avec Docker » et [`infra/README.md`](infra/README.md).
 
 ## Conventions de développement futures
 
