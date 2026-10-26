@@ -17,7 +17,7 @@ A baseline is the first evaluation run with a frozen configuration. This documen
 - Check unique case IDs, expected scenario coverage, and benign, ambiguous, and indeterminate cases before running.
 - Do not silently add the teaching examples SYN-P01/SYN-P02 from `annotation-guide.md` to the official benchmark.
 - Run separate French and English campaigns over the same 20 cases. Do not combine languages to conceal a language-specific failure.
-- Freeze and record the Git commit; dataset, alert, context, and gold versions/hashes; annotation-guide and protocol versions; normalizer version/commit; ATT&CK and Sigma corpus versions; model and embedding identifiers; prompts; generation and retrieval settings; software/environment versions; and time/output limits.
+- Freeze and record the Git commit; dataset, alert, context, and gold versions/hashes; annotation-guide and protocol versions; normalizer version/commit; ATT&CK and Sigma source versions/revisions/checksums; model and embedding identifiers; prompts; generation and retrieval settings; software/environment versions; and time/output limits. The repository currently declares ATT&CK Enterprise STIX 2.1 v20.0 in `data/manifest.yml` and SigmaHQ commit `f083329893e4f44869bf7d283c7aa001ad86a0cd` plus per-rule hashes/tag validation in `data/sigma/manifest.yml`. Record the values used by the run and state which validations were actually repeated.
 - Keep raw inputs, raw model outputs, retrieved documents, errors, and timestamps. If the provider is nondeterministic, record available request IDs and parameters and state this limitation.
 - Do not send evaluator-only gold annotations or reserved context to the model or index them in the RAG corpus. Record separately any context actually available to the analyst/model.
 - Do not replace a difficult case after seeing results. A justified benchmark correction requires a new dataset version and a comparable new run.
@@ -196,7 +196,7 @@ The following decisions remain open in the S2-08 arbitration register and are **
 
 - Whether benchmark status labels (notably BM-001 `malicious`) describe the synthetic scenario class separately from the strongest conclusion an assistant may make from exposed evidence.
 - Whether MITRE allow/deny lists encode observable behavior or only adversarial behavior, including the BM-001/BM-002 `T1059.001` inconsistency.
-- The ATT&CK corpus/version to freeze, and the final treatment of unresolved D claims for acceptance.
+- The final treatment of unresolved D claims for acceptance. The current ATT&CK/Sigma provenance pins are declared in `data/manifest.yml` and `data/sigma/manifest.yml`; do not imply that checks recorded there were rerun for a future evaluation unless they were.
 - Approval of the claim-level operational definition, strict threshold interpretation, and any additional target such as completeness.
 
 Until real review and approval, S2-08 arbitration, gold review, and protocol approval remain pending. No model evaluation result or compliance claim is made in this document.
@@ -220,5 +220,6 @@ Approval: pending. Record actual approvers and date only after approval.
 - `docs/evaluation/protocole-evaluation.md` — evaluation requirements and proposed acceptance criteria.
 - `docs/evaluation/pilots/` — BM-001/BM-002 draft annotations, review report, and open arbitration register.
 - `data/benchmark/README.md` and `data/benchmark/gold-v1.jsonl` — benchmark structure and generated case records.
+- `data/manifest.yml` and `data/sigma/manifest.yml` — declared ATT&CK/Sigma source provenance, checksums, and tag-validation status.
 - `SOC_RAG_assistant_Plan_Sprints_2_to_6.html` — S2-14 and evaluation milestones.
 - `Cadrage_general_des_Mini-projet_AI_en_CyberSec(1).pdf` — project brief, 20-alert benchmark and <5% requirement.
