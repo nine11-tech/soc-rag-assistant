@@ -41,6 +41,17 @@ The CLI fails with a non-zero exit status on invalid JSON, malformed or ambiguou
 
 By default, revoked and `x_mitre_deprecated` attack patterns are excluded. `--include-inactive` includes them with `revoked`, `deprecated`, and `active` flags. Parent techniques are resolved from STIX `subtechnique-of` relationships. Tactic records are derived from MITRE ATT&CK kill-chain phases and tactic objects.
 
+## Sigma normalization (dataset layout v2)
+
+```bash
+# Requires the pinned YAML: run scripts/fetch_sources.py first
+python -m knowledge_base.sigma
+```
+
+The normalizer reads the S2-05 selection manifest and the pinned YAML, verifies every file against the version manifest, and writes `data/normalized/sigma/rules.jsonl` (gitignored). Each record preserves the official ID and title, description, author and dates, logsource, tags (including ATT&CK techniques), false positives, references, related rules, the exact `detection:` block (comments included) and its parsed form, the curated required/alternative/filter fields, and the full provenance (URL, revision, licence, retrieval date, file SHA-256, detection SHA-256). The build fails if the YAML ID, title, status, level, logsource, ATT&CK tags or file hash disagree with the manifests.
+
+The S2-11 index still reads `data/sigma/manifest.yml`; the dataset migration will switch chunking to the normalized records in the next phase.
+
 ## S2-11 — Knowledge index
 
 The index builder consumes the normalized ATT&CK JSONL from S2-06 and the verified Sigma manifest from S2-05. It follows the contract in [knowledge-index.md](../../docs/architecture/knowledge-index.md) and the store/model decision in [ADR-002](../../docs/decisions/ADR-002-vector-store.md).

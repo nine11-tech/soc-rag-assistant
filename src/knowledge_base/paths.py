@@ -17,6 +17,7 @@ DATA = ROOT / "data"
 SOURCE_CATALOG = DATA / "manifest.yml"
 SMOKE_QUERIES = DATA / "indexing" / "smoke_queries.yml"
 CHUNK_SCHEMA = ROOT / "docs" / "schemas" / "knowledge-chunk.schema.json"
+SIGMA_RECORD_SCHEMA = ROOT / "docs" / "schemas" / "sigma-rule-record.schema.json"
 
 # Current locations kept during the migration and for rollback.
 LEGACY_SIGMA_MANIFEST = DATA / "sigma" / "manifest.yml"

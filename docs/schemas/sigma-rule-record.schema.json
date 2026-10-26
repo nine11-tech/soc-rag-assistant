@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nine11-tech/soc-rag-assistant/blob/dev/docs/schemas/sigma-rule-record.schema.json",
+  "title": "Normalized Sigma rule record",
+  "description": "One selected Sigma rule normalized from its pinned YAML and the S2-05 selection manifest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_schema_version",
+    "rule_id",
+    "title",
+    "description",
+    "status",
+    "level",
+    "author",
+    "date",
+    "modified",
+    "logsource",
+    "detection",
+    "detection_raw",
+    "condition",
+    "tags",
+    "upstream_attack_technique_ids",
+    "falsepositives",
+    "references",
+    "related",
+    "required_fields",
+    "alternative_fields",
+    "filter_only_fields",
+    "detected_fields",
+    "scenario_id",
+    "scenario",
+    "scenario_fit",
+    "limitations",
+    "verification_status",
+    "content_completeness",
+    "source_id",
+    "source_name",
+    "source_version",
+    "source_revision",
+    "source_url",
+    "source_download_url",
+    "source_path",
+    "source_retrieved_at",
+    "source_sha256",
+    "rule_content_sha256",
+    "license_identifier",
+    "license_url"
+  ],
+  "properties": {
+    "record_schema_version": {"const": "1"},
+    "rule_id": {"type": "string", "format": "uuid"},
+    "title": {"type": "string", "minLength": 1},
+    "description": {"type": ["string", "null"]},
+    "status": {"type": "string", "minLength": 1},
+    "level": {"type": "string", "minLength": 1},
+    "author": {"type": ["string", "null"]},
+    "date": {"type": ["string", "null"], "format": "date"},
+    "modified": {"type": ["string", "null"], "format": "date"},
+    "logsource": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "detection": {"type": "object"},
+    "detection_raw": {"type": "string", "minLength": 1},
+    "condition": {"type": "string", "minLength": 1},
+    "tags": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "upstream_attack_technique_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"}
+    },
+    "falsepositives": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "references": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "related": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "type": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "required_fields": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "alternative_fields": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "uniqueItems": true,
+        "items": {"type": "string", "minLength": 1}
+      }
+    },
+    "filter_only_fields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "detected_fields": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "scenario_id": {"type": "string", "pattern": "^SC-0[1-9][0-9]*$"},
+    "scenario": {"type": "string", "minLength": 1},
+    "scenario_fit": {"type": "string", "minLength": 1},
+    "limitations": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "verification_status": {"type": "string", "minLength": 1},
+    "content_completeness": {"const": "full"},
+    "source_id": {"const": "sigmahq_sigma"},
+    "source_name": {"type": "string", "minLength": 1},
+    "source_version": {"type": "string", "pattern": "^commit:[0-9a-f]{40}$"},
+    "source_revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "source_url": {"type": "string", "format": "uri"},
+    "source_download_url": {"type": "string", "format": "uri"},
+    "source_path": {"type": "string", "pattern": "^rules/windows/.+\\.yml$"},
+    "source_retrieved_at": {"type": "string", "format": "date"},
+    "source_sha256": {"$ref": "#/$defs/sha256"},
+    "rule_content_sha256": {"$ref": "#/$defs/sha256"},
+    "license_identifier": {"type": "string", "minLength": 1},
+    "license_url": {"type": "string", "format": "uri"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  }
+}

@@ -166,4 +166,6 @@ pipeline:
   default_exclude_deprecated: true
   normalized_output_path: data/processed/mitre_enterprise_active.jsonl
   normalized_output_schema: "docs/schemas/mitre-technique-record.schema.json"
+  sigma_normalized_output_path: data/normalized/sigma/rules.jsonl
+  sigma_normalized_output_schema: "docs/schemas/sigma-rule-record.schema.json"
   raw_source_storage_is_gitignored: true

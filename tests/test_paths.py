@@ -21,6 +21,7 @@ def test_all_static_paths_are_under_the_repository_root() -> None:
         paths.SOURCE_CATALOG,
         paths.SMOKE_QUERIES,
         paths.CHUNK_SCHEMA,
+        paths.SIGMA_RECORD_SCHEMA,
         paths.LEGACY_SIGMA_MANIFEST,
         paths.LEGACY_MITRE_SOURCE,
         paths.LEGACY_NORMALIZED_ATTACK,

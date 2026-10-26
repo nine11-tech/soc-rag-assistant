@@ -76,13 +76,15 @@
     "pipeline": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mitre_source_id", "default_exclude_revoked", "default_exclude_deprecated", "normalized_output_path", "normalized_output_schema", "raw_source_storage_is_gitignored"],
+      "required": ["mitre_source_id", "default_exclude_revoked", "default_exclude_deprecated", "normalized_output_path", "normalized_output_schema", "sigma_normalized_output_path", "sigma_normalized_output_schema", "raw_source_storage_is_gitignored"],
       "properties": {
         "mitre_source_id": {"type": "string"},
         "default_exclude_revoked": {"type": "boolean"},
         "default_exclude_deprecated": {"type": "boolean"},
         "normalized_output_path": {"type": "string"},
         "normalized_output_schema": {"type": "string"},
+        "sigma_normalized_output_path": {"type": "string"},
+        "sigma_normalized_output_schema": {"type": "string"},
         "raw_source_storage_is_gitignored": {"type": "boolean"}
       }
     }

@@ -201,17 +201,24 @@ revue projet. Aucun ne remplace l'autre.
 **Critère de sortie** : `fetch --check` valide les cinq YAML, la licence et le
 corpus MITRE ; un hash erroné échoue sans écrire. Vérifié le 2026-10-26.
 
-### Phase 3 — Normalisation Sigma
+### Phase 3 — Normalisation Sigma (terminée le 2026-10-26)
 
-- Nouveau `src/knowledge_base/sigma.py`, sur le modèle de `ingest.py`.
-- Normalisation des champs du tableau 5.2, conversion des dates YAML en chaînes
-  ISO, validation structurelle de `detection` (condition présente, sélections
-  référencées existantes), gestion des doublons.
-- Sortie `data/normalized/sigma/rules.jsonl` atomique et déterministe.
-- Schéma de record Sigma v2 et tests.
+- `src/knowledge_base/sigma.py` : normalisation des champs du tableau 5.2,
+  conversion des dates YAML en chaînes ISO, extraction du bloc `detection:`
+  exact (commentaires inclus) et validation structurelle de la condition
+  (sélections référencées, jokers, doublons).
+- Sortie `data/normalized/sigma/rules.jsonl` atomique et déterministe,
+  triée par `scenario_id` puis `rule_id`.
+- `docs/schemas/sigma-rule-record.schema.json` valide chaque record.
+- Contrôles bloquants : ID/titre/statut/niveau/logsource/tags ATT&CK/SHA-256
+  du YAML doivent correspondre aux manifestes.
+- Résultat réel : **5 records**, SC-01 à SC-05, `content_completeness: full`,
+  détection brute et champs requis/alternatifs/filtres préservés.
+- Tests unitaires synthétiques + test d'intégration sur les cinq règles
+  épinglées.
 
 **Critère de sortie** : 5 records normalisés, IDs YAML = IDs du manifeste,
-aucune perte de champ, tests verts.
+aucune perte de champ, tests verts. Vérifié le 2026-10-26.
 
 ### Phase 4 — Chunking v2
 
