@@ -31,6 +31,10 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-config --strict-markers -ra"
+# Print the stack of every thread when one test runs longer than 60 s (review #76).
+# The hard stop after 300 s is in tests/conftest.py.
+faulthandler_timeout = 60
+# src/ is the single import root: api, ui, ingestion, knowledge_base.
 pythonpath = ["src"]
 testpaths = ["tests"]
 
@@ -48,6 +52,8 @@ disallow_incomplete_defs = true
 disallow_untyped_defs = true
 files = ["src", "tests"]
 mypy_path = "src"
+# Module names come from src/ only, so no file can be seen under two names.
+explicit_package_bases = true
 no_implicit_optional = true
 plugins = ["pydantic.mypy"]
 python_version = "3.11"
