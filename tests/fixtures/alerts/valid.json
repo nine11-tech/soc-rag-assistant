@@ -5,14 +5,6 @@
   "event_id": 1,
   "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
   "parent_image": "C:\\Windows\\explorer.exe",
-  "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1",
-  "network": {
-    "source_ip": "192.0.2.10",
-    "source_port": 49832,
-    "destination_ip": "198.51.100.25",
-    "destination_port": 443,
-    "destination_hostname": "updates.example.test",
-    "protocol": "tcp",
-    "initiated": true
-  }
+  "parent_command_line": "C:\\Windows\\explorer.exe",
+  "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1"
 }

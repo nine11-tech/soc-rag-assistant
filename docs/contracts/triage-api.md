@@ -599,8 +599,12 @@ Un champ absent n'est jamais inventé : il n'apparaît simplement pas dans `obse
 | `time` | `string` (format `date-time`) | oui | `UtcTime` |
 | `event_id` | `integer` | oui | `EventID` |
 | `image` | `string` ou `null` | non (`null` = absent) | `Image` |
+| `target_image` | `string` ou `null` | non (`null` = absent) | `TargetImage` |
 | `parent_image` | `string` ou `null` | non (`null` = absent) | `ParentImage` |
+| `parent_command_line` | `string` ou `null` | non (`null` = absent) | `ParentCommandLine` |
 | `command_line` | `string` ou `null` | non (`null` = absent) | `CommandLine` |
+| `granted_access` | `string` ou `null` | non (`null` = absent) | `GrantedAccess` |
+| `call_trace` | `string` ou `null` | non (`null` = absent) | `CallTrace` |
 | `network.source_ip` | `string` ou `null` (format `ipvanyaddress`) | non (`null` = absent) | `SourceIp` |
 | `network.source_port` | `integer` ou `null` | non (`null` = absent) | `SourcePort` |
 | `network.destination_ip` | `string` ou `null` (format `ipvanyaddress`) | non (`null` = absent) | `DestinationIp` |
@@ -625,7 +629,7 @@ Ce que l'API en fait :
 - Si l'alerte est incomplète, `missing_evidence` contient en plus un élément « Champs absents de l'alerte normalisée : … » avec la liste `missing_fields` du modèle.
 - `/retrieve` construit `query_used` avec les noms normalisés : `image`, `command_line`, `parent_image`, `network.destination_ip`, `network.destination_port`, `network.destination_hostname`.
 
-Limites connues (questions Q14 à Q19) : le modèle n'a pas encore de champ pour l'accès à un processus (Sysmon Event ID 10 : `TargetImage`, `GrantedAccess`, `CallTrace`), ni pour `ParentCommandLine` ou `Hashes`. Une alerte LSASS (scénario SC-02) ne peut donc pas encore être décrite en format `normalized` ; elle reste possible en format `sysmon`.
+Limites connues (questions Q14 à Q19) : le modèle représente maintenant l'accès à un processus Sysmon Event ID 10 avec `target_image`, `granted_access` et `call_trace`, ainsi que `parent_command_line` pour les créations de processus. Ces quatre champs sont optionnels et leur absence n'est signalée que pour les types d'événements auxquels ils s'appliquent. Le modèle n'a pas encore de champ `hashes`. Une alerte LSASS (scénario SC-02) peut être décrite en format `normalized`, mais ces faits ne prouvent jamais à eux seuls un dump ni un vol d'identifiants.
 
 Schéma JSON du modèle (validation, généré par `NormalizedAlert.model_json_schema()`) :
 
@@ -786,6 +790,19 @@ Schéma JSON du modèle (validation, généré par `NormalizedAlert.model_json_s
       "default": null,
       "title": "Image"
     },
+    "target_image": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target Image"
+    },
     "parent_image": {
       "anyOf": [
         {
@@ -798,6 +815,20 @@ Schéma JSON du modèle (validation, généré par `NormalizedAlert.model_json_s
       ],
       "default": null,
       "title": "Parent Image"
+    },
+    "parent_command_line": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Untrusted alert data; never interpreted as an instruction.",
+      "title": "Parent Command Line"
     },
     "command_line": {
       "anyOf": [
@@ -812,6 +843,33 @@ Schéma JSON du modèle (validation, généré par `NormalizedAlert.model_json_s
       "default": null,
       "description": "Untrusted alert data; never interpreted as an instruction.",
       "title": "Command Line"
+    },
+    "granted_access": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Granted Access"
+    },
+    "call_trace": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Untrusted alert data; never interpreted as an instruction.",
+      "title": "Call Trace"
     },
     "network": {
       "anyOf": [
@@ -848,16 +906,8 @@ Exemple réel — `/analyze` avec la fixture valide de Khalid (`tests/fixtures/a
     "event_id": 1,
     "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
     "parent_image": "C:\\Windows\\explorer.exe",
-    "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1",
-    "network": {
-      "source_ip": "192.0.2.10",
-      "source_port": 49832,
-      "destination_ip": "198.51.100.25",
-      "destination_port": 443,
-      "destination_hostname": "updates.example.test",
-      "protocol": "tcp",
-      "initiated": true
-    }
+    "parent_command_line": "C:\\Windows\\explorer.exe",
+    "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1"
   }
 }
 ```
@@ -869,7 +919,7 @@ Réponse produite :
 {
   "report_id": "572ce862-44cf-4052-aff9-c2a203560540",
   "created_at": "2026-10-24T12:13:40.726911Z",
-  "input_hash": "86654cf01e766821c9d7c0ad54c45680ad0f6bae2ec8534a2458769c33b80915",
+  "input_hash": "967279d30c152acfddf003009a8a2fa6d7983625fc8103a6ffd20e1dbf37606b",
   "summary": {
     "fr": "powershell.exe exécute le script C:\\Scripts\\inventory.ps1 lancé par explorer.exe avec le compte LAB\\analyst. Il s'agit probablement d'une activité d'administration légitime, à confirmer.",
     "en": "powershell.exe runs the script C:\\Scripts\\inventory.ps1 started by explorer.exe with the account LAB\\analyst. This is probably legitimate admin activity, to be confirmed."
@@ -900,36 +950,12 @@ Réponse produite :
       "value": "C:\\Windows\\explorer.exe"
     },
     {
+      "field": "parent_command_line",
+      "value": "C:\\Windows\\explorer.exe"
+    },
+    {
       "field": "command_line",
       "value": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1"
-    },
-    {
-      "field": "network.source_ip",
-      "value": "192.0.2.10"
-    },
-    {
-      "field": "network.source_port",
-      "value": "49832"
-    },
-    {
-      "field": "network.destination_ip",
-      "value": "198.51.100.25"
-    },
-    {
-      "field": "network.destination_port",
-      "value": "443"
-    },
-    {
-      "field": "network.destination_hostname",
-      "value": "updates.example.test"
-    },
-    {
-      "field": "network.protocol",
-      "value": "tcp"
-    },
-    {
-      "field": "network.initiated",
-      "value": "true"
     }
   ],
   "hypotheses": [
@@ -1040,16 +1066,8 @@ Exemple réel — `/retrieve` en mode `alert` avec la même fixture valide :
     "event_id": 1,
     "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
     "parent_image": "C:\\Windows\\explorer.exe",
-    "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1",
-    "network": {
-      "source_ip": "192.0.2.10",
-      "source_port": 49832,
-      "destination_ip": "198.51.100.25",
-      "destination_port": 443,
-      "destination_hostname": "updates.example.test",
-      "protocol": "tcp",
-      "initiated": true
-    }
+    "parent_command_line": "C:\\Windows\\explorer.exe",
+    "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1"
   },
   "top_k": 3
 }
@@ -1058,7 +1076,7 @@ Exemple réel — `/retrieve` en mode `alert` avec la même fixture valide :
 <!-- exemple: retrieve-response-normalized -->
 ```json
 {
-  "query_used": "image: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe | command_line: powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1 | parent_image: C:\\Windows\\explorer.exe | network.destination_ip: 198.51.100.25 | network.destination_port: 443 | network.destination_hostname: updates.example.test",
+  "query_used": "image: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe | command_line: powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1 | parent_image: C:\\Windows\\explorer.exe",
   "corpus_version": "fake-0",
   "attack_version": null,
   "results": [
@@ -1074,21 +1092,6 @@ Exemple réel — `/retrieve` en mode `alert` avec la même fixture valide :
         "execution"
       ],
       "link": "https://attack.mitre.org/techniques/T1059/001/",
-      "verification_status": null,
-      "limitations": null
-    },
-    {
-      "rank": 2,
-      "type": "attack",
-      "id": "T1071.001",
-      "version": "fake-0",
-      "title": "Application Layer Protocol: Web Protocols",
-      "score": 0.4,
-      "snippet": "Command and control traffic hidden in normal web protocols (HTTP/HTTPS).",
-      "tags": [
-        "command-and-control"
-      ],
-      "link": "https://attack.mitre.org/techniques/T1071/001/",
       "verification_status": null,
       "limitations": null
     }
@@ -1440,8 +1443,8 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 | Q12 | `/retrieve` refuse les champs inconnus ; les autres routes les ignorent. Les refuser partout en v0.3 ? | Développement, ML | S3-07 |
 | Q13 | Le corpus factice (10 identifiants, noms officiels, tactiques) a été choisi à la main : à comparer à l'export ATT&CK v20.0 de S2-06, puis à remplacer par cet export quand le retriever réel (S3-01) existera. | SecOps & KB, ML | S2-06, S3-01 |
 | Q14 | ~~Demande à Khalid : imports relatifs dans `src/ingestion/`.~~ **Plus nécessaire** : depuis la revue #76, `src/` est la seule racine des imports (`pip install -e .`), donc `from ingestion.models import …` fonctionne partout sans modifier son code. | SecOps & KB | S2-03 |
-| Q15 | Ajouter au modèle normalisé les champs de l'accès à un processus (Sysmon Event ID 10 : `target_image`, `granted_access`, `call_trace`) ? Sans eux, le scénario SC-02 (LSASS) ne peut pas être décrit. | SecOps & KB | S2-03, SC-02 |
-| Q16 | Ajouter `parent_command_line` (scénario SC-03 tâche planifiée, scripts d'administration) et `hashes` ? | SecOps & KB | S2-03 |
+| Q15 | ~~Ajouter au modèle normalisé les champs de l'accès à un processus ?~~ **Répondu :** `target_image`, `granted_access` (chaîne) et `call_trace` sont des champs optionnels applicables à Sysmon Event ID 10. Ils permettent de décrire SC-02, sans transformer un accès observé en dump confirmé. | SecOps & KB | S2-03, SC-02 |
+| Q16 | ~~Ajouter `parent_command_line` ?~~ **Répondu :** champ optionnel ajouté pour Sysmon Event ID 1. Reste à décider si un champ `hashes` est nécessaire et sous quelle structure. | SecOps & KB | S2-03, SC-03 |
 | Q17 | Le livrable S2-03 annonçait `docs/contracts/alert-schema.json` : le modèle Pydantic (et son schéma JSON généré en section 3.2) suffit-il ? | SecOps & KB | S2-03 |
 | Q18 | Format d'entrée de l'API : Sysmon « à plat » (nos échantillons) ou JSON d'événement Windows (`Event.System` / `EventData`, lu par `src/ingestion/sysmon.py`) ? Qui convertit les 4 échantillons ? | SecOps & KB, Développement | S2-04 |
 | Q19 | Le nom du champ parent est `parent_image` dans le modèle (la carte S2-03 disait `parent`) : à confirmer. Ce contrat suit le modèle. | SecOps & KB | S2-03 |
@@ -1451,6 +1454,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + champs d'investigation S2-03/S2-04 | Ajout des champs d'entrée optionnels `target_image`, `granted_access` (chaîne), `call_trace` et `parent_command_line`, avec correspondances Sysmon. `missing_fields` distingue désormais un champ absent d'un champ non applicable selon l'Event ID : processus créé (1), connexion réseau (3) ou accès processus (10). SC-02 peut être décrit en format `normalized`, sans conclure à un dump confirmé. |
 | v0.2 + revue #76 (imports) | `src/` devient la seule racine des imports (`api`, `ui`, `ingestion`, `knowledge_base`) : installation une fois avec `pip install -e .`, puis `uvicorn api.main:app --reload`. `PYTHONPATH` n'est plus nécessaire (il remplace le lancement avec `$env:PYTHONPATH = "src"` de la ligne S2-03). Le format de l'API ne change pas. |
 | v0.2 + revue #76 | Règle de verdict (§4.1) : « probablement légitime » exige en plus qu'aucune recommandation n'ait la priorité `high`. Le rapport LSASS devient une hypothèse : T1003.001 en confiance `low`, accès observé mais dump non confirmé, aucune règle Sigma citée, verdict « à investiguer ». Le format du rapport ne change pas ; contrat toujours en v0.2. |
 | v0.2 + S2-03 | Nouveau format d'alerte `source: "normalized"` (modèle `NormalizedAlert` de Khalid, `src/ingestion/models.py`) pour `/analyze` et `/retrieve` : validation stricte (`422` sinon), faits et `query_used` avec les noms normalisés, `missing_fields` repris dans `missing_evidence`. `/retrieve` accepte un champ `source` optionnel. Les formats `sysmon` et `json` ne changent pas. Lancement avec `$env:PYTHONPATH = "src"`. Contrat toujours en v0.2, approbation en attente. |

@@ -10,7 +10,8 @@
       "SourceUser": "LAB\\analyst",
       "SourceImage": "C:\\Lab\\synthetic-access-test.exe",
       "TargetImage": "C:\\Windows\\System32\\lsass.exe",
-      "GrantedAccess": "0x1010"
+      "GrantedAccess": "0x1010",
+      "CallTrace": "synthetic-module+0x1234"
     }
   }
 }

@@ -53,13 +53,7 @@ def test_incomplete_event_is_accepted_and_reports_missing_values() -> None:
     result = parse_sysmon_event(load_payload("incomplete.json"))
 
     assert result.alert.completeness is AlertCompleteness.INCOMPLETE
-    assert result.alert.missing_fields == (
-        "user",
-        "image",
-        "parent_image",
-        "command_line",
-        "network",
-    )
+    assert result.alert.missing_fields == ("user",)
 
 
 def test_event_data_is_preserved_including_status_and_target_fields() -> None:
@@ -71,6 +65,10 @@ def test_event_data_is_preserved_including_status_and_target_fields() -> None:
     assert result.source_event_data["GrantedAccess"] == "0x1010"
     assert result.alert.image is not None
     assert result.alert.image.endswith("\\synthetic-access-test.exe")
+    assert result.alert.target_image == target_image
+    assert result.alert.granted_access == "0x1010"
+    assert result.alert.call_trace == "synthetic-module+0x1234"
+    assert result.alert.completeness is AlertCompleteness.COMPLETE
 
 
 def test_xml_converted_data_list_is_supported() -> None:
@@ -78,6 +76,7 @@ def test_xml_converted_data_list_is_supported() -> None:
 
     assert result.alert.event_id == 1
     assert result.alert.user == "LAB\\analyst"
+    assert result.alert.parent_command_line == "cmd.exe /d /c synthetic-task.cmd"
     assert result.source_event_data["RuleName"] == "-"
 
 
