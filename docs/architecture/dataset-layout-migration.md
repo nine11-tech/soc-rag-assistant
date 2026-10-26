@@ -39,7 +39,11 @@ des 20 alertes, ni un moteur d'évaluation Sigma.
 | D-05 | **Schéma v2** pour les chunks et le manifeste Sigma. | Ajout de `detection`, `references`, `tags`, `falsepositives`, `description`, `author`, `rule_content_sha256` ; rupture assumée, aucun consommateur externe. |
 | D-06 | **Version d'index adressée par contenu**, pas par horodatage. | Deux builds des mêmes entrées produisent le même `index_version` et la même collection. |
 
-## 3. État actuel (référence)
+## 3. État initial (avant migration)
+
+Cette section conserve la référence du build S2-11 initial (2 001 chunks
+`metadata_only`) pour comparaison. Les résultats finaux sont dans les phases 4
+à 7 et dans le [rapport](dataset-migration-report.md).
 
 | Élément | Valeur actuelle |
 | --- | --- |
@@ -220,49 +224,54 @@ corpus MITRE ; un hash erroné échoue sans écrire. Vérifié le 2026-10-26.
 **Critère de sortie** : 5 records normalisés, IDs YAML = IDs du manifeste,
 aucune perte de champ, tests verts. Vérifié le 2026-10-26.
 
-### Phase 4 — Chunking v2
+### Phase 4 — Chunking v2 (terminée le 2026-10-26)
 
-- Consommer les deux JSONL normalisés ; écrire `attack_chunks.jsonl` et
-  `sigma_chunks.jsonl` séparément, tout en gardant une liste combinée en mémoire
-  pour l'index.
+- Consomme les deux JSONL normalisés ; écrit `attack_chunks.jsonl` et
+  `sigma_chunks.jsonl` séparément, avec une liste combinée en mémoire pour l'index.
 - Rendu Sigma complet : description, logsource, champs, tags, logique de
   détection, faux positifs, références, provenance.
-- Appliquer D-01 et le schéma chunk v2 ; refuser toute sélection trop longue.
-- Conserver les IDs ATT&CK existants et les IDs Sigma déterministes.
+- Applique D-01 et le schéma chunk v2. **Précision D-01** : si une sélection
+  seule dépasse la fenêtre, elle est découpée à ses frontières d'éléments de
+  liste, en répétant la clé de sélection ; un élément seul trop long fait
+  échouer le build.
+- Résultat : 1 994 chunks ATT&CK + 41 chunks Sigma = 2 035, aucun `metadata_only`.
 
 **Critère de sortie** : chunks valides par schéma, comptes par source, aucune
 troncature, tests déterministes verts.
 
-### Phase 5 — Index v2
+### Phase 5 — Index v2 (terminée le 2026-10-26)
 
 - `index_version` adressé par contenu (sources + chunks + modèle + schémas).
 - Build dans `data/index/.tmp-*`, vérification du nombre de vecteurs, renommage
   atomique vers `data/index/<index-version>/`, mise à jour de `ACTIVE.json`.
-- Conserver les versions précédentes ; ne jamais modifier l'index actif en place.
-- Statut explicite : `active_full` seulement si toutes les règles sont `full` ;
-  sinon `active_partial` / `unverified`.
+- Conserve les versions précédentes ; ne modifie jamais l'index actif en place.
+- Statut explicite : `active_full` (toutes les règles Sigma sont `full`),
+  `active_partial`, `unverified`.
+- Résultat : `idx-aad2587e22047acd`, 2 035 vecteurs, `active_full`.
 
 **Critère de sortie** : rebuild identique → même version ; ancien index toujours
 lisible ; comptes vecteurs = comptes chunks.
 
-### Phase 6 — Smoke tests v2
+### Phase 6 — Smoke tests v2 (terminée le 2026-10-26)
 
-- Ajouter au moins une requête de logique de détection par règle Sigma.
-- Vérifier en plus des IDs : présence du texte de détection,
+- Ajoute une requête de logique de détection par règle Sigma.
+- Vérifie en plus des IDs : présence du texte de détection,
   `content_completeness: full`, `rule_content_sha256` non nul.
-- Recalibrer le contrôle négatif après l'ajout du contenu complet.
-- Couvrir ATT&CK, Sigma, provenance et cas négatif.
+- Contrôle négatif conservé.
+- Couvre ATT&CK, Sigma, provenance et cas négatif.
+- Résultat : **16/16** requêtes passent.
 
 **Critère de sortie** : toutes les requêtes passent sur le nouvel index ; les
 résultats sont consignés dans le manifeste.
 
-### Phase 7 — Documentation, migration et rapport
+### Phase 7 — Documentation, migration et rapport (terminée le 2026-10-26)
 
-- Mettre à jour `knowledge-index.md`, `ADR-002`, les README concernés,
-  `data/README.md` et les références du contrat API aux manifestes.
-- Documenter la rupture des chemins et la procédure de rollback.
-- Produire le rapport final (voir §8) ; supprimer les anciens artefacts
-  seulement après validation.
+- `knowledge-index.md`, `ADR-002`, les README concernés, `data/README.md` et les
+  références sont mis à jour.
+- La rupture des chemins et la procédure de rollback sont documentées.
+- Le rapport final est dans [dataset-migration-report.md](dataset-migration-report.md).
+- Les anciens artefacts `data/external/` et `data/processed/` sont conservés
+  jusqu'à validation par l'équipe.
 
 ## 7. Compatibilité et rollback
 

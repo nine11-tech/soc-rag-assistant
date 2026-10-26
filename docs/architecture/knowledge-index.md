@@ -9,8 +9,8 @@
 | Responsable | Abdelhak Ait Kadir |
 | Dépendance | S2-06 — corpus MITRE ATT&CK Enterprise normalisé |
 | Livrable | `docs/architecture/knowledge-index.md` |
-| Version | 0.2 — 2026-10-24 (amendement S2-11 : découpage de secours aux frontières de propositions) |
-| Statut | Contrat de découpage ; l'index vectoriel et la recherche sont implémentés par S2-11 (voir [ADR-002](../decisions/ADR-002-vector-store.md)) |
+| Version | 0.3 — 2026-10-26 (schéma v2, contenu Sigma complet, arborescence dataset et index versionné) |
+| Statut | Contrat de découpage ; l'index vectoriel et la recherche sont implémentés (voir [ADR-002](../decisions/ADR-002-vector-store.md) et [le plan de migration](dataset-layout-migration.md)) |
 
 ## 1. Objet et périmètre
 
@@ -18,8 +18,8 @@ Ce document fixe le contrat de découpage et de métadonnées des unités de con
 
 Il couvre deux sources :
 
-- **MITRE ATT&CK Enterprise**, à partir des records actifs produits par S2-06 (`data/processed/mitre_enterprise_active.jsonl`, version épinglée 20.0).
-- **Règles Sigma sélectionnées et vérifiées** par S2-05 (`data/sigma/manifest.yml`), au nombre de cinq candidates à la date de rédaction.
+- **MITRE ATT&CK Enterprise**, à partir des records actifs produits par S2-06 (`data/normalized/mitre/techniques.jsonl`, version épinglée 20.0).
+- **Règles Sigma sélectionnées et vérifiées** par S2-05 (`data/sigma/manifest.yml`), au nombre de cinq candidates, normalisées dans `data/normalized/sigma/rules.jsonl` depuis les YAML épinglés sous `data/sources/sigma/<commit>/`.
 
 Il ne couvre pas :
 
@@ -63,18 +63,18 @@ Volume de référence à la version 20.0 : **706 records actifs**, dont **479 so
 | Aspect | Décision |
 | --- | --- |
 | Unité | Une règle Sigma sélectionnée et vérifiée. |
-| Découpage | **Un chunk par `rule_id` et par partie de métadonnées.** La logique de détection n'est jamais répartie sur plusieurs chunks ; en mode `metadata_only`, le contenu descriptif peut être découpé aux frontières de phrases ou de propositions si la fenêtre du modèle l'exige. |
+| Découpage | **Un chunk par `rule_id` et par partie de contenu.** La logique de détection est découpée aux frontières de sélections/filtres de premier niveau ; si une sélection seule dépasse la fenêtre, elle est découpée à ses frontières d'éléments de liste, en répétant la clé de sélection et la condition. Aucune troncature. |
 | Contenu minimal | Titre, ID, statut, niveau, log source, champs requis/alternatifs/filtrés, scénario, tags ATT&CK amont, adéquation au scénario, limites. |
-| Contenu complet | Si le fichier YAML exact est épinglé et relu, ajouter la logique de détection et les faux positifs documentés, dans une section explicitement étiquetée comme donnée de règle. |
-| Contenu indisponible | Tant que le YAML n'est pas épinglé localement, le chunk reste `content_completeness: metadata_only`. Aucune logique de détection n'est inventée. |
+| Contenu complet | Le YAML exact est épinglé et vérifié : description, logique de détection (bloc source et forme analysée), faux positifs, références, auteur, dates et règles liées sont indexés. |
+| Contenu indisponible | Une règle dont le YAML n'est pas épinglé ne peut pas être marquée `content_completeness: full` ; aucune logique n'est inventée. |
 
-À la date de rédaction, les cinq règles candidates de S2-05 ne sont pas commitées (`rule_content_committed: false`) : leurs chunks sont donc prévus en mode `metadata_only`.
+Les cinq règles sélectionnées ont été récupérées au commit `f0833298…`, vérifiées par SHA-256 et indexées en mode `full` le 2026-10-26. Les fichiers YAML restent hors Git ; les manifestes de version et la licence DRL-1.1 sont versionnés.
 
 ### 3.3 Volume attendu et politique de taille
 
 Volume minimal avant tout découpage supplémentaire : **706 chunks ATT&CK + 5 chunks Sigma = 711 chunks**.
 
-Avec MiniLM (fenêtre de 256 tokens), le build S2-11 du corpus 20.0 produit **1 994 parties ATT&CK + 7 parties Sigma = 2 001 chunks**. Les comptes exacts et les statistiques de tokens sont consignés dans le manifeste d'index, pas figés dans ce document.
+Avec MiniLM (fenêtre de 256 tokens), le build du 2026-10-26 produit **1 994 parties ATT&CK + 41 parties Sigma = 2 035 chunks** pour 706 records ATT&CK et 5 règles Sigma. Les parties Sigma se répartissent ainsi : SC-01 4, SC-02 14, SC-03 5, SC-04 3, SC-05 15. Les comptes exacts et les statistiques de tokens sont consignés dans le manifeste d'index, pas figés dans ce document.
 
 Le modèle d'embedding retenu est MiniLM ; la règle suivante s'applique :
 
@@ -92,7 +92,7 @@ Le modèle d'embedding retenu est MiniLM ; la règle suivante s'applique :
 | Champ | Type | Contrainte |
 | --- | --- | --- |
 | `chunk_id` | string | Unique, déterministe, versionné (voir § 6). |
-| `chunk_schema_version` | string | `"1"` pour ce contrat. |
+| `chunk_schema_version` | string | `"2"` pour ce contrat. |
 | `chunk_type` | enum | `mitre_technique` ou `sigma_rule`. |
 | `document_id` | string | `T[0-9]{4}(\.[0-9]{3})?` ou UUID Sigma. |
 | `source_id` | string | Doit correspondre au `source_id` du manifeste (`mitre_attack_enterprise`, `sigmahq_sigma`). |
@@ -106,7 +106,7 @@ Le modèle d'embedding retenu est MiniLM ; la règle suivante s'applique :
 | `title` | string | Titre source, non vide. |
 | `content` | string | Contenu textuel indexé (voir § 5). |
 | `content_sha256` | string (64 hex) | SHA-256 de `content` encodé en UTF-8. |
-| `content_completeness` | enum | `full` ou `metadata_only`. |
+| `content_completeness` | enum | `full` pour les chunks actifs de ce contrat ; `metadata_only` réservé aux anciens builds. |
 | `source_retrieved_at` | date ISO 8601 ou null | Date d'épinglage/consultation de la source. |
 | `active` | boolean | `true` dans l'index actif. |
 | `chunk_part` | integer ≥ 1 | `1` si le document n'est pas découpé. |
@@ -144,7 +144,18 @@ Le schéma S2-06 n'exporte pas les plateformes (`x_mitre_platforms`) : aucun fil
 | `scenario_fit` | string | Explication de l'adéquation au scénario. |
 | `limitations` | array de strings | Faux positifs et limites connues. |
 | `verification_status` | string | État de vérification de la règle. |
-| `rule_content_sha256` | string ou null | Empreinte du YAML exact si épinglé ; `null` en mode `metadata_only`. |
+| `rule_content_sha256` | string (64 hex) | Empreinte du bloc `detection:` exact indexé ; non nul en mode `full`. |
+| `description` | string ou null | Description source. |
+| `author` | string ou null | Auteur(s) source. |
+| `rule_created` / `rule_modified` | date ou null | Dates source. |
+| `references` | array de strings | Références source. |
+| `tags` | array de strings | Tags Sigma d'origine, y compris non-ATT&CK. |
+| `falsepositives` | array de strings | Faux positifs documentés par l'auteur. |
+| `related` | array d'objets | Règles liées `{id, type}` si présentes. |
+| `condition` | string | Condition Sigma exacte. |
+| `detected_fields` | array de strings | Champs dérivés de la détection. |
+| `source_path` | string | Chemin YAML épinglé. |
+| `source_download_url` | URI | URL brute épinglée du YAML. |
 
 ### 4.4 Règles de validation du build
 
@@ -160,7 +171,7 @@ Le build d'index échoue, sans produire d'index partiel, si :
 
 ### 4.5 Le champ `index_version` n'est pas porté par le chunk
 
-La version de l'index (`index_version`) identifie un build complet : versions des sources, modèle d'embedding, tokenizer, schéma et horodatage UTC. Elle est stockée dans le manifeste d'index et les métadonnées de la collection, pas répétée dans chaque chunk. Un chunk reste identifiable par `chunk_id`, qui contient déjà la version de sa source.
+La version de l'index (`index_version`) identifie un build complet et est **adressée par contenu** : digest des chunks, versions/checksums des sources, modèle d'embedding, tokenizer et schéma. `built_at_utc` reste une métadonnée, pas un composant de l'identité. La version est stockée dans `data/index/<index-version>/manifest.json`, `data/index/ACTIVE.json` et les métadonnées de la collection, pas répétée dans chaque chunk. Un chunk reste identifiable par `chunk_id`, qui contient déjà la version de sa source.
 
 ## 5. Contenu textuel indexé
 
@@ -190,42 +201,52 @@ Le libellé `NOT ALERT EVIDENCE` empêche qu'une guidance générique de détect
 
 ### 5.3 Gabarit Sigma
 
+Chaque partie répète l'en-tête d'identification, la condition et la ligne `[SOURCE]` :
+
 ```text
 [SIGMA RULE] Suspicious Encoded PowerShell Command Line
 [RULE ID] ca2092a1-c273-4878-9b4b-0d60115bf5ea
 [STATUS / LEVEL] test / high
 [LOG SOURCE] product=windows; category=process_creation
+[DETECTION LOGIC — RULE DATA, NOT EVENT EVIDENCE]
+condition: selection_img and (all of selection_cli_* or selection_standalone) and not 1 of filter_optional_*
+
+[DETECTION SECTION] selection_img
+    selection_img:
+        - Image|endswith:
+              - '\powershell.exe'
+              - '\pwsh.exe'
+        - OriginalFileName:
+              - 'PowerShell.EXE'
+              - 'pwsh.dll'
+
+[SCENARIO] SC-01 — suspicious_powershell
+[ATT&CK TAGS — UPSTREAM METADATA, NOT EVENT EVIDENCE] T1059.001
 [REQUIRED FIELDS] CommandLine
 [ALTERNATIVE FIELDS] Image | OriginalFileName
 [FILTER-ONLY FIELDS] None
-[SCENARIO] SC-01 — suspicious_powershell
-[ATT&CK TAGS — UPSTREAM METADATA, NOT EVENT EVIDENCE] T1059.001
+[DESCRIPTION]
+<texte source>
+[FALSE POSITIVES] - <faux positif source>
+[REFERENCES] - <référence source>
 [SCENARIO FIT]
 <texte source>
-[LIMITATIONS]
-<liste source>
-[SOURCE] SigmaHQ commit f083329893e4f44869bf7d283c7aa001ad86a0cd
+[LIMITATIONS] - <limite projet>
+[RULE METADATA]
+author=<auteur>; created=<date>; modified=<date>
+[SOURCE] SigmaHQ commit f083329893e4
 ```
 
-L'URL exacte de la règle reste dans la métadonnée `source_url` ; elle n'est pas recopiée dans le contenu, conformément à §5.1.
+L'URL exacte et la révision complète restent dans les métadonnées `source_url`, `source_download_url` et `source_revision` ; le pied de contenu est abrégé pour préserver la fenêtre du modèle.
 
-Si `content_completeness = full`, une section supplémentaire est ajoutée avant `[SOURCE]` :
-
-```text
-[DETECTION LOGIC — RULE DATA, NOT EVENT EVIDENCE]
-<champs YAML de détection normalisés>
-```
-
-La logique YAML est traitée comme du texte, jamais exécutée. Un match Sigma ne prouve pas qu'un événement s'est produit.
-
-En mode `metadata_only`, si le contenu descriptif dépasse la fenêtre du modèle, il est découpé aux frontières de sections, de phrases ou de propositions, avec `chunk_part` et `chunk_count`. Chaque partie répète le titre, l'ID et la ligne `[SOURCE]`. La logique de détection, lorsqu'elle sera disponible, ne sera jamais répartie entre plusieurs chunks.
+Le bloc `detection:` est conservé verbatim dans le record normalisé. Pour l'index, il est découpé aux frontières de sélections/filtres de premier niveau. Si une sélection seule dépasse la fenêtre, elle est découpée à ses frontières d'éléments de liste (par exemple la liste `GrantedAccess`), en répétant la clé de sélection ; si un élément seul dépasse encore, le build échoue. Aucune logique n'est tronquée ni résumée. La logique YAML est traitée comme du texte, jamais exécutée. Un match Sigma ne prouve pas qu'un événement s'est produit.
 
 ### 5.4 Exemple de chunk Sigma (abrégé)
 
 ```json
 {
   "chunk_id": "sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea:aaa77a412c21e6e9",
-  "chunk_schema_version": "1",
+  "chunk_schema_version": "2",
   "chunk_type": "sigma_rule",
   "document_id": "ca2092a1-c273-4878-9b4b-0d60115bf5ea",
   "source_id": "sigmahq_sigma",
@@ -237,10 +258,10 @@ En mode `metadata_only`, si le contenu descriptif dépasse la fenêtre du modèl
   "license_identifier": "DRL-1.1",
   "license_url": "https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/LICENSE",
   "title": "Suspicious Encoded PowerShell Command Line",
-  "content": "[SIGMA RULE] Suspicious Encoded PowerShell Command Line\n[RULE ID] ca2092a1-c273-4878-9b4b-0d60115bf5ea\n[STATUS / LEVEL] test / high\n[LOG SOURCE] product=windows; category=process_creation\n[REQUIRED FIELDS] CommandLine\n[ALTERNATIVE FIELDS] Image | OriginalFileName\n[FILTER-ONLY FIELDS] None\n[SCENARIO] SC-01 — suspicious_powershell\n[ATT&CK TAGS — UPSTREAM METADATA, NOT EVENT EVIDENCE] T1059.001\n[SCENARIO FIT] Relevant when a PowerShell process and the rule's encoded-command indicators are both present. Merely running PowerShell is insufficient.\n[LIMITATIONS] Status is test, not stable. Encoded administration commands can be legitimate. The current parser fixture contains no encoded command and must not be called a match.\n[SOURCE] SigmaHQ commit f083329893e4f44869bf7d283c7aa001ad86a0cd",
+  "content": "<contenu rendu avec l'en-tête, la condition, une ou plusieurs sections [DETECTION SECTION], les métadonnées et [SOURCE]>",
   "content_sha256": "<sha256 du contenu rendu>",
-  "content_completeness": "metadata_only",
-  "source_retrieved_at": "2026-10-24",
+  "content_completeness": "full",
+  "source_retrieved_at": "2026-10-26",
   "active": true,
   "chunk_part": 1,
   "chunk_count": 1,
@@ -261,7 +282,19 @@ En mode `metadata_only`, si le contenu descriptif dépasse la fenêtre du modèl
     "The current parser fixture contains no encoded command and must not be called a match."
   ],
   "verification_status": "verified_candidate_not_executed",
-  "rule_content_sha256": null
+  "description": "Detects suspicious powershell process starts with base64 encoded commands (e.g. Emotet)",
+  "author": "Florian Roth (Nextron Systems), Markus Neis, ...",
+  "rule_created": "2018-09-03",
+  "rule_modified": "2023-04-06",
+  "references": ["https://research.nccgroup.com/...", "https://app.any.run/..."],
+  "tags": ["attack.execution", "attack.t1059.001"],
+  "falsepositives": [],
+  "related": [],
+  "condition": "selection_img and (all of selection_cli_* or selection_standalone) and not 1 of filter_optional_*",
+  "detected_fields": ["CommandLine", "Image", "OriginalFileName"],
+  "source_path": "rules/windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml",
+  "source_download_url": "https://raw.githubusercontent.com/SigmaHQ/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml",
+  "rule_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
 ```
 
@@ -274,7 +307,7 @@ L'exemple est abrégé : `content_sha256` doit être recalculé sur le contenu r
 | ATT&CK, non découpé | `attack:{source_version}:{document_id}` | `attack:20.0:T1059.001` |
 | ATT&CK, découpé | `attack:{source_version}:{document_id}:part-{n}-of-{m}` | `attack:20.0:T1059.001:part-2-of-3` |
 | Sigma, non découpé | `sigma:{document_id}:{source_sha256[:16]}` | `sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea:aaa77a412c21e6e9` |
-| Sigma, découpé (`metadata_only`) | `sigma:{document_id}:{source_sha256[:16]}:part-{n}-of-{m}` | `sigma:ca2092a1-…:aaa77a412c21e6e9:part-2-of-2` |
+| Sigma, découpé (`full`) | `sigma:{document_id}:{source_sha256[:16]}:part-{n}-of-{m}` | `sigma:ca2092a1-…:aaa77a412c21e6e9:part-1-of-4` |
 
 Règles :
 
@@ -287,14 +320,18 @@ Règles :
 
 | Artefact | Chemin | Versionné ? | Rôle |
 | --- | --- | --- | --- |
-| Corpus ATT&CK normalisé | `data/processed/mitre_enterprise_active.jsonl` | Non (généré) | Entrée de S2-06. |
-| Chunks canoniques | `data/processed/knowledge_chunks.jsonl` | Non (généré) | Un objet JSON par ligne, avant embedding. |
-| Manifeste d'index | `data/processed/knowledge_index_manifest.json` | Non (généré) | `index_version`, versions/checksums des sources, modèle, tokenizer, comptes, résultats des smoke tests, `index_version` précédent. |
-| Index vectoriel | `data/processed/chroma/` (ChromaDB) | Non | Collection versionnée ; collection active pointée par le manifeste d'index. |
+| Sources brutes épinglées | `data/sources/<source>/<version>/` | Non (téléchargé) | Corpus MITRE et YAML Sigma + manifeste de version. |
+| Corpus ATT&CK normalisé | `data/normalized/mitre/techniques.jsonl` | Non (généré) | Entrée de S2-06. |
+| Règles Sigma normalisées | `data/normalized/sigma/rules.jsonl` | Non (généré) | Entrée du chunking Sigma. |
+| Chunks ATT&CK | `data/chunks/attack_chunks.jsonl` | Non (généré) | Un objet JSON par ligne. |
+| Chunks Sigma | `data/chunks/sigma_chunks.jsonl` | Non (généré) | Logique de détection incluse. |
+| Manifeste d'index | `data/index/<index-version>/manifest.json` | Non (généré) | `index_version`, sources, modèle, comptes, smoke tests, pointeur précédent. |
+| Index vectoriel | `data/index/<index-version>/chroma/` | Non | ChromaDB de la version. |
+| Pointeur actif | `data/index/ACTIVE.json` | Oui | Version active pour le rollback et la reproductibilité. |
 
-Ordre de sérialisation : `chunk_type`, puis `document_id` (ordre lexical pour ATT&CK, `scenario_id` puis `document_id` pour Sigma), puis `chunk_part`. Les clés JSON sont triées, l'encodage est UTF-8 et les fins de ligne sont `\n`. Le build est atomique : aucun fichier partiel n'est publié.
+Ordre de sérialisation : `chunk_type`, puis `document_id` (ordre lexical pour ATT&CK, `scenario_id` puis `document_id` pour Sigma), puis `chunk_part`. Les clés JSON sont triées, l'encodage est UTF-8 et les fins de ligne sont `\n`. Le build est atomique : l'index est construit dans un répertoire temporaire puis renommé ; `ACTIVE.json` n'est mis à jour qu'après les smoke tests.
 
-Un schéma JSON formel (`docs/schemas/knowledge-chunk.schema.json`) sera ajouté avec l'implémentation S2-11 ; le présent document fait foi en attendant.
+Le schéma JSON formel est [`docs/schemas/knowledge-chunk.schema.json`](../schemas/knowledge-chunk.schema.json), version 2.
 
 ## 8. Scénario de mise à jour
 
@@ -312,12 +349,12 @@ Un schéma JSON formel (`docs/schemas/knowledge-chunk.schema.json`) sera ajouté
 2. **Régénérer le corpus** ATT&CK avec S2-06 ; vérifier l'unicité des IDs et la résolution des parents.
 3. **Construire les chunks** avec la nouvelle `source_version` et un nouvel `index_version` ; appliquer toutes les validations du § 4.4.
 4. **Comparer** avec le build précédent : chunks ajoutés, supprimés et modifiés (`document_id` + `content_sha256`). Toute suppression ou modification inattendue bloque la bascule.
-5. **Recalculer les embeddings** uniquement pour les contenus nouveaux ou modifiés. Le cache est indexé par `(embedding_model, content_sha256)` ; un contenu inchangé réutilise son vecteur.
-6. **Écrire dans une nouvelle cible** (collection ou alias cible) sans modifier l'index actif en place.
-7. **Exécuter les smoke tests de récupération** : les cinq scénarios SC-01 à SC-05, plus un cas « preuve insuffisante ». Vérifier les IDs exacts, la provenance et l'absence de citation fabriquée. Si le contenu a changé de façon matérielle, relancer le benchmark de 20 alertes ou documenter pourquoi il reste comparable.
-8. **Consigner les preuves** dans le manifeste d'index : `index_version`, versions et checksums des sources, modèle, tokenizer, comptes avant/après, résumé du diff, résultats des tests.
-9. **Basculer atomiquement** l'alias ou le pointeur actif vers la nouvelle cible.
-10. **Retirer les anciens chunks** du service actif seulement après la bascule. Le snapshot précédent reste disponible en lecture pour rollback.
+5. **Recalculer les embeddings** pour les chunks du nouveau build. Le cache incrémental `(embedding_model, content_sha256)` n'est pas encore implémenté ; le build ré-embedde l'ensemble et le documente.
+6. **Construire dans un répertoire temporaire** `data/index/.tmp-*` sans modifier l'index actif.
+7. **Exécuter les smoke tests de récupération** : les cinq scénarios SC-01 à SC-05, les requêtes de logique Sigma et le contrôle négatif. Vérifier les IDs exacts, la provenance, la complétude `full` et l'empreinte de détection. Si le contenu a changé de façon matérielle, relancer le benchmark de 20 alertes ou documenter pourquoi il reste comparable.
+8. **Consigner les preuves** dans `data/index/<index-version>/manifest.json` : sources, modèle, comptes, résultats des tests et pointeur précédent.
+9. **Basculer atomiquement** en renommant le répertoire temporaire puis en remplaçant `data/index/ACTIVE.json`.
+10. **Conserver les versions précédentes** sous `data/index/` pour le rollback ; ne jamais modifier un index actif en place.
 
 ### 8.3 Rollback
 
@@ -334,16 +371,16 @@ Un résultat de benchmark est lié à un `index_version` et aux versions de sour
 3. `parent_technique_id` est revalidé ; les tags Sigma `T1059.001` sont revérifiés contre le corpus 21.0.
 4. Un tag Sigma devenu inexistant fait échouer le build : la règle et le manifeste doivent être revus avant bascule.
 5. Le smoke test « PowerShell encoded command » doit retourner `T1059.001` avec `source_version: "21.0"`.
-6. Si seul le contenu a changé, les chunks inchangés réutilisent leurs embeddings via `content_sha256`.
+6. Le build ré-embedde tous les chunks ; le cache incrémental n'est pas encore implémenté.
 
 ### 8.6 Exemple : disponibilité du YAML d'une règle Sigma
 
-Lorsque le fichier exact d'une règle est épinglé et relu :
+Le YAML exact est épinglé et relu :
 
-1. renseigner `rule_content_sha256`, `content_completeness: full` et le statut de vérification ;
-2. reconstruire le chunk Sigma ; le `chunk_id` change car il contient l'empreinte de la règle ;
-3. ajouter la logique de détection et les faux positifs documentés, sans exécuter le YAML ;
-4. retirer du service le chunk `metadata_only` après validation.
+1. `rule_content_sha256`, `content_completeness: full` et le statut de vérification sont renseignés ;
+2. le record Sigma normalisé conserve le bloc `detection:` verbatim et la provenance ;
+3. le chunk Sigma contient la logique de détection, les faux positifs et les références, sans exécuter le YAML ;
+4. les chunks sont reconstruits et les smoke tests de détection vérifient la présence de la logique.
 
 ## 9. Sécurité, licences et provenance
 
@@ -361,20 +398,23 @@ Lorsque le fichier exact d'une règle est épinglé et relu :
 | Granularité spécifiée pour chaque règle Sigma | § 3.2 et § 5.3 |
 | Les chunks incluent ID, source, version, type et contenu | § 4.1 (`document_id`/`chunk_id`, `source_id`, `source_version`, `chunk_type`, `content`) |
 | Scénario de mise à jour documenté | § 8 |
-| Aucun embedding ni index vectoriel implémenté | Statut et § 1 ; implémentation prévue en S2-11 |
+| Arborescence dataset et index versionné | § 7 et [plan de migration](dataset-layout-migration.md) |
+| Sigma `full` avec logique de détection et smoke tests dédiés | § 3.2, § 5.3 et `data/indexing/smoke_queries.yml` |
 
 ## 11. Limites et décisions ouvertes
 
 | Sujet | État | Impact |
 | --- | --- | --- |
 | Modèle d'embedding et tokenizer | **MiniLM `all-MiniLM-L6-v2` (ONNX, ChromaDB), 384 dimensions, fenêtre 256 tokens** — S2-11 | Le tokenizer du modèle est utilisé pour découper et compter ; aucune troncature. |
-| Magasin vectoriel (ChromaDB/Qdrant) | **ChromaDB persistant local** — S2-11, [ADR-002](../decisions/ADR-002-vector-store.md) | Chaque build écrit une collection versionnée ; le manifeste d'index pointe la collection active. |
-| Contenu des règles Sigma | Non téléchargé (`rule_content_committed: false`) | Chunks `metadata_only` ; la logique de détection n'est pas indexée. |
+| Magasin vectoriel (ChromaDB/Qdrant) | **ChromaDB persistant local** — [ADR-002](../decisions/ADR-002-vector-store.md) | Chaque build écrit `data/index/<index-version>/` ; `ACTIVE.json` pointe la version active. |
+| Contenu des règles Sigma | **Cinq YAML épinglés et vérifiés** au commit `f0833298…` ; `content_completeness: full` | La logique de détection, les faux positifs et les références sont indexés ; les YAML restent hors Git. |
 | Plateformes ATT&CK | Non exportées par le schéma S2-06 | Pas de filtre par plateforme sans extension du schéma. |
-| Nombre de chunks | 711 avant découpage, à la version 20.0 | Évolue avec chaque release ATT&CK et chaque règle Sigma ajoutée. |
+| Nombre de chunks | **2 035** au 2026-10-26 : 1 994 ATT&CK + 41 Sigma | Évolue avec chaque release ATT&CK et chaque règle Sigma ajoutée. |
 | Langue du corpus | Anglais (langue source) | La sortie bilingue relève de la génération ; le corpus n'est pas dupliqué par langue. |
 | Tokenizer et comptage | Tokenizer MiniLM, fenêtre 256 tokens | Les comptes sont mesurés à l'indexation et résumés dans `chunks.token_stats` du manifeste d'index. |
-| Schéma JSON formel | Ajouté en S2-11 | [knowledge-chunk.schema.json](../schemas/knowledge-chunk.schema.json) valide chaque chunk au build. |
+| Schéma JSON formel | **Version 2** | [knowledge-chunk.schema.json](../schemas/knowledge-chunk.schema.json) valide chaque chunk au build. |
+| Cache d'embeddings | Non implémenté | Chaque build ré-embedde tous les chunks ; ce point est documenté comme limite. |
+| Rollback | `data/index/ACTIVE.json` + versions conservées ; ancien index `data/processed/` conservé | Le rollback ne nécessite aucune ré-ingestion. |
 
 ## 12. Références
 
@@ -383,7 +423,11 @@ Lorsque le fichier exact d'une règle est épinglé et relu :
 - [Ingestion MITRE ATT&CK et index de connaissances](../../src/knowledge_base/README.md)
 - [Manifeste des sources](../../data/manifest.yml)
 - [Manifeste Sigma](../../data/sigma/manifest.yml)
+- [Manifeste MITRE versionné](../../data/sources/mitre_attack/v20.0/manifest.yml)
+- [Manifeste Sigma versionné](../../data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/manifest.yml)
 - [Schéma du record ATT&CK normalisé](../schemas/mitre-technique-record.schema.json)
+- [Schéma du record Sigma normalisé](../schemas/sigma-rule-record.schema.json)
+- [Plan de migration dataset](dataset-layout-migration.md)
 - [ADR-001 — cadrage](../decisions/ADR-001-cadrage.md)
 - [Scénarios](../scenarios/catalogue-scenarios.md)
 - [Protocole d'évaluation](../evaluation/protocole-evaluation.md)

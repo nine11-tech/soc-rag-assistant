@@ -24,6 +24,6 @@ python scripts/fetch_sources.py --check
 
 Le script lit les manifestes de version, ne fait aucun `git clone` et n'exécute jamais le contenu téléchargé (YAML Sigma traité comme des données). Une erreur de checksum supprime le fichier temporaire et ne remplace pas la destination.
 
-## Migration en cours
+## État de la migration (2026-10-26)
 
-Le pipeline lit encore `data/external/` et `data/processed/` par défaut. Les copies vérifiées sous `data/sources/` sont prêtes pour les phases suivantes ; ne supprimez pas les anciens fichiers avant la validation du nouvel index. Le plan complet est dans [`docs/architecture/dataset-layout-migration.md`](../docs/architecture/dataset-layout-migration.md).
+Le pipeline lit désormais `data/sources/`, `data/normalized/`, `data/chunks/` et `data/index/`. L'index actif est pointé par [`index/ACTIVE.json`](index/ACTIVE.json) ; les versions précédentes restent sous `data/index/` pour le rollback. Les anciens emplacements `data/external/` et `data/processed/` sont conservés jusqu'à validation par l'équipe : ne les supprimez pas encore. Le plan complet et le rapport sont dans [`docs/architecture/dataset-layout-migration.md`](../docs/architecture/dataset-layout-migration.md) et [`dataset-migration-report.md`](../docs/architecture/dataset-migration-report.md).
