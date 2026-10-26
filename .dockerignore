@@ -1,0 +1,57 @@
+# Files never sent to the Docker build (smaller image, no secrets, no local caches).
+
+# Git and editors
+.git
+.gitignore
+.gitattributes
+.github
+.idea
+.vscode
+
+# Virtual environments and Python caches
+.venv
+venv
+env
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+**/*.egg-info
+build
+dist
+
+# Secrets and local configuration
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+credentials*.json
+*token*
+
+# Not needed at run time
+tests
+docs
+scripts
+infra
+CLAUDE.md
+CLAUDE.local.md
+requirements-dev.txt
+compose.yaml
+Dockerfile
+.dockerignore
+
+# Data: only data/samples is copied (see Dockerfile)
+data/private
+data/raw
+data/external
+data/processed
+data/benchmark
+*.log
+logs
+artifacts
+chroma
+qdrant_storage
