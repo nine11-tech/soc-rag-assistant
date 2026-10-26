@@ -30,7 +30,16 @@ def test_incomplete_fixture_is_accepted_and_reports_missing_values() -> None:
     alert = load_alert("incomplete.json")
 
     assert alert.completeness is AlertCompleteness.INCOMPLETE
-    assert alert.missing_fields == ("user", "parent_image", "command_line", "network")
+    assert alert.missing_fields == (
+        "user",
+        "target_image",
+        "parent_image",
+        "parent_command_line",
+        "command_line",
+        "granted_access",
+        "call_trace",
+        "network",
+    )
     assert alert.user is None
     assert alert.network is None
 
@@ -53,8 +62,12 @@ def test_invalid_fixture_is_rejected_with_specific_locations() -> None:
         ("host", ""),
         ("user", "   "),
         ("image", "\t"),
+        ("target_image", " "),
         ("parent_image", "\n"),
+        ("parent_command_line", "\t"),
         ("command_line", "  "),
+        ("granted_access", "\n"),
+        ("call_trace", " "),
     ],
 )
 def test_blank_optional_text_is_invalid(field: str, value: str) -> None:

@@ -11,6 +11,7 @@
         {"@Name": "User", "#text": "LAB\\analyst"},
         {"@Name": "Image", "#text": "C:\\Windows\\System32\\schtasks.exe"},
         {"@Name": "ParentImage", "#text": "C:\\Windows\\System32\\cmd.exe"},
+        {"@Name": "ParentCommandLine", "#text": "cmd.exe /d /c synthetic-task.cmd"},
         {"@Name": "CommandLine", "#text": "schtasks.exe /Query /TN SyntheticLabTask"}
       ]
     }

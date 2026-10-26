@@ -599,8 +599,12 @@ Un champ absent n'est jamais inventé : il n'apparaît simplement pas dans `obse
 | `time` | `string` (format `date-time`) | oui | `UtcTime` |
 | `event_id` | `integer` | oui | `EventID` |
 | `image` | `string` ou `null` | non (`null` = absent) | `Image` |
+| `target_image` | `string` ou `null` | non (`null` = absent) | `TargetImage` |
 | `parent_image` | `string` ou `null` | non (`null` = absent) | `ParentImage` |
+| `parent_command_line` | `string` ou `null` | non (`null` = absent) | `ParentCommandLine` |
 | `command_line` | `string` ou `null` | non (`null` = absent) | `CommandLine` |
+| `granted_access` | `string` ou `null` | non (`null` = absent) | `GrantedAccess` |
+| `call_trace` | `string` ou `null` | non (`null` = absent) | `CallTrace` |
 | `network.source_ip` | `string` ou `null` (format `ipvanyaddress`) | non (`null` = absent) | `SourceIp` |
 | `network.source_port` | `integer` ou `null` | non (`null` = absent) | `SourcePort` |
 | `network.destination_ip` | `string` ou `null` (format `ipvanyaddress`) | non (`null` = absent) | `DestinationIp` |
@@ -786,6 +790,19 @@ Schéma JSON du modèle (validation, généré par `NormalizedAlert.model_json_s
       "default": null,
       "title": "Image"
     },
+    "target_image": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target Image"
+    },
     "parent_image": {
       "anyOf": [
         {
@@ -798,6 +815,20 @@ Schéma JSON du modèle (validation, généré par `NormalizedAlert.model_json_s
       ],
       "default": null,
       "title": "Parent Image"
+    },
+    "parent_command_line": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Untrusted alert data; never interpreted as an instruction.",
+      "title": "Parent Command Line"
     },
     "command_line": {
       "anyOf": [
@@ -812,6 +843,32 @@ Schéma JSON du modèle (validation, généré par `NormalizedAlert.model_json_s
       "default": null,
       "description": "Untrusted alert data; never interpreted as an instruction.",
       "title": "Command Line"
+    },
+    "granted_access": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Granted Access"
+    },
+    "call_trace": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Call Trace"
     },
     "network": {
       "anyOf": [
@@ -847,8 +904,12 @@ Exemple réel — `/analyze` avec la fixture valide de Khalid (`tests/fixtures/a
     "time": "2026-10-19T14:20:31Z",
     "event_id": 1,
     "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "target_image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
     "parent_image": "C:\\Windows\\explorer.exe",
+    "parent_command_line": "C:\\Windows\\explorer.exe",
     "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1",
+    "granted_access": "0x1410",
+    "call_trace": "synthetic-module+0x1234",
     "network": {
       "source_ip": "192.0.2.10",
       "source_port": 49832,
@@ -869,7 +930,7 @@ Réponse produite :
 {
   "report_id": "572ce862-44cf-4052-aff9-c2a203560540",
   "created_at": "2026-10-24T12:13:40.726911Z",
-  "input_hash": "86654cf01e766821c9d7c0ad54c45680ad0f6bae2ec8534a2458769c33b80915",
+  "input_hash": "3bb1fdef852bf85da736b136e48108290bc93364c6f6d75a14022dbde82043d6",
   "summary": {
     "fr": "powershell.exe exécute le script C:\\Scripts\\inventory.ps1 lancé par explorer.exe avec le compte LAB\\analyst. Il s'agit probablement d'une activité d'administration légitime, à confirmer.",
     "en": "powershell.exe runs the script C:\\Scripts\\inventory.ps1 started by explorer.exe with the account LAB\\analyst. This is probably legitimate admin activity, to be confirmed."
@@ -896,12 +957,28 @@ Réponse produite :
       "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
     },
     {
+      "field": "target_image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
       "field": "parent_image",
+      "value": "C:\\Windows\\explorer.exe"
+    },
+    {
+      "field": "parent_command_line",
       "value": "C:\\Windows\\explorer.exe"
     },
     {
       "field": "command_line",
       "value": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1"
+    },
+    {
+      "field": "granted_access",
+      "value": "0x1410"
+    },
+    {
+      "field": "call_trace",
+      "value": "synthetic-module+0x1234"
     },
     {
       "field": "network.source_ip",
@@ -1039,8 +1116,12 @@ Exemple réel — `/retrieve` en mode `alert` avec la même fixture valide :
     "time": "2026-10-19T14:20:31Z",
     "event_id": 1,
     "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "target_image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
     "parent_image": "C:\\Windows\\explorer.exe",
+    "parent_command_line": "C:\\Windows\\explorer.exe",
     "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1",
+    "granted_access": "0x1410",
+    "call_trace": "synthetic-module+0x1234",
     "network": {
       "source_ip": "192.0.2.10",
       "source_port": 49832,

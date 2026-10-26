@@ -48,8 +48,12 @@ def parse_sysmon_event(payload: Mapping[str, Any]) -> ParsedSysmonEvent:
         "time": _system_time(system.get("TimeCreated")),
         "event_id": _event_id(system.get("EventID")),
         "image": _first_value(event_data, "Image", "SourceImage"),
+        "target_image": _first_value(event_data, "TargetImage"),
         "parent_image": _first_value(event_data, "ParentImage"),
+        "parent_command_line": _first_value(event_data, "ParentCommandLine"),
         "command_line": _first_value(event_data, "CommandLine"),
+        "granted_access": _first_value(event_data, "GrantedAccess"),
+        "call_trace": _first_value(event_data, "CallTrace"),
     }
 
     network = _network_values(event_data)

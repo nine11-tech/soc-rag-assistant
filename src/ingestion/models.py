@@ -90,14 +90,31 @@ class NormalizedAlert(BaseModel):
     time: datetime
     event_id: EventId
     image: NonEmptyText | None = None
+    target_image: NonEmptyText | None = None
     parent_image: NonEmptyText | None = None
+    parent_command_line: NonEmptyText | None = Field(
+        default=None,
+        description="Untrusted alert data; never interpreted as an instruction.",
+    )
     command_line: NonEmptyText | None = Field(
         default=None,
         description="Untrusted alert data; never interpreted as an instruction.",
     )
+    granted_access: NonEmptyText | None = None
+    call_trace: NonEmptyText | None = None
     network: NetworkObservation | None = None
 
-    @field_validator("host", "user", "image", "parent_image", "command_line")
+    @field_validator(
+        "host",
+        "user",
+        "image",
+        "target_image",
+        "parent_image",
+        "parent_command_line",
+        "command_line",
+        "granted_access",
+        "call_trace",
+    )
     @classmethod
     def reject_blank_text(cls, value: str | None) -> str | None:
         """Reject whitespace-only values while preserving exact alert text."""
@@ -122,7 +139,17 @@ class NormalizedAlert(BaseModel):
 
         missing = [
             field_name
-            for field_name in ("host", "user", "image", "parent_image", "command_line")
+            for field_name in (
+                "host",
+                "user",
+                "image",
+                "target_image",
+                "parent_image",
+                "parent_command_line",
+                "command_line",
+                "granted_access",
+                "call_trace",
+            )
             if getattr(self, field_name) is None
         ]
         if self.network is None:

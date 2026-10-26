@@ -79,7 +79,10 @@ def test_incomplete_fixture_abstains_and_lists_his_missing_fields() -> None:
     report = response.json()
     assert report["abstained"] is True and report["hypotheses"] == [] and report["sources"] == []
     expected = ", ".join(normalized.missing_fields(fixture("incomplete")))
-    assert expected == "user, parent_image, command_line, network"
+    assert expected == (
+        "user, target_image, parent_image, parent_command_line, command_line, "
+        "granted_access, call_trace, network"
+    )
     item = report["missing_evidence"][-1]
     assert item["en"] == f"Fields missing from the normalized alert: {expected}"
     assert item["fr"] == f"Champs absents de l'alerte normalisée : {expected}"
