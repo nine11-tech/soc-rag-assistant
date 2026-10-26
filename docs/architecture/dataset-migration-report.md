@@ -3,7 +3,7 @@
 | Élément | Valeur |
 | --- | --- |
 | Date | 2026-10-26 |
-| Branche | `feature/dataset-layout-v2` (contient S2-11 et remplace sa PR) |
+| Branche | `feature/dataset-layout-v2` (contient S2-10 et S2-11, remplace leurs PR) |
 | Statut | Implémentée et vérifiée ; branche poussée ; PR vers `dev` à ouvrir (auth API GitHub requise) |
 | Index actif | `idx-aad2587e22047acd` (`data/index/ACTIVE.json`) |
 

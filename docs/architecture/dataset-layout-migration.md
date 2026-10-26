@@ -4,7 +4,7 @@
 | --- | --- |
 | Projet | SOC Assistant avec RAG et MITRE ATT&CK |
 | Ticket | Réorganisation du dataset Sprint 2 (numéro à confirmer) |
-| Branche | `feature/dataset-layout-v2` — contient S2-11 et remplace sa PR ; une seule PR vers `dev` après la phase 7 |
+| Branche | `feature/dataset-layout-v2` — contient S2-10 et S2-11, remplace leurs PR ; une seule PR vers `dev` après la phase 7 |
 | Version | 0.1 — 2026-10-26 |
 | Statut | Décisions verrouillées ; implémentation par phases |
 | Responsable | Data / ML |
@@ -283,9 +283,10 @@ résultats sont consignés dans le manifeste.
   l'ancien index est encore dans `data/processed/`, le laisser tel quel.
 - Les changements de chemins par défaut sont documentés comme rupture ; une
   option de compatibilité peut lire l'ancien chemin pendant une phase.
-- Cette branche contient déjà les commits S2-11 et la fusion de `dev`. Elle est
-  la branche d'intégration unique : la PR `feat/S2-11-knowledge-index` est fermée
-  comme remplacée, et une seule PR est ouverte vers `dev` après la phase 7.
+- Cette branche contient déjà les commits S2-10 (`eb7959e`), S2-11 et la fusion
+  de `dev`. Elle est la branche d'intégration unique : les PR
+  `feat/S2-10-chunking-metadata` et `feat/S2-11-knowledge-index` sont fermées
+  comme remplacées, et une seule PR est ouverte vers `dev` après la phase 7.
 
 ## 8. Vérification et rapport final
 
