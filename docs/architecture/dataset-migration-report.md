@@ -4,7 +4,7 @@
 | --- | --- |
 | Date | 2026-10-26 |
 | Branche | `feature/dataset-layout-v2` (contient S2-11 et remplace sa PR) |
-| Statut | Migration implémentée et vérifiée localement ; PR vers `dev` à ouvrir |
+| Statut | Implémentée et vérifiée ; branche poussée ; PR vers `dev` à ouvrir (auth API GitHub requise) |
 | Index actif | `idx-aad2587e22047acd` (`data/index/ACTIVE.json`) |
 
 ## 1. Résultat
@@ -89,8 +89,10 @@ sélection, `content_completeness: full` et `rule_content_sha256` non nul.
 - Les artefacts bruts, les chunks et les index restent hors Git ; `ACTIVE.json`
   pointe une version qui doit être reconstruite localement.
 - Python 3.14 a été utilisé localement ; la référence projet reste 3.12.
-- Aucun push, merge ou PR n'a été effectué. La PR S2-11 doit être fermée comme
-  remplacée par cette branche.
+- La branche `feature/dataset-layout-v2` a été poussée sur `origin` le
+  2026-10-26. La création de la PR vers `dev` et la fermeture de la PR S2-11
+  comme remplacée nécessitent une authentification API GitHub (token ou `gh`),
+  absente de cet environnement.
 
 ## 7. Rollback
 
