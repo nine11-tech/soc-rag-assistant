@@ -1,21 +1,26 @@
-{
-  "alert_id": "BM-007",
-  "scenario": "SC-02",
-  "scenario_name": "Suspected LSASS credential dump",
-  "source": "sysmon",
-  "synthetic": true,
-  "sanitized": true,
-  "events": [
-    {
-      "event_id": 10,
-      "provider": "Microsoft-Windows-Sysmon",
-      "utc_time": "2026-01-13T13:41:30Z",
-      "computer": "WKS-3050",
-      "user": "CORP\\it_support",
-      "SourceImage": "C:\\Temp\\diagnostic-tool.exe",
-      "TargetImage": "C:\\Windows\\System32\\lsass.exe",
-      "GrantedAccess": "0x1010",
-      "Signed": "unknown"
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "10"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-13T13:41:30Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-3050"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-13 13:41:30.000",
+        "SourceImage": "C:\\Temp\\diagnostic-tool.exe",
+        "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+        "GrantedAccess": "0x1010",
+        "SourceUser": "CORP\\it_support"
+      }
     }
-  ]
-}
+  }
+]

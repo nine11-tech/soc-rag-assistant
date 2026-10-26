@@ -1,0 +1,61 @@
+"""Consistency checks for the S2-07 benchmark (data/benchmark)."""
+
+import csv
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ingestion.sysmon import parse_sysmon_event
+
+BENCHMARK = Path(__file__).resolve().parents[1] / "data" / "benchmark"
+ROOT = BENCHMARK.parents[1]
+STATUS_VALUES = {"malicious", "benign", "ambiguous", "indeterminate"}
+REFERENCE_SECTIONS = (
+    "## Observable facts",
+    "## Evidence to check",
+    "## Uncertainties",
+    "## Sources to retrieve",
+    "## Expected recommendations",
+)
+
+
+def manifest_rows() -> list[dict[str, str]]:
+    with (BENCHMARK / "manifest.csv").open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+ROWS = manifest_rows()
+
+
+def test_manifest_has_twenty_balanced_cases() -> None:
+    assert len(ROWS) == 20
+    statuses = [row["status"] for row in ROWS]
+    assert set(statuses) <= STATUS_VALUES
+    for status in STATUS_VALUES:
+        assert statuses.count(status) == 5
+    assert {row["adversarial_injection"] for row in ROWS} <= {"yes", "no"}
+    assert {row["source_type"] for row in ROWS} == {"synthetic"}
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
+def test_alert_events_are_ingestible(row: dict[str, str]) -> None:
+    value: Any = json.loads((ROOT / row["alert_file"]).read_text(encoding="utf-8"))
+    assert isinstance(value, list) and value
+    for payload in value:
+        parsed = parse_sysmon_event(payload)
+        assert parsed.alert.event_id > 0
+        assert parsed.alert.time.tzinfo is not None
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
+def test_reference_is_case_specific_and_consistent(row: dict[str, str]) -> None:
+    reference = (ROOT / row["reference_file"]).read_text(encoding="utf-8")
+    assert f"**{row['status']}**" in reference
+    for section in REFERENCE_SECTIONS:
+        assert section in reference
+    for column in ("evidence_to_check", "sources_to_retrieve", "expected_recommendations"):
+        assert row[column].strip()
+    context: Any = json.loads((ROOT / row["context_file"]).read_text(encoding="utf-8"))
+    assert context["case_id"] == row["id"]

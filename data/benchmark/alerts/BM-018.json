@@ -1,22 +1,26 @@
-{
-  "alert_id": "BM-018",
-  "scenario": "SC-05",
-  "scenario_name": "Logging/defense tampering",
-  "source": "sysmon",
-  "synthetic": true,
-  "sanitized": true,
-  "events": [
-    {
-      "event_id": 13,
-      "provider": "Microsoft-Windows-Sysmon",
-      "utc_time": "2026-01-16T01:15:00Z",
-      "computer": "WKS-6020",
-      "user": "NT AUTHORITY\\SYSTEM",
-      "TargetObject": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\DisableAntiSpyware",
-      "Details": "DWORD (1)",
-      "Source": "GPO",
-      "ChangeTicket": "CHG-2026-0042",
-      "MaintenanceWindow": "true"
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "13"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-16T01:15:00Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-6020"
+      },
+      "EventData": {
+        "EventType": "SetValue",
+        "UtcTime": "2026-01-16 01:15:00.000",
+        "TargetObject": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\DisableAntiSpyware",
+        "Details": "DWORD (1)",
+        "User": "NT AUTHORITY\\SYSTEM"
+      }
     }
-  ]
-}
+  }
+]

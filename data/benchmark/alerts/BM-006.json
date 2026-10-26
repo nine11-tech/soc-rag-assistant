@@ -1,22 +1,26 @@
-{
-  "alert_id": "BM-006",
-  "scenario": "SC-02",
-  "scenario_name": "Suspected LSASS credential dump",
-  "source": "sysmon",
-  "synthetic": true,
-  "sanitized": true,
-  "events": [
-    {
-      "event_id": 10,
-      "provider": "Microsoft-Windows-Sysmon",
-      "utc_time": "2026-01-13T08:05:12Z",
-      "computer": "WKS-3002",
-      "user": "NT AUTHORITY\\SYSTEM",
-      "SourceImage": "C:\\Program Files\\EDRVendor\\Agent\\edr-agent.exe",
-      "TargetImage": "C:\\Windows\\System32\\lsass.exe",
-      "GrantedAccess": "0x1010",
-      "Signed": "true",
-      "SignatureStatus": "Valid"
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "10"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-13T08:05:12Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-3002"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-13 08:05:12.000",
+        "SourceImage": "C:\\Program Files\\EDRVendor\\Agent\\edr-agent.exe",
+        "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+        "GrantedAccess": "0x1010",
+        "SourceUser": "NT AUTHORITY\\SYSTEM"
+      }
     }
-  ]
-}
+  }
+]

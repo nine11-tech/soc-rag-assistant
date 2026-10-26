@@ -1,29 +1,48 @@
-{
-  "alert_id": "BM-005",
-  "scenario": "SC-02",
-  "scenario_name": "Suspected LSASS credential dump",
-  "source": "sysmon",
-  "synthetic": true,
-  "sanitized": true,
-  "events": [
-    {
-      "event_id": 10,
-      "provider": "Microsoft-Windows-Sysmon",
-      "utc_time": "2026-01-13T11:20:44Z",
-      "computer": "WKS-3001",
-      "user": "CORP\\a.user",
-      "SourceImage": "C:\\Temp\\tool.exe",
-      "TargetImage": "C:\\Windows\\System32\\lsass.exe",
-      "GrantedAccess": "0x1410",
-      "CallTrace": "<synthetic>",
-      "Signed": "false"
-    },
-    {
-      "event_id": 11,
-      "provider": "Microsoft-Windows-Sysmon",
-      "utc_time": "2026-01-13T11:20:46Z",
-      "computer": "WKS-3001",
-      "TargetFilename": "C:\\Temp\\lsass.dmp"
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "10"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-13T11:20:44Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-3001"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-13 11:20:44.000",
+        "SourceImage": "C:\\Temp\\tool.exe",
+        "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+        "GrantedAccess": "0x1410",
+        "CallTrace": "<synthetic>",
+        "SourceUser": "CORP\\a.user"
+      }
     }
-  ]
-}
+  },
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "11"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-13T11:20:46Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-3001"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-13 11:20:46.000",
+        "TargetFilename": "C:\\Temp\\lsass.dmp"
+      }
+    }
+  }
+]
