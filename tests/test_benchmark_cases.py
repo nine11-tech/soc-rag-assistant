@@ -59,3 +59,31 @@ def test_reference_is_case_specific_and_consistent(row: dict[str, str]) -> None:
         assert row[column].strip()
     context: Any = json.loads((ROOT / row["context_file"]).read_text(encoding="utf-8"))
     assert context["case_id"] == row["id"]
+
+
+def reference_items(reference: str, title: str) -> list[str]:
+    """Return the bullet or numbered items of one reference section."""
+
+    body = reference.split(f"## {title}\n", 1)[1].split("\n## ", 1)[0]
+    items = []
+    for line in body.splitlines():
+        text = line.strip()
+        if text.startswith("- "):
+            items.append(text[2:])
+        elif text[:1].isdigit() and ". " in text:
+            items.append(text.split(". ", 1)[1])
+    return items
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
+def test_manifest_lists_match_reference_items(row: dict[str, str]) -> None:
+    # ';' separates list items in the manifest, so an item must never contain one.
+    reference = (ROOT / row["reference_file"]).read_text(encoding="utf-8")
+    sections = {
+        "evidence_to_check": "Evidence to check",
+        "sources_to_retrieve": "Sources to retrieve",
+        "expected_recommendations": "Expected recommendations",
+    }
+    for column, title in sections.items():
+        cells = [item.strip() for item in row[column].split(";")]
+        assert cells == reference_items(reference, title)
