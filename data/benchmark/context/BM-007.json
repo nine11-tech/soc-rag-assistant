@@ -1,0 +1,10 @@
+{
+  "case_id": "BM-007",
+  "scenario": "SC-02",
+  "synthetic": true,
+  "sanitized": true,
+  "note": "Analyst-provided context. Not part of the log; must be cited as context, never as an observed fact.",
+  "provided_context": [
+    "Signature status of diagnostic-tool.exe unknown (not provided)."
+  ]
+}

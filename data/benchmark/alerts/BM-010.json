@@ -1,0 +1,26 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "1"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-14T03:22:40Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-4020"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-14 03:22:40.000",
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "CommandLine": "schtasks /create /tn VendorUpdater /tr \"C:\\Program Files\\Vendor\\upd.exe\" /sc daily",
+        "User": "CORP\\svc_install",
+        "ParentImage": "C:\\Windows\\System32\\msiexec.exe"
+      }
+    }
+  }
+]

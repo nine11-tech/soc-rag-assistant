@@ -1,0 +1,26 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "10"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-13T19:12:00Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-3077"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-13 19:12:00.000",
+        "SourceImage": null,
+        "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+        "GrantedAccess": "0x1410",
+        "SourceUser": null
+      }
+    }
+  }
+]
