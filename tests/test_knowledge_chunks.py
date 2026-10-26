@@ -73,8 +73,7 @@ def test_builds_one_chunk_per_active_technique_and_sigma_rule() -> None:
     assert child["content"].startswith("[MITRE ATT&CK] T1059.001 — Synthetic PowerShell")
     assert "[PARENT TECHNIQUE] T1059 — Synthetic Command Interpreter" in child["content"]
     assert child["content"].endswith(
-        "[SOURCE] MITRE ATT&CK Enterprise v20.0 — "
-        "https://attack.mitre.org/techniques/T1059/001/"
+        "[SOURCE] MITRE ATT&CK Enterprise v20.0 — https://attack.mitre.org/techniques/T1059/001/"
     )
     assert child["source_sha256"] == (
         "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352"
@@ -83,16 +82,12 @@ def test_builds_one_chunk_per_active_technique_and_sigma_rule() -> None:
     assert child["chunk_count"] == 1
 
     sigma = next(chunk for chunk in sigma_rules if chunk["scenario_id"] == "SC-01")
-    assert sigma["chunk_id"] == (
-        "sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea:aaa77a412c21e6e9"
-    )
+    assert sigma["chunk_id"] == ("sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea:aaa77a412c21e6e9")
     assert sigma["content_completeness"] == "metadata_only"
     assert sigma["attack_tags_are_evidence"] is False
     assert sigma["upstream_attack_technique_ids"] == ["T1059.001"]
     assert sigma["rule_content_sha256"] is None
-    assert "[ATT&CK TAGS — UPSTREAM METADATA, NOT EVENT EVIDENCE] T1059.001" in (
-        sigma["content"]
-    )
+    assert "[ATT&CK TAGS — UPSTREAM METADATA, NOT EVENT EVIDENCE] T1059.001" in (sigma["content"])
     assert sigma["content"].endswith(
         "[SOURCE] SigmaHQ commit f083329893e4f44869bf7d283c7aa001ad86a0cd"
     )
@@ -163,9 +158,7 @@ def test_record_source_version_must_match_the_manifest() -> None:
 def test_long_content_splits_at_sentence_boundaries_and_repeats_provenance() -> None:
     records = attack_records()
     record = next(item for item in records if item["attack_id"] == "T1059")
-    record["description"] = " ".join(
-        ["This synthetic sentence describes command execution."] * 40
-    )
+    record["description"] = " ".join(["This synthetic sentence describes command execution."] * 40)
     source = attack_source_definition(source_manifest())
     chunks = build_attack_chunks(
         [record],
@@ -178,13 +171,10 @@ def test_long_content_splits_at_sentence_boundaries_and_repeats_provenance() -> 
     for part_number, chunk in enumerate(chunks, 1):
         assert chunk["chunk_part"] == part_number
         assert chunk["chunk_count"] == total
-        assert chunk["chunk_id"] == (
-            f"attack:20.0:T1059:part-{part_number}-of-{total}"
-        )
+        assert chunk["chunk_id"] == (f"attack:20.0:T1059:part-{part_number}-of-{total}")
         assert chunk["content"].startswith("[MITRE ATT&CK] T1059 —")
         assert chunk["content"].endswith(
-            "[SOURCE] MITRE ATT&CK Enterprise v20.0 — "
-            "https://attack.mitre.org/techniques/T1059/"
+            "[SOURCE] MITRE ATT&CK Enterprise v20.0 — https://attack.mitre.org/techniques/T1059/"
         )
         assert whitespace_count(chunk["content"]) <= 120
     validate_chunks(chunks)

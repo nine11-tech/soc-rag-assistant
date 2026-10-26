@@ -115,9 +115,7 @@ def _previous_pointer(path: Path) -> dict[str, Any] | None:
         return None
     manifest = _read_json(path)
     vector_store = manifest.get("vector_store")
-    collection = (
-        vector_store.get("collection") if isinstance(vector_store, dict) else None
-    )
+    collection = vector_store.get("collection") if isinstance(vector_store, dict) else None
     return {
         "index_version": manifest.get("index_version"),
         "collection": collection,
@@ -217,8 +215,7 @@ def build_index(
         raise BuildError("Embedder must declare a positive token window and dimension")
     if not attack_input.is_file():
         raise BuildError(
-            f"ATT&CK JSONL not found: {attack_input}. Run S2-06 first: "
-            "python -m src.knowledge_base"
+            f"ATT&CK JSONL not found: {attack_input}. Run S2-06 first: python -m src.knowledge_base"
         )
     source_manifest = load_yaml_mapping(source_manifest_path)
     sigma_manifest = load_yaml_mapping(sigma_manifest_path)
@@ -281,9 +278,7 @@ def build_index(
         embedding_dimension=embedder.dimension,
     )
     try:
-        _batch_embed_and_add(
-            index, chunks, embedder, batch_size=embedding_batch_size
-        )
+        _batch_embed_and_add(index, chunks, embedder, batch_size=embedding_batch_size)
         indexed = index.count()
         if indexed != len(chunks):
             raise BuildError(
@@ -305,9 +300,7 @@ def build_index(
     else:
         smoke_config = load_yaml_mapping(smoke_queries_path)
         validate_smoke_config(smoke_config)
-        smoke_report = run_smoke_tests(
-            index, embedder, smoke_config, default_top_k=top_k
-        )
+        smoke_report = run_smoke_tests(index, embedder, smoke_config, default_top_k=top_k)
         status = "active" if smoke_report["passed"] else "failed_smoke"
 
     manifest = dict(base_manifest)
@@ -331,11 +324,7 @@ def build_index(
         _delete_quietly(index)
         raise
     if status == "failed_smoke":
-        failing = [
-            result["id"]
-            for result in smoke_report["queries"]
-            if not result["passed"]
-        ]
+        failing = [result["id"] for result in smoke_report["queries"] if not result["passed"]]
         raise BuildError(f"Retrieval smoke tests failed: {', '.join(failing)}")
     return manifest
 
@@ -356,20 +345,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--attack-input",
         help="normalized ATT&CK JSONL (default: pipeline.normalized_output_path in the manifest)",
     )
-    parser.add_argument(
-        "--source-manifest", type=Path, default=DEFAULT_SOURCE_MANIFEST
-    )
-    parser.add_argument(
-        "--sigma-manifest", type=Path, default=DEFAULT_SIGMA_MANIFEST
-    )
+    parser.add_argument("--source-manifest", type=Path, default=DEFAULT_SOURCE_MANIFEST)
+    parser.add_argument("--sigma-manifest", type=Path, default=DEFAULT_SIGMA_MANIFEST)
     parser.add_argument("--chunks-output", type=Path, default=DEFAULT_CHUNKS_OUTPUT)
-    parser.add_argument(
-        "--index-manifest", type=Path, default=DEFAULT_INDEX_MANIFEST
-    )
+    parser.add_argument("--index-manifest", type=Path, default=DEFAULT_INDEX_MANIFEST)
     parser.add_argument("--chroma-path", type=Path, default=DEFAULT_CHROMA_PATH)
-    parser.add_argument(
-        "--smoke-queries", type=Path, default=DEFAULT_SMOKE_QUERIES
-    )
+    parser.add_argument("--smoke-queries", type=Path, default=DEFAULT_SMOKE_QUERIES)
     parser.add_argument("--top-k", type=int, default=10)
     parser.add_argument(
         "--embedding-batch-size", type=int, default=64, help="texts per embedding call"
@@ -397,9 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         source_manifest = load_yaml_mapping(args.source_manifest)
         attack_input = (
-            Path(args.attack_input)
-            if args.attack_input
-            else _pipeline_attack_path(source_manifest)
+            Path(args.attack_input) if args.attack_input else _pipeline_attack_path(source_manifest)
         )
         embedder = MiniLmEmbedder()
         manifest = build_index(

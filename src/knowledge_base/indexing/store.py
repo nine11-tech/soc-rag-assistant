@@ -151,9 +151,7 @@ class ChromaIndex:
             import chromadb
             from chromadb.config import Settings
         except ImportError as exc:  # pragma: no cover - exercised in minimal installs
-            raise StoreError(
-                "ChromaDB is required for indexing; install requirements.txt"
-            ) from exc
+            raise StoreError("ChromaDB is required for indexing; install requirements.txt") from exc
         self._path = path
         self._collection_name = collection_name
         try:
@@ -247,9 +245,7 @@ class ChromaIndex:
 
     def get(self, chunk_id: str) -> SearchHit | None:
         try:
-            result = self._collection.get(
-                ids=[chunk_id], include=["metadatas", "documents"]
-            )
+            result = self._collection.get(ids=[chunk_id], include=["metadatas", "documents"])
         except Exception as exc:
             raise StoreError(f"ChromaDB get failed: {exc}") from exc
         ids = result.get("ids") or []

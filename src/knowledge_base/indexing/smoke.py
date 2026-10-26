@@ -122,9 +122,11 @@ def run_smoke_tests(
         else:
             match_mode = str(query.get("match_mode", "all"))
             matched_hits = [hit for hit in hits if hit.document_id in expected]
-            provenance_complete = all(
-                _has_complete_provenance(hit) for hit in matched_hits
-            ) if matched_hits else False
+            provenance_complete = (
+                all(_has_complete_provenance(hit) for hit in matched_hits)
+                if matched_hits
+                else False
+            )
             matched_ids = {hit.document_id for hit in matched_hits}
             passed = (
                 len([doc for doc in expected if doc in matched_ids]) == len(expected)

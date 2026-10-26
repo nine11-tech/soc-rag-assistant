@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -30,15 +30,15 @@ def fixture(name: str) -> dict[str, Any]:
     return result
 
 
-def analyze(alert: dict[str, Any], source: str = "normalized") -> httpx.Response:
-    result: httpx.Response = client.post(
+def analyze(alert: dict[str, Any], source: str = "normalized") -> httpx2.Response:
+    result: httpx2.Response = client.post(
         "/analyze", json={"source": source, "language": "en", "alert": alert}
     )
     return result
 
 
-def retrieve(alert: dict[str, Any], source: str = "normalized", top_k: int = 5) -> httpx.Response:
-    result: httpx.Response = client.post(
+def retrieve(alert: dict[str, Any], source: str = "normalized", top_k: int = 5) -> httpx2.Response:
+    result: httpx2.Response = client.post(
         "/retrieve", json={"source": source, "alert": alert, "top_k": top_k}
     )
     return result

@@ -84,9 +84,7 @@ class MiniLmEmbedder:
         for vector in vectors:
             values = [float(value) for value in vector]
             if len(values) != self.dimension:
-                raise EmbeddingError(
-                    f"Expected {self.dimension} dimensions, got {len(values)}"
-                )
+                raise EmbeddingError(f"Expected {self.dimension} dimensions, got {len(values)}")
             result.append(values)
         if len(result) != len(texts):
             raise EmbeddingError(

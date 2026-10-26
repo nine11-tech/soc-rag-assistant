@@ -229,9 +229,7 @@ def _paginate(
             current.append(unit)
             continue
         flush()
-        for piece in _split_to_fit(
-            unit, lambda candidate: fits([candidate]), context, max_tokens
-        ):
+        for piece in _split_to_fit(unit, lambda candidate: fits([candidate]), context, max_tokens):
             if fits([*current, piece]):
                 current.append(piece)
                 continue
@@ -303,9 +301,7 @@ def _format_alternatives(value: Any) -> str:
         fields: list[str] = []
         for field in group:
             if not isinstance(field, str) or not field.strip():
-                raise ChunkingError(
-                    "Sigma rule.alternative_fields must contain non-empty strings"
-                )
+                raise ChunkingError("Sigma rule.alternative_fields must contain non-empty strings")
             fields.append(_normalize_line(field))
         groups.append(" | ".join(fields))
     return "; ".join(groups) if groups else "None"
@@ -477,9 +473,7 @@ def sigma_source_provenance(sigma_manifest: dict[str, Any]) -> dict[str, str]:
         "source_name": SIGMA_SOURCE_NAME,
         "source_version": f"commit:{revision}",
         "source_revision": revision,
-        "license_identifier": _require_str(
-            source, "inherited_license", "sigma_manifest.source"
-        ),
+        "license_identifier": _require_str(source, "inherited_license", "sigma_manifest.source"),
         "license_url": _require_str(source, "license_url", "sigma_manifest.source"),
         "source_retrieved_at": selection_date,
     }
@@ -643,9 +637,7 @@ def _build_sigma_chunk(
         "attack_tags_are_evidence": False,
         "scenario_fit": _require_str(rule, "scenario_fit", f"Sigma rule {rule_id}"),
         "limitations": rule.get("limitations"),
-        "verification_status": _require_str(
-            rule, "verification_status", f"Sigma rule {rule_id}"
-        ),
+        "verification_status": _require_str(rule, "verification_status", f"Sigma rule {rule_id}"),
         "rule_content_sha256": None,
     }
 
@@ -683,9 +675,7 @@ def build_sigma_chunks(
         if not isinstance(upstream, list) or not upstream:
             raise ChunkingError(f"Sigma rule {rule_id}: upstream_attack_technique_ids is required")
         missing = sorted(
-            tag
-            for tag in upstream
-            if not isinstance(tag, str) or tag not in known_attack_ids
+            tag for tag in upstream if not isinstance(tag, str) or tag not in known_attack_ids
         )
         if missing:
             raise ChunkingError(

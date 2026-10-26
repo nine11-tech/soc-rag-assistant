@@ -140,9 +140,7 @@ def test_build_index_writes_chunks_manifest_and_provenance(tmp_path: Path) -> No
     assert (tmp_path / "manifest.json").is_file()
 
     technique_query = next(
-        query
-        for query in manifest["smoke_tests"]["queries"]
-        if query["id"] == "Q-TECHNIQUE"
+        query for query in manifest["smoke_tests"]["queries"] if query["id"] == "Q-TECHNIQUE"
     )
     assert technique_query["passed"] is True
     top = technique_query["top_results"][0]
@@ -194,9 +192,7 @@ def test_dry_run_leaves_the_active_manifest_untouched(tmp_path: Path) -> None:
 
 def test_chunk_metadata_flattens_lists_without_losing_provenance() -> None:
     chunks = build_chunks(
-        attack_records=normalize_attack_patterns(
-            load_stix_bundle(STIX_FIXTURE), version="20.0"
-        ),
+        attack_records=normalize_attack_patterns(load_stix_bundle(STIX_FIXTURE), version="20.0"),
         attack_manifest=load_yaml_mapping(SOURCE_MANIFEST),
         sigma_manifest=load_yaml_mapping(SIGMA_MANIFEST),
         count_tokens=HashingEmbedder().count_tokens,
@@ -206,6 +202,4 @@ def test_chunk_metadata_flattens_lists_without_losing_provenance() -> None:
     assert metadata["source_id"] == "mitre_attack_enterprise"
     assert metadata["parent_technique_id"] == "T1059"
     tactics = json.loads(str(metadata["tactics"]))
-    assert tactics == [
-        {"short_name": "execution", "name": "Execution", "attack_id": "TA0002"}
-    ]
+    assert tactics == [{"short_name": "execution", "name": "Execution", "attack_id": "TA0002"}]
