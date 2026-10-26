@@ -2,6 +2,14 @@
 
 This package reads a local, pinned MITRE ATT&CK Enterprise STIX 2.1 JSON bundle and exports deterministic JSONL technique records. It does not create embeddings, use a vector database, perform retrieval, or infer technique mappings from alert content.
 
+## Sigma metadata links
+
+`knowledge_base.linker.link_sigma_hit()` exposes verified metadata for a Sigma retrieval hit:
+the rule ID and title, ATT&CK tags, rule and corpus versions, limitations, and only the pinned
+Sigma source, license, and official MITRE technique links. A returned hit has `detection_status` set to
+`not_evaluated` until events are associated, then `rule_evaluation_required`. Neither status is a
+detection claim: a Sigma hit or ATT&CK tag is never proof that a rule matched or a technique occurred.
+
 ## Reproduce locally
 
 Use Python 3.12 and install the lightweight runtime dependency:
