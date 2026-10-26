@@ -23,6 +23,8 @@ PROVENANCE_KEYS = (
     "source_url",
     "source_sha256",
     "content_sha256",
+    "content_completeness",
+    "rule_content_sha256",
     "title",
 )
 REQUIRED_PROVENANCE = (
@@ -70,10 +72,28 @@ def validate_smoke_config(config: dict[str, Any]) -> None:
         expect_no_match = raw_query.get("expect_no_match", False)
         if not isinstance(expect_no_match, bool):
             raise ChunkingError(f"{query_id}.expect_no_match must be a boolean")
+        content_terms = raw_query.get("expect_content_contains")
+        if content_terms is not None and (
+            not isinstance(content_terms, list)
+            or not all(isinstance(item, str) and item.strip() for item in content_terms)
+        ):
+            raise ChunkingError(f"{query_id}.expect_content_contains must be an array of strings")
+        completeness = raw_query.get("require_content_completeness")
+        if completeness is not None and completeness not in {"full", "metadata_only"}:
+            raise ChunkingError(
+                f"{query_id}.require_content_completeness must be 'full' or 'metadata_only'"
+            )
+        require_rule_sha = raw_query.get("require_rule_content_sha256", False)
+        if not isinstance(require_rule_sha, bool):
+            raise ChunkingError(f"{query_id}.require_rule_content_sha256 must be a boolean")
         if expect_no_match:
             if expected:
                 raise ChunkingError(
                     f"{query_id}: expect_no_match queries cannot declare expected documents"
+                )
+            if content_terms or completeness is not None or require_rule_sha:
+                raise ChunkingError(
+                    f"{query_id}: negative queries cannot require content assertions"
                 )
             threshold = raw_query.get("max_top_distance")
             if not isinstance(threshold, int | float) or not 0.0 <= float(threshold) <= 2.0:
@@ -114,11 +134,17 @@ def run_smoke_tests(
         hits = index.query(embedder.embed([text])[0], limit=top_k)
         found = [hit.document_id for hit in hits]
         expect_no_match = bool(query.get("expect_no_match", False))
+        content_terms = [str(item) for item in query.get("expect_content_contains", [])]
+        required_completeness = query.get("require_content_completeness")
+        require_rule_sha = bool(query.get("require_rule_content_sha256", False))
         if expect_no_match:
             closest = min((hit.distance for hit in hits), default=2.0)
             passed = closest >= float(query["max_top_distance"])
             match_mode = "none"
             provenance_complete: bool | None = None
+            content_ok = True
+            completeness_ok = True
+            rule_sha_ok = True
         else:
             match_mode = str(query.get("match_mode", "all"))
             matched_hits = [hit for hit in hits if hit.document_id in expected]
@@ -128,11 +154,38 @@ def run_smoke_tests(
                 else False
             )
             matched_ids = {hit.document_id for hit in matched_hits}
+            content_ok = (
+                any(
+                    all(term in (hit.document or "") for term in content_terms)
+                    for hit in matched_hits
+                )
+                if content_terms
+                else True
+            )
+            completeness_ok = (
+                all(
+                    str(hit.metadata.get("content_completeness", "")) == required_completeness
+                    for hit in matched_hits
+                )
+                if required_completeness
+                else True
+            )
+            rule_sha_ok = (
+                all(bool(hit.metadata.get("rule_content_sha256")) for hit in matched_hits)
+                if require_rule_sha
+                else True
+            )
             passed = (
-                len([doc for doc in expected if doc in matched_ids]) == len(expected)
-                if match_mode == "all"
-                else bool(matched_ids)
-            ) and provenance_complete
+                (
+                    len([doc for doc in expected if doc in matched_ids]) == len(expected)
+                    if match_mode == "all"
+                    else bool(matched_ids)
+                )
+                and provenance_complete
+                and content_ok
+                and completeness_ok
+                and rule_sha_ok
+            )
         results.append(
             {
                 "id": query_id,
@@ -142,8 +195,14 @@ def run_smoke_tests(
                 "expected_document_ids": expected,
                 "match_mode": match_mode,
                 "expect_no_match": expect_no_match,
+                "expect_content_contains": content_terms,
+                "require_content_completeness": required_completeness,
+                "require_rule_content_sha256": require_rule_sha,
                 "found_document_ids": found,
                 "provenance_complete": provenance_complete,
+                "content_ok": content_ok,
+                "completeness_ok": completeness_ok,
+                "rule_content_sha256_ok": rule_sha_ok,
                 "passed": passed,
                 "top_results": [_provenance(hit) for hit in hits],
             }

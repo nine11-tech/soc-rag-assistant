@@ -29,12 +29,14 @@ from knowledge_base.ingest import (
     normalize_attack_patterns,
     serialize_jsonl,
 )
+from tests.sigma_fixtures import normalized_sigma_records
 
 ROOT = Path(__file__).resolve().parents[1]
 STIX_FIXTURE = ROOT / "tests" / "fixtures" / "synthetic_attack_index_stix.json"
 SOURCE_MANIFEST = paths.SOURCE_CATALOG
 SIGMA_MANIFEST = paths.LEGACY_SIGMA_MANIFEST
-SIGMA_RULE_ID = "ca2092a1-c273-4878-9b4b-0d60115bf5ea"
+SIGMA_RECORD = normalized_sigma_records()[0]
+SIGMA_RULE_ID = str(SIGMA_RECORD["rule_id"])
 
 
 class HashingEmbedder:
@@ -69,6 +71,18 @@ def write_attack_input(tmp_path: Path) -> Path:
     return path
 
 
+def write_sigma_input(tmp_path: Path) -> Path:
+    path = tmp_path / "sigma.jsonl"
+    path.write_text(
+        "".join(
+            json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n"
+            for record in normalized_sigma_records()
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
 def write_smoke_config(tmp_path: Path) -> Path:
     payload: dict[str, Any] = {
         "schema_version": 1,
@@ -85,7 +99,7 @@ def write_smoke_config(tmp_path: Path) -> Path:
                 "id": "Q-SIGMA",
                 "scenario_id": "SC-01",
                 "kind": "sigma",
-                "query": "Suspicious Encoded PowerShell Command Line",
+                "query": "Synthetic Sigma Rule SC-01 value-1",
                 "expected_document_ids": [SIGMA_RULE_ID],
             },
             {
@@ -112,11 +126,13 @@ def build_test_index(
 ) -> dict[str, Any]:
     return build_index(
         attack_input=write_attack_input(tmp_path),
+        sigma_input=write_sigma_input(tmp_path),
         source_manifest_path=SOURCE_MANIFEST,
         sigma_manifest_path=SIGMA_MANIFEST,
-        chunks_output=tmp_path / "chunks.jsonl",
-        index_manifest_path=tmp_path / "manifest.json",
-        chroma_path=tmp_path / "chroma",
+        attack_chunks_output=tmp_path / "attack_chunks.jsonl",
+        sigma_chunks_output=tmp_path / "sigma_chunks.jsonl",
+        index_root=tmp_path / "index",
+        active_index_path=tmp_path / "index" / "ACTIVE.json",
         smoke_queries_path=write_smoke_config(tmp_path),
         embedder=HashingEmbedder(),
         index_version=index_version,
@@ -127,7 +143,7 @@ def build_test_index(
 
 def test_build_index_writes_chunks_manifest_and_provenance(tmp_path: Path) -> None:
     manifest = build_test_index(tmp_path)
-    assert manifest["status"] == "active"
+    assert manifest["status"] == "active_full"
     assert manifest["chunks"]["counts"] == {
         "mitre_technique": 11,
         "sigma_rule": 5,
@@ -137,8 +153,10 @@ def test_build_index_writes_chunks_manifest_and_provenance(tmp_path: Path) -> No
     assert manifest["embedding"]["dimension"] == 64
     assert manifest["embedding"]["distance"] == "cosine"
     assert manifest["smoke_tests"]["passed"] is True
-    assert (tmp_path / "chunks.jsonl").is_file()
-    assert (tmp_path / "manifest.json").is_file()
+    assert (tmp_path / "attack_chunks.jsonl").is_file()
+    assert (tmp_path / "sigma_chunks.jsonl").is_file()
+    assert (tmp_path / "index" / "ACTIVE.json").is_file()
+    assert (tmp_path / "index" / "idx-test-1" / "manifest.json").is_file()
 
     technique_query = next(
         query for query in manifest["smoke_tests"]["queries"] if query["id"] == "Q-TECHNIQUE"
@@ -151,15 +169,15 @@ def test_build_index_writes_chunks_manifest_and_provenance(tmp_path: Path) -> No
     assert len(top["source_sha256"]) == 64
 
     index = ChromaIndex(
-        tmp_path / "chroma",
+        tmp_path / "index" / "idx-test-1" / "chroma",
         "test_collection_1",
         index_version="idx-test-1",
         embedding_model="test-hashing-embedder",
-        chunk_schema_version="1",
+        chunk_schema_version="2",
         embedding_dimension=64,
     )
     hits = index.query(
-        HashingEmbedder().embed(["Suspicious Encoded PowerShell Command Line"])[0],
+        HashingEmbedder().embed(["value-1"])[0],
         limit=3,
         where={"chunk_type": "sigma_rule"},
     )
@@ -167,6 +185,8 @@ def test_build_index_writes_chunks_manifest_and_provenance(tmp_path: Path) -> No
     assert hits[0].document_id == SIGMA_RULE_ID
     assert hits[0].metadata["source_version"].startswith("commit:")
     assert hits[0].metadata["source_url"].endswith(".yml")
+    assert hits[0].metadata["content_completeness"] == "full"
+    assert hits[0].metadata["rule_content_sha256"]
     index.delete()
 
 
@@ -174,11 +194,12 @@ def test_rebuild_records_the_previous_active_pointer(tmp_path: Path) -> None:
     first = build_test_index(tmp_path, index_version="idx-a", collection="collection_a")
     assert first["previous"] is None
     second = build_test_index(tmp_path, index_version="idx-b", collection="collection_b")
-    assert second["previous"] == {
-        "index_version": "idx-a",
-        "collection": "collection_a",
-        "status": "active",
-    }
+    previous = second["previous"]
+    assert previous is not None
+    assert previous["index_version"] == "idx-a"
+    assert previous["collection"] == "collection_a"
+    assert previous["status"] == "active_full"
+    assert previous["index_dir"].endswith("index/idx-a")
 
 
 def test_dry_run_leaves_the_active_manifest_untouched(tmp_path: Path) -> None:
@@ -186,16 +207,18 @@ def test_dry_run_leaves_the_active_manifest_untouched(tmp_path: Path) -> None:
     dry = build_test_index(tmp_path, dry_run=True)
     assert dry["status"] == "chunks_only"
     assert dry["vector_store"] is None
-    active = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    active = json.loads(
+        (tmp_path / "index" / "idx-a" / "manifest.json").read_text(encoding="utf-8")
+    )
     assert active["index_version"] == "idx-a"
-    assert (tmp_path / "manifest.chunks_only.json").is_file()
+    assert (tmp_path / "index" / f"{dry['index_version']}.chunks_only.json").is_file()
 
 
 def test_chunk_metadata_flattens_lists_without_losing_provenance() -> None:
     chunks = build_chunks(
         attack_records=normalize_attack_patterns(load_stix_bundle(STIX_FIXTURE), version="20.0"),
         attack_manifest=load_yaml_mapping(SOURCE_MANIFEST),
-        sigma_manifest=load_yaml_mapping(SIGMA_MANIFEST),
+        sigma_records=normalized_sigma_records(),
         count_tokens=HashingEmbedder().count_tokens,
     )
     child = next(chunk for chunk in chunks if chunk["document_id"] == "T1059.001")
@@ -204,3 +227,9 @@ def test_chunk_metadata_flattens_lists_without_losing_provenance() -> None:
     assert metadata["parent_technique_id"] == "T1059"
     tactics = json.loads(str(metadata["tactics"]))
     assert tactics == [{"short_name": "execution", "name": "Execution", "attack_id": "TA0002"}]
+
+    sigma = next(chunk for chunk in chunks if chunk["chunk_type"] == "sigma_rule")
+    sigma_metadata = chunk_metadata(sigma)
+    assert sigma_metadata["content_completeness"] == "full"
+    assert sigma_metadata["rule_content_sha256"]
+    assert json.loads(str(sigma_metadata["tags"])) == SIGMA_RECORD["tags"]

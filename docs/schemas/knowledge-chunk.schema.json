@@ -32,7 +32,7 @@
     "chunk_count": {"type": "integer", "minimum": 1},
     "chunk_id": {"type": "string", "minLength": 1},
     "chunk_part": {"type": "integer", "minimum": 1},
-    "chunk_schema_version": {"const": "1"},
+    "chunk_schema_version": {"const": "2"},
     "chunk_type": {"enum": ["mitre_technique", "sigma_rule"]},
     "content": {"type": "string", "minLength": 1},
     "content_completeness": {"enum": ["full", "metadata_only"]},
@@ -123,6 +123,33 @@
       "items": {"type": "string", "minLength": 1}
     },
     "verification_status": {"type": "string", "minLength": 1},
+    "description": {"type": ["string", "null"]},
+    "author": {"type": ["string", "null"]},
+    "rule_created": {"type": ["string", "null"], "format": "date"},
+    "rule_modified": {"type": ["string", "null"], "format": "date"},
+    "references": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "tags": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "falsepositives": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "related": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "type": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "condition": {"type": "string", "minLength": 1},
+    "detected_fields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "source_path": {"type": "string", "pattern": "^rules/windows/.+\\.yml$"},
+    "source_download_url": {"type": "string", "format": "uri"},
     "rule_content_sha256": {
       "type": ["string", "null"],
       "pattern": "^[0-9a-f]{64}$"
@@ -165,16 +192,29 @@
         "required": [
           "alternative_fields",
           "attack_tags_are_evidence",
+          "author",
+          "condition",
+          "content_completeness",
+          "description",
+          "detected_fields",
+          "falsepositives",
           "filter_only_fields",
           "limitations",
           "logsource",
+          "references",
+          "related",
           "required_fields",
           "rule_content_sha256",
+          "rule_created",
           "rule_level",
+          "rule_modified",
           "rule_status",
           "scenario",
           "scenario_fit",
           "scenario_id",
+          "source_download_url",
+          "source_path",
+          "tags",
           "upstream_attack_technique_ids",
           "verification_status"
         ],
@@ -183,9 +223,11 @@
             "pattern": "^sigma:[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}:[0-9a-f]{16}(?::part-[1-9][0-9]*-of-[1-9][0-9]*)?$"
           },
           "chunk_type": {"const": "sigma_rule"},
+          "content_completeness": {"const": "full"},
           "document_id": {
             "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
           },
+          "rule_content_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "source_id": {"const": "sigmahq_sigma"}
         }
       }

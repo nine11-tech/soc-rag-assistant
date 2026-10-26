@@ -22,11 +22,11 @@ from knowledge_base.indexing.chunks import (
     validate_chunks,
 )
 from knowledge_base.ingest import load_stix_bundle, normalize_attack_patterns
+from tests.sigma_fixtures import REVISION, normalized_sigma_records
 
 ROOT = Path(__file__).resolve().parents[1]
 STIX_FIXTURE = ROOT / "tests" / "fixtures" / "synthetic_attack_index_stix.json"
 SOURCE_MANIFEST = paths.SOURCE_CATALOG
-SIGMA_MANIFEST = paths.LEGACY_SIGMA_MANIFEST
 
 
 def attack_records() -> list[dict[str, Any]]:
@@ -38,10 +38,6 @@ def source_manifest() -> dict[str, Any]:
     return load_yaml_mapping(SOURCE_MANIFEST)
 
 
-def sigma_manifest() -> dict[str, Any]:
-    return load_yaml_mapping(SIGMA_MANIFEST)
-
-
 def whitespace_count(text: str) -> int:
     return len(text.split())
 
@@ -50,7 +46,7 @@ def build() -> list[dict[str, Any]]:
     return build_chunks(
         attack_records=attack_records(),
         attack_manifest=source_manifest(),
-        sigma_manifest=sigma_manifest(),
+        sigma_records=normalized_sigma_records(),
         count_tokens=whitespace_count,
     )
 
@@ -82,17 +78,24 @@ def test_builds_one_chunk_per_active_technique_and_sigma_rule() -> None:
     assert child["chunk_part"] == 1
     assert child["chunk_count"] == 1
 
-    sigma = next(chunk for chunk in sigma_rules if chunk["scenario_id"] == "SC-01")
-    assert sigma["chunk_id"] == ("sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea:aaa77a412c21e6e9")
-    assert sigma["content_completeness"] == "metadata_only"
+    sigma_record = next(
+        record for record in normalized_sigma_records() if record["scenario_id"] == "SC-01"
+    )
+    sigma_parts = [chunk for chunk in sigma_rules if chunk["scenario_id"] == "SC-01"]
+    sigma = sigma_parts[0]
+    sigma_content = "\n".join(chunk["content"] for chunk in sigma_parts)
+    expected_id = f"sigma:{sigma_record['rule_id']}:{sigma_record['source_sha256'][:16]}"
+    assert sigma["chunk_id"].startswith(expected_id)
+    assert sigma["content_completeness"] == "full"
     assert sigma["attack_tags_are_evidence"] is False
     assert sigma["upstream_attack_technique_ids"] == ["T1059.001"]
-    assert sigma["rule_content_sha256"] is None
-    assert "[ATT&CK TAGS — UPSTREAM METADATA, NOT EVENT EVIDENCE] T1059.001" in (sigma["content"])
-    assert sigma["content"].endswith(
-        "[SOURCE] SigmaHQ commit f083329893e4f44869bf7d283c7aa001ad86a0cd"
-    )
-    assert sigma["source_url"].endswith("proc_creation_win_powershell_base64_encoded_cmd.yml")
+    assert sigma["rule_content_sha256"] == sigma_record["rule_content_sha256"]
+    assert "[ATT&CK TAGS — UPSTREAM METADATA, NOT EVENT EVIDENCE] T1059.001" in sigma_content
+    assert "[DETECTION LOGIC — RULE DATA, NOT EVENT EVIDENCE]" in sigma_content
+    assert "condition: selection" in sigma_content
+    assert "[DETECTION SECTION] selection" in sigma_content
+    assert sigma["content"].endswith(f"[SOURCE] SigmaHQ commit {REVISION[:12]}")
+    assert sigma["source_url"].endswith("synthetic_sc-01.yml")
 
 
 def test_chunk_ids_and_content_checksums_are_deterministic() -> None:
@@ -130,11 +133,11 @@ def test_missing_parent_technique_fails_the_build() -> None:
 
 
 def test_sigma_tag_must_exist_in_the_pinned_corpus() -> None:
-    manifest = sigma_manifest()
-    manifest["rules"][0]["upstream_attack_technique_ids"] = ["T9999"]
+    records = normalized_sigma_records()
+    records[0]["upstream_attack_technique_ids"] = ["T9999"]
     with pytest.raises(ChunkingError, match="absent from the pinned corpus: \\['T9999'\\]"):
         build_sigma_chunks(
-            manifest,
+            records,
             attack_ids={"T1059", "T1059.001"},
             count_tokens=whitespace_count,
         )
@@ -182,14 +185,14 @@ def test_long_content_splits_at_sentence_boundaries_and_repeats_provenance() -> 
 
 
 def test_long_sigma_metadata_splits_without_splitting_the_rule() -> None:
-    manifest = sigma_manifest()
-    rule = manifest["rules"][0]
+    records = normalized_sigma_records()
+    rule = records[0]
     rule["limitations"] = [
         "This synthetic limitation sentence explains a documented false positive. " * 20
     ]
     attack_ids = {record["attack_id"] for record in attack_records()}
     chunks = build_sigma_chunks(
-        manifest,
+        records,
         attack_ids=attack_ids,
         count_tokens=whitespace_count,
         max_tokens=120,
@@ -201,10 +204,10 @@ def test_long_sigma_metadata_splits_without_splitting_the_rule() -> None:
         assert chunk["chunk_part"] == part_number
         assert chunk["chunk_count"] == total
         assert chunk["chunk_id"].endswith(f":part-{part_number}-of-{total}")
-        assert chunk["content"].startswith("[SIGMA RULE] Suspicious Encoded PowerShell")
-        assert chunk["content"].endswith(
-            "[SOURCE] SigmaHQ commit f083329893e4f44869bf7d283c7aa001ad86a0cd"
-        )
+        assert chunk["content"].startswith("[SIGMA RULE] Synthetic Sigma Rule SC-01")
+        assert "[DETECTION LOGIC — RULE DATA, NOT EVENT EVIDENCE]" in chunk["content"]
+        assert "condition: selection" in chunk["content"]
+        assert chunk["content"].endswith(f"[SOURCE] SigmaHQ commit {REVISION[:12]}")
         assert whitespace_count(chunk["content"]) <= 120
     validate_chunks(rule_chunks)
 

@@ -24,7 +24,7 @@ from ..paths import CHUNK_SCHEMA
 
 DEFAULT_CHUNK_SCHEMA = CHUNK_SCHEMA
 
-CHUNK_SCHEMA_VERSION = "1"
+CHUNK_SCHEMA_VERSION = "2"
 ATTACK_CHUNK_TYPE = "mitre_technique"
 SIGMA_CHUNK_TYPE = "sigma_rule"
 ATTACK_SOURCE_ID = "mitre_attack_enterprise"
@@ -319,74 +319,332 @@ def _format_limitations(value: Any) -> list[str]:
     return rendered
 
 
-def render_sigma_content(rule: dict[str, Any], source: dict[str, Any]) -> str:
-    """Render the complete metadata-only content for one Sigma rule."""
-    title = _require_str(rule, "title", "Sigma rule")
+def _normalize_items(value: Any, *, context: str) -> list[str]:
+    if not isinstance(value, list):
+        raise ChunkingError(f"{context} must be an array")
+    items: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise ChunkingError(f"{context} must contain non-empty strings")
+        items.append(_normalize_line(item))
+    return items
+
+
+def _sigma_header_lines(rule: dict[str, Any]) -> list[str]:
     rule_id = _require_str(rule, "rule_id", "Sigma rule")
+    title = _require_str(rule, "title", f"Sigma rule {rule_id}")
     status = _require_str(rule, "status", f"Sigma rule {rule_id}")
     level = _require_str(rule, "level", f"Sigma rule {rule_id}")
-    scenario_id = _require_str(rule, "scenario_id", f"Sigma rule {rule_id}")
-    scenario = _require_str(rule, "scenario", f"Sigma rule {rule_id}")
-    revision = _require_str(source, "revision", "Sigma source")
-    scenario_fit = _require_str(rule, "scenario_fit", f"Sigma rule {rule_id}")
-    verification_status = _require_str(rule, "verification_status", f"Sigma rule {rule_id}")
-    if verification_status != "verified_candidate_not_executed":
-        raise ChunkingError(
-            f"Sigma rule {rule_id}: unsupported verification_status {verification_status!r}"
-        )
-    upstream = rule.get("upstream_attack_technique_ids")
-    if not isinstance(upstream, list) or not upstream:
-        raise ChunkingError(f"Sigma rule {rule_id}: upstream_attack_technique_ids is required")
-    tags = _format_list(upstream, context=f"Sigma rule {rule_id}.upstream_attack_technique_ids")
-    limitations = _format_limitations(rule.get("limitations"))
-    if not limitations:
-        raise ChunkingError(f"Sigma rule {rule_id}: limitations must not be empty")
-
-    lines = [
+    return [
         f"[SIGMA RULE] {title}",
         f"[RULE ID] {rule_id}",
         f"[STATUS / LEVEL] {status} / {level}",
         f"[LOG SOURCE] {_format_logsource(rule.get('logsource'))}",
-        "[REQUIRED FIELDS] "
-        f"{_format_list(rule.get('required_fields'), context=f'{rule_id}.required_fields')}",
-        f"[ALTERNATIVE FIELDS] {_format_alternatives(rule.get('alternative_fields'))}",
-        "[FILTER-ONLY FIELDS] "
-        f"{_format_list(rule.get('filter_only_fields'), context=f'{rule_id}.filter_only_fields')}",
-        f"[SCENARIO] {scenario_id} — {scenario}",
-        f"[ATT&CK TAGS — UPSTREAM METADATA, NOT EVENT EVIDENCE] {tags}",
-        "[SCENARIO FIT]",
-        _normalize_line(scenario_fit),
-        "[LIMITATIONS]",
-        *[f"- {limitation}" for limitation in limitations],
-        f"[SOURCE] SigmaHQ commit {revision}",
     ]
-    return "\n".join(lines)
+
+
+def _detection_sections(rule: dict[str, Any]) -> list[tuple[str, str]]:
+    """Return exact, atomic detection sections from ``detection_raw``.
+
+    A section is a top-level selection/filter with all its indented lines and
+    comments. Sections are never split (D-01); the caller fails if one does
+    not fit the token window.
+    """
+    rule_id = _require_str(rule, "rule_id", "Sigma rule")
+    raw = _require_str(rule, "detection_raw", f"Sigma rule {rule_id}")
+    lines = raw.replace("\r\n", "\n").replace("\r", "\n").splitlines()
+    if not lines or lines[0].strip() != "detection:":
+        raise ChunkingError(f"Sigma rule {rule_id}: detection_raw must start with 'detection:'")
+    top_indent: int | None = None
+    for line in lines[1:]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = re.match(r"^( +)([A-Za-z_][A-Za-z0-9_]*):", line)
+        if match:
+            top_indent = len(match.group(1))
+            break
+    if top_indent is None:
+        raise ChunkingError(f"Sigma rule {rule_id}: detection_raw has no selections")
+
+    key_re = re.compile(rf"^ {{{top_indent}}}([A-Za-z_][A-Za-z0-9_]*):")
+    sections: list[tuple[str, str]] = []
+    pending: list[str] = []
+    current_name: str | None = None
+    current: list[str] = []
+    in_condition = False
+
+    def flush() -> None:
+        nonlocal current_name, current
+        if current_name is not None:
+            sections.append((current_name, "\n".join(current)))
+            current_name = None
+            current = []
+
+    for line in lines[1:]:
+        match = key_re.match(line)
+        if match:
+            name = match.group(1)
+            flush()
+            in_condition = name == "condition"
+            if in_condition:
+                continue
+            current_name = name
+            current = [*pending, line]
+            pending = []
+        elif in_condition:
+            continue
+        elif current_name is not None:
+            current.append(line)
+        elif line.strip():
+            pending.append(line)
+    flush()
+    if not sections:
+        raise ChunkingError(f"Sigma rule {rule_id}: detection has no selections")
+
+    detection = _require_mapping(rule.get("detection"), f"Sigma rule {rule_id}.detection")
+    expected = [name for name in detection if name not in {"condition", "timeframe"}]
+    actual = [name for name, _ in sections]
+    if actual != expected:
+        # Fallback for unusual raw formatting: render parsed sections in order.
+        sections = []
+        for name in expected:
+            text = yaml.safe_dump(
+                {name: detection[name]},
+                sort_keys=False,
+                allow_unicode=True,
+            ).rstrip("\n")
+            sections.append((name, text))
+    return sections
+
+
+def _sigma_blocks(rule: dict[str, Any]) -> list[tuple[str, bool]]:
+    """Return content blocks as ``(text, must_not_split)`` pairs."""
+    rule_id = _require_str(rule, "rule_id", "Sigma rule")
+    blocks: list[tuple[str, bool]] = []
+    description = rule.get("description")
+    if isinstance(description, str) and description.strip():
+        blocks.append((f"[DESCRIPTION]\n{description.strip()}", False))
+
+    tags = rule.get("tags")
+    if tags is not None:
+        normalized_tags = _normalize_items(tags, context=f"{rule_id}.tags")
+        if normalized_tags:
+            blocks.append((f"[TAGS]\n{', '.join(normalized_tags)}", False))
+
+    scenario_id = _require_str(rule, "scenario_id", f"Sigma rule {rule_id}")
+    scenario = _require_str(rule, "scenario", f"Sigma rule {rule_id}")
+    upstream = rule.get("upstream_attack_technique_ids")
+    if not isinstance(upstream, list) or not upstream:
+        raise ChunkingError(f"Sigma rule {rule_id}: upstream_attack_technique_ids is required")
+    required_fields = _format_list(
+        rule.get("required_fields"), context=f"{rule_id}.required_fields"
+    )
+    filter_fields = _format_list(
+        rule.get("filter_only_fields"), context=f"{rule_id}.filter_only_fields"
+    )
+    context_block = "\n".join(
+        [
+            f"[SCENARIO] {scenario_id} — {scenario}",
+            "[ATT&CK TAGS — UPSTREAM METADATA, NOT EVENT EVIDENCE] "
+            f"{_format_list(upstream, context=f'{rule_id}.upstream_attack_technique_ids')}",
+            f"[REQUIRED FIELDS] {required_fields}",
+            f"[ALTERNATIVE FIELDS] {_format_alternatives(rule.get('alternative_fields'))}",
+            f"[FILTER-ONLY FIELDS] {filter_fields}",
+        ]
+    )
+    blocks.append((context_block, False))
+
+    for name, text in _detection_sections(rule):
+        blocks.append((f"[DETECTION SECTION] {name}\n{text}", True))
+
+    falsepositives = rule.get("falsepositives")
+    if falsepositives is not None:
+        for item in _normalize_items(falsepositives, context=f"{rule_id}.falsepositives"):
+            blocks.append((f"[FALSE POSITIVES] - {item}", False))
+
+    references = rule.get("references")
+    if references is not None:
+        for item in _normalize_items(references, context=f"{rule_id}.references"):
+            blocks.append((f"[REFERENCES] - {item}", False))
+
+    scenario_fit = _require_str(rule, "scenario_fit", f"Sigma rule {rule_id}")
+    blocks.append((f"[SCENARIO FIT]\n{_normalize_line(scenario_fit)}", False))
+
+    limitations = _format_limitations(rule.get("limitations"))
+    if not limitations:
+        raise ChunkingError(f"Sigma rule {rule_id}: limitations must not be empty")
+    for item in limitations:
+        blocks.append((f"[LIMITATIONS] - {item}", False))
+
+    metadata_lines: list[str] = []
+    author = rule.get("author")
+    if isinstance(author, str) and author.strip():
+        metadata_lines.append(f"author={_normalize_line(author)}")
+    for key, label in (("date", "created"), ("modified", "modified")):
+        value = rule.get(key)
+        if isinstance(value, str) and value.strip():
+            metadata_lines.append(f"{label}={_normalize_line(value)}")
+    if metadata_lines:
+        blocks.append(("[RULE METADATA]\n" + "; ".join(metadata_lines), False))
+    return blocks
+
+
+def _sigma_source_line(rule: dict[str, Any]) -> str:
+    """Keep the footer small; the full revision and URL stay in chunk metadata."""
+    rule_id = _require_str(rule, "rule_id", "Sigma rule")
+    revision = _require_str(rule, "source_revision", f"Sigma rule {rule_id}")
+    return f"[SOURCE] SigmaHQ commit {revision[:12]}"
+
+
+def _split_detection_section(
+    text: str,
+    fits: Callable[[str], bool],
+    context: str,
+    max_tokens: int,
+) -> list[str]:
+    """Split one oversized selection at its top-level list-item boundaries.
+
+    The selection key and any leading comments are repeated in every piece.
+    Splitting is only allowed for a list of values; a single item that does not
+    fit fails the build rather than being truncated.
+    """
+    lines = text.splitlines()
+    if len(lines) < 2:
+        raise ChunkingError(
+            f"{context}: detection section exceeds {max_tokens} tokens and cannot be split"
+        )
+    item_indent: int | None = None
+    first_item = 0
+    for index, line in enumerate(lines[1:], start=1):
+        match = re.match(r"^( +)-", line)
+        if match:
+            item_indent = len(match.group(1))
+            first_item = index
+            break
+    if item_indent is None:
+        raise ChunkingError(
+            f"{context}: detection section exceeds {max_tokens} tokens "
+            "and has no list items to split"
+        )
+    item_re = re.compile(rf"^ {{{item_indent}}}-")
+    section_lead = lines[1:first_item]
+    items: list[list[str]] = []
+    current: list[str] | None = None
+    for line in lines[first_item:]:
+        if item_re.match(line):
+            if current is not None:
+                items.append(current)
+            current = [line]
+        elif current is not None:
+            current.append(line)
+    if current is not None:
+        items.append(current)
+    if not items:
+        raise ChunkingError(
+            f"{context}: detection section exceeds {max_tokens} tokens and has no items"
+        )
+
+    pages: list[list[str]] = []
+    current_page: list[str] = []
+    for item in items:
+        candidate = "\n".join([lines[0], *section_lead, *current_page, *item])
+        if fits(candidate):
+            current_page.extend(item)
+            continue
+        if current_page:
+            pages.append(current_page)
+        current_page = list(item)
+        if not fits("\n".join([lines[0], *section_lead, *current_page])):
+            raise ChunkingError(
+                f"{context}: a single detection list item exceeds {max_tokens} tokens"
+            )
+    if current_page:
+        pages.append(current_page)
+    return ["\n".join([lines[0], *section_lead, *page]) for page in pages]
+
+
+def _paginate_blocks(
+    prefix: str,
+    blocks: list[tuple[str, bool]],
+    footer: str,
+    count_tokens: TokenCounter,
+    max_tokens: int,
+    context: str,
+) -> list[str]:
+    """Pack atomic detection sections and splittable metadata under one window.
+
+    Every page repeats the header and ``condition`` prefix, so no page is a
+    metadata-only placeholder, and no detection section is ever split.
+    """
+
+    def fits(units: list[str]) -> bool:
+        return count_tokens("\n".join([prefix, *units, footer])) <= max_tokens
+
+    pages: list[list[str]] = []
+    current: list[str] = []
+    for text, atomic in blocks:
+        if fits([*current, text]):
+            current.append(text)
+            continue
+        if current:
+            pages.append(current)
+            current = []
+        if fits([text]):
+            current = [text]
+            continue
+        if atomic:
+            for piece in _split_detection_section(
+                text, lambda candidate: fits([candidate]), context, max_tokens
+            ):
+                if fits([*current, piece]):
+                    current.append(piece)
+                else:
+                    if current:
+                        pages.append(current)
+                    current = [piece]
+            continue
+        for piece in _split_to_fit(text, lambda candidate: fits([candidate]), context, max_tokens):
+            if fits([*current, piece]):
+                current.append(piece)
+            else:
+                if current:
+                    pages.append(current)
+                current = [piece]
+    if current:
+        pages.append(current)
+    if not pages:
+        raise ChunkingError(f"{context}: pagination produced no content")
+    return ["\n".join([prefix, *page, footer]) for page in pages]
 
 
 def render_sigma_parts(
     rule: dict[str, Any],
-    source: dict[str, Any],
     *,
     count_tokens: TokenCounter | None,
     max_tokens: int,
 ) -> list[str]:
-    """Render one or more metadata-only Sigma parts.
-
-    Detection logic is never split: in the current ``metadata_only`` mode no
-    logic is present. The descriptive sections may be split at sentence or
-    clause boundaries so required metadata is never truncated.
-    """
+    """Render deterministic Sigma parts with full detection logic."""
     rule_id = _require_str(rule, "rule_id", "Sigma rule")
-    content = render_sigma_content(rule, source)
+    if rule.get("content_completeness") != "full":
+        raise ChunkingError(
+            f"Sigma rule {rule_id}: content_completeness must be 'full' to index detection logic"
+        )
+    condition = _require_str(rule, "condition", f"Sigma rule {rule_id}")
+    prefix = "\n".join(
+        [
+            *_sigma_header_lines(rule),
+            "[DETECTION LOGIC — RULE DATA, NOT EVENT EVIDENCE]",
+            f"condition: {_normalize_line(condition)}",
+        ]
+    )
+    footer = _sigma_source_line(rule)
+    blocks = _sigma_blocks(rule)
+    content = "\n".join([prefix, *[text for text, _ in blocks], footer])
     if count_tokens is None:
         return [content]
-    lines = content.splitlines()
-    if len(lines) < 3:
-        raise ChunkingError(f"Sigma rule {rule_id}: rendered content is incomplete")
-    header = lines[:2]
-    footer = lines[-1]
-    body = lines[2:-1]
-    return _paginate(header, body, footer, count_tokens, max_tokens, rule_id)
+    if count_tokens(content) <= max_tokens:
+        return [content]
+    return _paginate_blocks(prefix, blocks, footer, count_tokens, max_tokens, rule_id)
 
 
 def load_yaml_mapping(path: Path) -> dict[str, Any]:
@@ -417,6 +675,30 @@ def load_attack_records(path: Path) -> list[dict[str, Any]]:
         records.append(_require_mapping(value, f"{path}:{line_number}"))
     if not records:
         raise ChunkingError(f"ATT&CK JSONL {path} contains no records")
+    return records
+
+
+def load_sigma_records(path: Path) -> list[dict[str, Any]]:
+    """Load normalized Sigma records without silently skipping malformed rows."""
+    return _load_jsonl_records(path, label="Sigma")
+
+
+def _load_jsonl_records(path: Path, *, label: str) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise ChunkingError(f"Cannot read {label} JSONL {path}: {exc}") from exc
+    for line_number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ChunkingError(f"{path}:{line_number}: invalid JSON: {exc}") from exc
+        records.append(_require_mapping(value, f"{path}:{line_number}"))
+    if not records:
+        raise ChunkingError(f"{label} JSONL {path} contains no records")
     return records
 
 
@@ -594,14 +876,18 @@ def build_attack_chunks(
 def _build_sigma_chunk(
     rule: dict[str, Any],
     *,
-    source: dict[str, Any],
-    provenance: dict[str, str],
     content: str,
     part: int,
     count: int,
 ) -> Chunk:
     rule_id = _require_str(rule, "rule_id", "Sigma rule")
     rule_sha256 = _require_sha256(rule, "source_sha256", f"Sigma rule {rule_id}")
+    rule_content_sha256 = _require_sha256(rule, "rule_content_sha256", f"Sigma rule {rule_id}")
+    source_id = _require_str(rule, "source_id", f"Sigma rule {rule_id}")
+    if source_id != SIGMA_SOURCE_ID:
+        raise ChunkingError(f"Sigma rule {rule_id}: source_id must be {SIGMA_SOURCE_ID!r}")
+    if rule.get("content_completeness") != "full":
+        raise ChunkingError(f"Sigma rule {rule_id}: content_completeness must be 'full'")
     chunk_id = f"sigma:{rule_id}:{rule_sha256[:16]}"
     if count > 1:
         chunk_id += f":part-{part}-of-{count}"
@@ -610,19 +896,31 @@ def _build_sigma_chunk(
         "chunk_schema_version": CHUNK_SCHEMA_VERSION,
         "chunk_type": SIGMA_CHUNK_TYPE,
         "document_id": rule_id,
-        "source_id": SIGMA_SOURCE_ID,
-        "source_name": provenance["source_name"],
-        "source_version": provenance["source_version"],
-        "source_revision": provenance["source_revision"],
+        "source_id": source_id,
+        "source_name": _require_str(rule, "source_name", f"Sigma rule {rule_id}"),
+        "source_version": _require_str(rule, "source_version", f"Sigma rule {rule_id}"),
+        "source_revision": _require_str(rule, "source_revision", f"Sigma rule {rule_id}"),
         "source_url": _require_str(rule, "source_url", f"Sigma rule {rule_id}"),
+        "source_download_url": _require_str(rule, "source_download_url", f"Sigma rule {rule_id}"),
+        "source_path": _require_str(rule, "source_path", f"Sigma rule {rule_id}"),
         "source_sha256": rule_sha256,
-        "license_identifier": provenance["license_identifier"],
-        "license_url": provenance["license_url"],
+        "license_identifier": _require_str(rule, "license_identifier", f"Sigma rule {rule_id}"),
+        "license_url": _require_str(rule, "license_url", f"Sigma rule {rule_id}"),
         "title": _require_str(rule, "title", f"Sigma rule {rule_id}"),
+        "description": rule.get("description"),
+        "author": rule.get("author"),
+        "rule_created": rule.get("date"),
+        "rule_modified": rule.get("modified"),
+        "references": rule.get("references"),
+        "tags": rule.get("tags"),
+        "falsepositives": rule.get("falsepositives"),
+        "related": rule.get("related"),
+        "condition": _require_str(rule, "condition", f"Sigma rule {rule_id}"),
+        "detected_fields": rule.get("detected_fields"),
         "content": content,
         "content_sha256": sha256_text(content),
-        "content_completeness": "metadata_only",
-        "source_retrieved_at": provenance["source_retrieved_at"],
+        "content_completeness": "full",
+        "source_retrieved_at": _require_str(rule, "source_retrieved_at", f"Sigma rule {rule_id}"),
         "active": True,
         "chunk_part": part,
         "chunk_count": count,
@@ -639,40 +937,30 @@ def _build_sigma_chunk(
         "scenario_fit": _require_str(rule, "scenario_fit", f"Sigma rule {rule_id}"),
         "limitations": rule.get("limitations"),
         "verification_status": _require_str(rule, "verification_status", f"Sigma rule {rule_id}"),
-        "rule_content_sha256": None,
+        "rule_content_sha256": rule_content_sha256,
     }
 
 
 def build_sigma_chunks(
-    sigma_manifest: dict[str, Any],
+    records: list[dict[str, Any]],
     *,
     attack_ids: Iterable[str],
     count_tokens: TokenCounter | None = None,
     max_tokens: int = DEFAULT_MAX_CONTENT_TOKENS,
 ) -> list[Chunk]:
-    """Build one metadata-only chunk per verified Sigma rule."""
-    source = _require_mapping(sigma_manifest.get("source"), "sigma_manifest.source")
-    policy = _require_mapping(
-        sigma_manifest.get("selection_policy"), "sigma_manifest.selection_policy"
-    )
-    if policy.get("rule_content_committed") is not False:
-        raise ChunkingError(
-            "S2-11 indexes metadata-only Sigma chunks; pinned YAML ingestion is not implemented"
-        )
-    rules = sigma_manifest.get("rules")
-    if not isinstance(rules, list) or not rules:
-        raise ChunkingError("sigma_manifest.rules must be a non-empty array")
+    """Build full-content chunks from normalized Sigma records."""
+    if not records:
+        raise ChunkingError("Normalized Sigma records must not be empty")
     known_attack_ids = set(attack_ids)
-    provenance = sigma_source_provenance(sigma_manifest)
     chunks: list[Chunk] = []
     seen_rule_ids: set[str] = set()
-    for rule in rules:
-        rule_mapping = _require_mapping(rule, "Sigma rule")
-        rule_id = _require_str(rule_mapping, "rule_id", "Sigma rule")
+    for record in records:
+        rule = _require_mapping(record, "Sigma record")
+        rule_id = _require_str(rule, "rule_id", "Sigma record")
         if rule_id in seen_rule_ids:
             raise ChunkingError(f"duplicate Sigma rule ID {rule_id}")
         seen_rule_ids.add(rule_id)
-        upstream = rule_mapping.get("upstream_attack_technique_ids")
+        upstream = rule.get("upstream_attack_technique_ids")
         if not isinstance(upstream, list) or not upstream:
             raise ChunkingError(f"Sigma rule {rule_id}: upstream_attack_technique_ids is required")
         missing = sorted(
@@ -683,23 +971,20 @@ def build_sigma_chunks(
                 f"Sigma rule {rule_id}: ATT&CK tags absent from the pinned corpus: {missing}"
             )
         parts = render_sigma_parts(
-            rule_mapping,
-            source,
+            rule,
             count_tokens=count_tokens,
             max_tokens=max_tokens,
         )
         for part_number, content in enumerate(parts, 1):
             chunks.append(
                 _build_sigma_chunk(
-                    rule_mapping,
-                    source=source,
-                    provenance=provenance,
+                    rule,
                     content=content,
                     part=part_number,
                     count=len(parts),
                 )
             )
-    return chunks
+    return sorted(chunks, key=chunk_sort_key)
 
 
 def chunk_sort_key(chunk: Chunk) -> tuple[str, str, str, int]:
@@ -730,8 +1015,7 @@ def chunks_sha256(chunks: list[Chunk]) -> str:
     return hashlib.sha256(serialize_chunks(chunks).encode("utf-8")).hexdigest()
 
 
-def write_chunks_atomic(path: Path, chunks: list[Chunk]) -> None:
-    """Write the canonical JSONL atomically so no partial index is published."""
+def _write_chunks_file(path: Path, chunks: list[Chunk]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     content = serialize_chunks(chunks)
     temp_path: Path | None = None
@@ -753,6 +1037,23 @@ def write_chunks_atomic(path: Path, chunks: list[Chunk]) -> None:
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
         raise ChunkingError(f"Cannot write chunks to {path}: {exc}") from exc
+
+
+def write_chunks_atomic(path: Path, chunks: list[Chunk]) -> None:
+    """Write one canonical JSONL atomically so no partial file is published."""
+    _write_chunks_file(path, chunks)
+
+
+def write_chunk_sets_atomic(
+    *,
+    attack_path: Path,
+    sigma_path: Path,
+    attack_chunks: list[Chunk],
+    sigma_chunks: list[Chunk],
+) -> None:
+    """Write the ATT&CK and Sigma chunk files, each atomically."""
+    _write_chunks_file(attack_path, attack_chunks)
+    _write_chunks_file(sigma_path, sigma_chunks)
 
 
 def validate_chunks(
@@ -817,16 +1118,16 @@ def validate_chunks(
             )
 
 
-def build_chunks(
+def build_chunk_sets(
     *,
     attack_records: list[dict[str, Any]],
     attack_manifest: dict[str, Any],
-    sigma_manifest: dict[str, Any],
+    sigma_records: list[dict[str, Any]],
     count_tokens: TokenCounter | None = None,
     max_tokens: int = DEFAULT_MAX_CONTENT_TOKENS,
     schema_path: Path = DEFAULT_CHUNK_SCHEMA,
-) -> list[Chunk]:
-    """Build and validate the complete canonical chunk set."""
+) -> tuple[list[Chunk], list[Chunk]]:
+    """Build and validate the ATT&CK and Sigma chunk sets separately."""
     source = attack_source_definition(attack_manifest)
     attack_chunks = build_attack_chunks(
         attack_records,
@@ -836,11 +1137,34 @@ def build_chunks(
     )
     attack_ids = {chunk["document_id"] for chunk in attack_chunks}
     sigma_chunks = build_sigma_chunks(
-        sigma_manifest,
+        sigma_records,
         attack_ids=attack_ids,
         count_tokens=count_tokens,
         max_tokens=max_tokens,
     )
-    chunks = sorted([*attack_chunks, *sigma_chunks], key=chunk_sort_key)
-    validate_chunks(chunks, schema_path=schema_path)
-    return chunks
+    validate_chunks([*attack_chunks, *sigma_chunks], schema_path=schema_path)
+    return (
+        sorted(attack_chunks, key=chunk_sort_key),
+        sorted(sigma_chunks, key=chunk_sort_key),
+    )
+
+
+def build_chunks(
+    *,
+    attack_records: list[dict[str, Any]],
+    attack_manifest: dict[str, Any],
+    sigma_records: list[dict[str, Any]],
+    count_tokens: TokenCounter | None = None,
+    max_tokens: int = DEFAULT_MAX_CONTENT_TOKENS,
+    schema_path: Path = DEFAULT_CHUNK_SCHEMA,
+) -> list[Chunk]:
+    """Build and validate the complete canonical chunk set."""
+    attack_chunks, sigma_chunks = build_chunk_sets(
+        attack_records=attack_records,
+        attack_manifest=attack_manifest,
+        sigma_records=sigma_records,
+        count_tokens=count_tokens,
+        max_tokens=max_tokens,
+        schema_path=schema_path,
+    )
+    return sorted([*attack_chunks, *sigma_chunks], key=chunk_sort_key)

@@ -4,7 +4,7 @@ project: "SOC Assistant avec RAG et MITRE ATT&CK"
 policy:
   raw_external_datasets_committed_to_git: false
   sensitive_or_production_telemetry_committed_to_git: false
-  normalized_exports_default_path: data/processed/mitre_enterprise_active.jsonl
+  normalized_exports_default_path: data/normalized/mitre/techniques.jsonl
   normalized_exports_committed_to_git: false
 sources:
   - source_id: mitre_attack_enterprise
@@ -28,7 +28,7 @@ sources:
       redistribution_restrictions: "Reproduce MITRE copyright designation and license with copies; do not imply MITRE endorsement. Review the exact pinned LICENSE.txt before redistribution."
     expected_format: "STIX 2.1 JSON bundle"
     scope_and_filtering: "Enterprise domain only. Parse attack-pattern objects. Default active output excludes revoked and x_mitre_deprecated records; retain their flags in archival mode. Resolve sub-technique parent via subtechnique-of relationships."
-    expected_local_storage_path: data/external/mitre/enterprise-attack-v20.0.json
+    expected_local_storage_path: data/sources/mitre_attack/v20.0/enterprise-attack.json
     version_manifest: data/sources/mitre_attack/v20.0/manifest.yml
     checksum:
       algorithm: SHA-256
@@ -164,7 +164,7 @@ pipeline:
   mitre_source_id: mitre_attack_enterprise
   default_exclude_revoked: true
   default_exclude_deprecated: true
-  normalized_output_path: data/processed/mitre_enterprise_active.jsonl
+  normalized_output_path: data/normalized/mitre/techniques.jsonl
   normalized_output_schema: "docs/schemas/mitre-technique-record.schema.json"
   sigma_normalized_output_path: data/normalized/sigma/rules.jsonl
   sigma_normalized_output_schema: "docs/schemas/sigma-rule-record.schema.json"

@@ -2,7 +2,8 @@ schema_version: 1
 ticket: S2-11
 purpose: >-
   Retrieval smoke tests for the five Sprint 2 scenarios plus one negative
-  control. Every hit keeps its chunk ID, source, version and checksum.
+  control. Every hit keeps its chunk ID, source, version, checksum and content
+  completeness. Detection queries also require the exact Sigma logic text.
 top_k: 10
 
 queries:
@@ -17,6 +18,17 @@ queries:
     kind: sigma
     query: Suspicious Encoded PowerShell Command Line
     expected_document_ids: [ca2092a1-c273-4878-9b4b-0d60115bf5ea]
+    require_content_completeness: full
+    require_rule_content_sha256: true
+
+  - id: SM-S01-D
+    scenario_id: SC-01
+    kind: sigma_detection
+    query: PowerShell CommandLine contains JAB encoded command selection_cli_content
+    expected_document_ids: [ca2092a1-c273-4878-9b4b-0d60115bf5ea]
+    expect_content_contains: ["selection_cli_content", "CommandLine|contains", "condition:"]
+    require_content_completeness: full
+    require_rule_content_sha256: true
 
   - id: SM-T02
     scenario_id: SC-02
@@ -29,6 +41,17 @@ queries:
     kind: sigma
     query: Potentially Suspicious GrantedAccess Flags On LSASS
     expected_document_ids: [a18dd26b-6450-46de-8c91-9659150cf088]
+    require_content_completeness: full
+    require_rule_content_sha256: true
+
+  - id: SM-S02-D
+    scenario_id: SC-02
+    kind: sigma_detection
+    query: LSASS GrantedAccess suspicious access flags selection_access
+    expected_document_ids: [a18dd26b-6450-46de-8c91-9659150cf088]
+    expect_content_contains: ["selection_access", "GrantedAccess|endswith", "condition:"]
+    require_content_completeness: full
+    require_rule_content_sha256: true
 
   - id: SM-T03
     scenario_id: SC-03
@@ -41,6 +64,17 @@ queries:
     kind: sigma
     query: Scheduled Task Creation Via Schtasks.EXE
     expected_document_ids: [92626ddd-662c-49e3-ac59-f6535f12d189]
+    require_content_completeness: full
+    require_rule_content_sha256: true
+
+  - id: SM-S03-D
+    scenario_id: SC-03
+    kind: sigma_detection
+    query: schtasks.exe /create scheduled task command line
+    expected_document_ids: [92626ddd-662c-49e3-ac59-f6535f12d189]
+    expect_content_contains: ["Image|endswith", "CommandLine|contains: ' /create '", "condition:"]
+    require_content_completeness: full
+    require_rule_content_sha256: true
 
   - id: SM-T04
     scenario_id: SC-04
@@ -53,6 +87,17 @@ queries:
     kind: sigma
     query: Remote Service Activity via SVCCTL Named Pipe
     expected_document_ids: [586a8d6b-6bfe-4ad9-9d78-888cd2fe50c3]
+    require_content_completeness: full
+    require_rule_content_sha256: true
+
+  - id: SM-S04-D
+    scenario_id: SC-04
+    kind: sigma_detection
+    query: svcctl named pipe EventID 5145 WriteData
+    expected_document_ids: [586a8d6b-6bfe-4ad9-9d78-888cd2fe50c3]
+    expect_content_contains: ["EventID: 5145", "RelativeTargetName: svcctl", "condition:"]
+    require_content_completeness: full
+    require_rule_content_sha256: true
 
   - id: SM-T05
     scenario_id: SC-05
@@ -66,6 +111,17 @@ queries:
     kind: sigma
     query: Suspicious Eventlog Clearing or Configuration Change Activity
     expected_document_ids: [cc36992a-4671-4f21-a91d-6c2b72a2edf5]
+    require_content_completeness: full
+    require_rule_content_sha256: true
+
+  - id: SM-S05-D
+    scenario_id: SC-05
+    kind: sigma_detection
+    query: wevtutil clear-log Windows event log
+    expected_document_ids: [cc36992a-4671-4f21-a91d-6c2b72a2edf5]
+    expect_content_contains: ["selection_wevtutil_cmd", "clear-log", "condition:"]
+    require_content_completeness: full
+    require_rule_content_sha256: true
 
   - id: SM-N01
     scenario_id: null

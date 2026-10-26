@@ -53,6 +53,13 @@ SIGMA_FIELDS = (
     "scenario_fit",
     "verification_status",
     "rule_content_sha256",
+    "description",
+    "author",
+    "rule_created",
+    "rule_modified",
+    "condition",
+    "source_path",
+    "source_download_url",
 )
 
 LIST_FIELDS = (
@@ -62,6 +69,11 @@ LIST_FIELDS = (
     "filter_only_fields",
     "upstream_attack_technique_ids",
     "limitations",
+    "references",
+    "tags",
+    "falsepositives",
+    "detected_fields",
+    "related",
 )
 
 DICT_FIELDS = ("logsource",)

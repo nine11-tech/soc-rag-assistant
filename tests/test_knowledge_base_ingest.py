@@ -173,8 +173,8 @@ class ManifestTests(unittest.TestCase):
         Draft202012Validator(schema, format_checker=FormatChecker()).validate(manifest)
         source, input_path, output_path = load_manifest_source(manifest_path)
         self.assertEqual(source["source_id"], "mitre_attack_enterprise")
-        self.assertEqual(input_path, paths.LEGACY_MITRE_SOURCE)
-        self.assertEqual(output_path, paths.LEGACY_NORMALIZED_ATTACK)
+        self.assertEqual(input_path, paths.MITRE_SOURCE)
+        self.assertEqual(output_path, paths.NORMALIZED_MITRE)
 
 
 class VerifySourceChecksumTests(unittest.TestCase):
