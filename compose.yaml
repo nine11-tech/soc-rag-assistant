@@ -1,0 +1,78 @@
+# Docker Compose for the SOC assistant (S6-02, issue #57; image from S6-01, issue #56).
+#
+# Fresh clone:  copy .env.example to .env, then  docker compose up -d --build --wait
+# Stop:         docker compose down -v
+# Needs Docker Compose 2.24 or newer (env_file with "required: false").
+#
+# Both services use the same image (Dockerfile at the repo root).
+# Ports are published on 127.0.0.1 only: nothing is reachable from the network.
+
+services:
+  api:
+    build: .
+    image: soc-rag-assistant:local
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PIPELINE: ${PIPELINE:-fake}
+      RETRIEVER: ${RETRIEVER:-fake}
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    restart: unless-stopped
+    healthcheck:
+      # The slim image has no curl or wget: Python itself calls GET /health.
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  ui:
+    # Same build as "api": Docker reuses the cached layers, so the image is built only once.
+    build: .
+    image: soc-rag-assistant:local
+    command: ["streamlit", "run", "src/ui/app.py", "--server.port", "8501"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Inside compose the UI reaches the API by its service name.
+      # On a developer PC the UI keeps its default http://127.0.0.1:8000 (src/ui/helpers.py).
+      API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:${UI_PORT:-8501}:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      # Streamlit's own health route (checked in Streamlit 1.66.0).
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # TODO S3-01: add the vector database here once ChromaDB or Qdrant is chosen
+  # (open question Q2 in docs/contracts/triage-api.md). Expected shape:
+  #
+  # vectordb:
+  #   image: <official image>:<exact version>
+  #   volumes:
+  #     - vectordb-data:/data
+  #   healthcheck: <real health URL for that version>
+  #
+  # and in "api": depends_on vectordb (condition: service_healthy), VECTOR_STORE_URL.
+
+# volumes:
+#   vectordb-data:
