@@ -13,6 +13,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..paths import (
+    LEGACY_CHROMA,
+    LEGACY_CHUNKS,
+    LEGACY_INDEX_MANIFEST,
+    LEGACY_SIGMA_MANIFEST,
+    ROOT,
+    SMOKE_QUERIES,
+    SOURCE_CATALOG,
+)
 from .chunks import (
     Chunk,
     ChunkingError,
@@ -29,13 +38,12 @@ from .embeddings import Embedder, EmbeddingError, MiniLmEmbedder
 from .smoke import run_smoke_tests, validate_smoke_config
 from .store import ChromaIndex, StoreError
 
-ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_SOURCE_MANIFEST = ROOT / "data" / "manifest.yml"
-DEFAULT_SIGMA_MANIFEST = ROOT / "data" / "sigma" / "manifest.yml"
-DEFAULT_CHUNKS_OUTPUT = ROOT / "data" / "processed" / "knowledge_chunks.jsonl"
-DEFAULT_INDEX_MANIFEST = ROOT / "data" / "processed" / "knowledge_index_manifest.json"
-DEFAULT_CHROMA_PATH = ROOT / "data" / "processed" / "chroma"
-DEFAULT_SMOKE_QUERIES = ROOT / "data" / "indexing" / "smoke_queries.yml"
+DEFAULT_SOURCE_MANIFEST = SOURCE_CATALOG
+DEFAULT_SIGMA_MANIFEST = LEGACY_SIGMA_MANIFEST
+DEFAULT_CHUNKS_OUTPUT = LEGACY_CHUNKS
+DEFAULT_INDEX_MANIFEST = LEGACY_INDEX_MANIFEST
+DEFAULT_CHROMA_PATH = LEGACY_CHROMA
+DEFAULT_SMOKE_QUERIES = SMOKE_QUERIES
 INDEX_SCHEMA_VERSION = "1"
 
 

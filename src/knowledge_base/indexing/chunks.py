@@ -20,8 +20,9 @@ from typing import Any
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
-ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_CHUNK_SCHEMA = ROOT / "docs" / "schemas" / "knowledge-chunk.schema.json"
+from ..paths import CHUNK_SCHEMA
+
+DEFAULT_CHUNK_SCHEMA = CHUNK_SCHEMA
 
 CHUNK_SCHEMA_VERSION = "1"
 ATTACK_CHUNK_TYPE = "mitre_technique"

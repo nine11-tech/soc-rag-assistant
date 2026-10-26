@@ -14,6 +14,7 @@ from unittest.mock import patch
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
+from knowledge_base import paths
 from knowledge_base.ingest import (
     IngestionError,
     load_manifest_source,
@@ -164,7 +165,7 @@ class NormalizeAttackPatternsTests(unittest.TestCase):
 
 class ManifestTests(unittest.TestCase):
     def test_manifest_parses_and_matches_json_schema(self) -> None:
-        manifest_path = ROOT / "data/manifest.yml"
+        manifest_path = paths.SOURCE_CATALOG
         manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
         schema = json.loads(
             (ROOT / "docs/schemas/data-manifest.schema.json").read_text(encoding="utf-8")
@@ -172,8 +173,8 @@ class ManifestTests(unittest.TestCase):
         Draft202012Validator(schema, format_checker=FormatChecker()).validate(manifest)
         source, input_path, output_path = load_manifest_source(manifest_path)
         self.assertEqual(source["source_id"], "mitre_attack_enterprise")
-        self.assertEqual(input_path, ROOT / "data/external/mitre/enterprise-attack-v20.0.json")
-        self.assertEqual(output_path, ROOT / "data/processed/mitre_enterprise_active.jsonl")
+        self.assertEqual(input_path, paths.LEGACY_MITRE_SOURCE)
+        self.assertEqual(output_path, paths.LEGACY_NORMALIZED_ATTACK)
 
 
 class VerifySourceChecksumTests(unittest.TestCase):

@@ -14,6 +14,7 @@ import yaml
 
 pytest.importorskip("chromadb")
 
+from knowledge_base import paths
 from knowledge_base.indexing.build import build_index
 from knowledge_base.indexing.chunks import (
     build_chunks,
@@ -31,8 +32,8 @@ from knowledge_base.ingest import (
 
 ROOT = Path(__file__).resolve().parents[1]
 STIX_FIXTURE = ROOT / "tests" / "fixtures" / "synthetic_attack_index_stix.json"
-SOURCE_MANIFEST = ROOT / "data" / "manifest.yml"
-SIGMA_MANIFEST = ROOT / "data" / "sigma" / "manifest.yml"
+SOURCE_MANIFEST = paths.SOURCE_CATALOG
+SIGMA_MANIFEST = paths.LEGACY_SIGMA_MANIFEST
 SIGMA_RULE_ID = "ca2092a1-c273-4878-9b4b-0d60115bf5ea"
 
 

@@ -39,6 +39,18 @@ artifacts/
 chroma/
 qdrant_storage/
 
+# Dataset layout v2: raw sources and generated artifacts stay out of Git
+data/sources/**/*.json
+data/sources/**/*.yml
+data/normalized/**/*.jsonl
+data/chunks/**/*.jsonl
+data/index/**
+
+# Keep the reproducible manifests, licence and active pointer
+!data/sources/**/manifest.yml
+!data/sources/**/LICENSE
+!data/index/ACTIVE.json
+
 # Outils et système
 .DS_Store
 .idea/

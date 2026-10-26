@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from knowledge_base import paths
 from knowledge_base.indexing.chunks import (
     ChunkingError,
     attack_source_definition,
@@ -24,8 +25,8 @@ from knowledge_base.ingest import load_stix_bundle, normalize_attack_patterns
 
 ROOT = Path(__file__).resolve().parents[1]
 STIX_FIXTURE = ROOT / "tests" / "fixtures" / "synthetic_attack_index_stix.json"
-SOURCE_MANIFEST = ROOT / "data" / "manifest.yml"
-SIGMA_MANIFEST = ROOT / "data" / "sigma" / "manifest.yml"
+SOURCE_MANIFEST = paths.SOURCE_CATALOG
+SIGMA_MANIFEST = paths.LEGACY_SIGMA_MANIFEST
 
 
 def attack_records() -> list[dict[str, Any]]:
