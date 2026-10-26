@@ -1,0 +1,140 @@
+"""Docker files (S6-01 #56, S6-02 #57), checked without Docker.
+
+These tests only read files: they never build an image, start a container,
+a subprocess or a network call. The real start-up is proven by the
+GitHub Actions workflow .github/workflows/docker-compose.yml.
+"""
+
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from starlette.routing import Route
+
+from api.main import app
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPOSE = ROOT / "compose.yaml"
+DOCKERFILE = ROOT / "Dockerfile"
+DOCKERIGNORE = ROOT / ".dockerignore"
+ENV_EXAMPLE = ROOT / ".env.example"
+
+# ${NAME} or ${NAME:-default} in compose.yaml
+COMPOSE_VARIABLE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::?-[^}]*)?\}")
+# The URL inside a "python -c urllib.request.urlopen('...')" health check
+HEALTH_URL = re.compile(r"urlopen\('(http://[^']+)'")
+SECRET_WORDS = ("KEY", "TOKEN", "SECRET", "PASSWORD")
+
+
+def load_compose() -> dict[str, Any]:
+    """Parse compose.yaml with the safe YAML loader."""
+    data = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def env_example_values() -> dict[str, str]:
+    """Return the active (not commented) NAME=value lines of .env.example."""
+    values = {}
+    for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            name, _, value = line.partition("=")
+            values[name.strip()] = value.strip()
+    return values
+
+
+def health_url(service: str) -> str:
+    """Return the URL called by the health check of one compose service."""
+    test = load_compose()["services"][service]["healthcheck"]["test"]
+    assert test[0] == "CMD"
+    match = HEALTH_URL.search(" ".join(test))
+    assert match is not None
+    return match.group(1)
+
+
+def test_compose_has_the_api_and_ui_services() -> None:
+    services = load_compose()["services"]
+    assert set(services) == {"api", "ui"}
+
+
+def test_every_compose_variable_exists_in_env_example() -> None:
+    used = set(COMPOSE_VARIABLE.findall(COMPOSE.read_text(encoding="utf-8")))
+    assert used, "compose.yaml should use at least one variable"
+    assert used <= set(env_example_values())
+
+
+def test_env_example_uses_the_fake_engines_and_no_secret() -> None:
+    values = env_example_values()
+    assert values["PIPELINE"] == "fake"
+    assert values["RETRIEVER"] == "fake"
+    for name, value in values.items():
+        if any(word in name for word in SECRET_WORDS):
+            assert value == "", f"{name} must stay empty in .env.example"
+
+
+def test_api_health_check_calls_a_real_api_route() -> None:
+    url = health_url("api")
+    assert url.startswith("http://127.0.0.1:8000/")
+    path = url.removeprefix("http://127.0.0.1:8000")
+    get_routes = {r.path for r in app.routes if isinstance(r, Route) and "GET" in (r.methods or ())}
+    assert path in get_routes
+
+
+def test_ui_health_check_calls_the_streamlit_health_route() -> None:
+    assert health_url("ui") == "http://127.0.0.1:8501/_stcore/health"
+
+
+@pytest.mark.parametrize("service", ["api", "ui"])
+def test_health_check_timings(service: str) -> None:
+    check = load_compose()["services"][service]["healthcheck"]
+    for key in ("interval", "timeout", "retries", "start_period"):
+        assert key in check
+
+
+def test_ui_waits_for_a_healthy_api_and_calls_it_by_service_name() -> None:
+    ui = load_compose()["services"]["ui"]
+    assert ui["depends_on"]["api"]["condition"] == "service_healthy"
+    assert ui["environment"]["API_URL"] == "http://api:8000"
+
+
+@pytest.mark.parametrize("service", ["api", "ui"])
+def test_ports_are_published_on_localhost_only(service: str) -> None:
+    ports = load_compose()["services"][service]["ports"]
+    assert ports
+    for port in ports:
+        assert str(port).startswith("127.0.0.1:")
+
+
+@pytest.mark.parametrize("service", ["api", "ui"])
+def test_env_file_is_optional(service: str) -> None:
+    # A fresh clone must start even before .env is created (Compose 2.24+).
+    assert load_compose()["services"][service]["env_file"] == [{"path": ".env", "required": False}]
+
+
+def test_dockerfile_base_image_is_pinned_to_a_patch_version() -> None:
+    lines = DOCKERFILE.read_text(encoding="utf-8").splitlines()
+    froms = [line.split()[1] for line in lines if line.startswith("FROM ")]
+    assert len(froms) == 1
+    # Example: python:3.12.16-slim-trixie (not "latest", not "3.12-slim").
+    assert re.fullmatch(r"python:3\.\d+\.\d+-slim-[a-z]+(@sha256:[0-9a-f]{64})?", froms[0])
+
+
+def test_dockerfile_runs_as_a_non_root_user() -> None:
+    lines = DOCKERFILE.read_text(encoding="utf-8").splitlines()
+    users = [line.split()[1] for line in lines if line.startswith("USER ")]
+    assert users, "the Dockerfile must switch to a normal user"
+    assert users[-1] not in {"root", "0"}
+
+
+def test_dockerfile_bakes_no_secret() -> None:
+    for line in DOCKERFILE.read_text(encoding="utf-8").splitlines():
+        if line.startswith(("ENV ", "ARG ")):
+            assert not any(word in line.upper() for word in SECRET_WORDS), line
+
+
+def test_dockerignore_keeps_venv_git_and_env_out() -> None:
+    entries = set(DOCKERIGNORE.read_text(encoding="utf-8").splitlines())
+    assert {".venv", ".git", ".env", ".env.*"} <= entries
