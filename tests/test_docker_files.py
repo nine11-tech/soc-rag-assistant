@@ -138,3 +138,9 @@ def test_dockerfile_bakes_no_secret() -> None:
 def test_dockerignore_keeps_venv_git_and_env_out() -> None:
     entries = set(DOCKERIGNORE.read_text(encoding="utf-8").splitlines())
     assert {".venv", ".git", ".env", ".env.*"} <= entries
+
+
+def test_dockerignore_excludes_secrets_in_every_folder() -> None:
+    # Without "**/" a .dockerignore pattern only matches at the repo root.
+    entries = set(DOCKERIGNORE.read_text(encoding="utf-8").splitlines())
+    assert {"**/.env", "**/*.pem"} <= entries
