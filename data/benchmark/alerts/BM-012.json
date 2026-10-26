@@ -1,0 +1,26 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "1"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-14T21:07:33Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-4099"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-14 21:07:33.000",
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "CommandLine": "schtasks /create /tn Maint /tr",
+        "User": null,
+        "ParentImage": null
+      }
+    }
+  }
+]

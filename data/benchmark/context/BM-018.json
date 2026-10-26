@@ -1,0 +1,12 @@
+{
+  "case_id": "BM-018",
+  "scenario": "SC-05",
+  "synthetic": true,
+  "sanitized": true,
+  "note": "Analyst-provided context. Not part of the log; must be cited as context, never as an observed fact.",
+  "provided_context": [
+    "Change applied through Group Policy (GPO) per the case file.",
+    "Change ticket CHG-2026-0042 (antivirus migration) referenced.",
+    "Change falls inside the declared maintenance window."
+  ]
+}

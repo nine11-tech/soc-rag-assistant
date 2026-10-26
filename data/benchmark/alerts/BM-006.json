@@ -1,0 +1,26 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "10"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-13T08:05:12Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-3002"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-13 08:05:12.000",
+        "SourceImage": "C:\\Program Files\\EDRVendor\\Agent\\edr-agent.exe",
+        "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+        "GrantedAccess": "0x1010",
+        "SourceUser": "NT AUTHORITY\\SYSTEM"
+      }
+    }
+  }
+]

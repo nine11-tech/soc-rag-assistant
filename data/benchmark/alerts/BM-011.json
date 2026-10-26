@@ -1,0 +1,26 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "1"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-14T15:55:02Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-4044"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-14 15:55:02.000",
+        "Image": "C:\\Windows\\System32\\schtasks.exe",
+        "CommandLine": "schtasks /create /tn UpdateCheck /tr C:\\ProgramData\\sample.exe /sc onlogon",
+        "User": "CORP\\admin",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+      }
+    }
+  }
+]

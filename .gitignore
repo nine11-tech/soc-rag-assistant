@@ -58,3 +58,5 @@ data/index/**
 
 # Claude Code personal context (not shared)
 CLAUDE.local.md
+
+!data/benchmark/*.jsonl
