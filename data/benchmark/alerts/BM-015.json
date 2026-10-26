@@ -1,0 +1,28 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "3"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-15T17:44:20Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-5080"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-15 17:44:20.000",
+        "Image": "C:\\Windows\\System32\\svchost.exe",
+        "User": null,
+        "Protocol": "tcp",
+        "Initiated": "true",
+        "DestinationIp": "192.0.2.25",
+        "DestinationPort": "3389"
+      }
+    }
+  }
+]
