@@ -65,11 +65,10 @@ def test_valid_fixture_is_analyzed() -> None:
 def test_facts_keep_his_field_names_and_exact_values() -> None:
     alert = fixture("valid")
     facts = {f["field"]: f["value"] for f in analyze(alert).json()["observed_facts"]}
-    assert list(facts) == normalized.schema_field_paths()  # every field, in his order
+    assert list(facts) == [path for path, _ in normalized.present_fields(alert)]
     assert facts["command_line"] == alert["command_line"]
     assert facts["time"] == alert["time"]  # as sent, not reformatted
-    assert facts["network.destination_port"] == "443"
-    assert facts["network.initiated"] == "true"
+    assert facts["parent_command_line"] == alert["parent_command_line"]
     assert "CommandLine" not in facts and "Image" not in facts  # no Sysmon names
 
 
@@ -79,10 +78,7 @@ def test_incomplete_fixture_abstains_and_lists_his_missing_fields() -> None:
     report = response.json()
     assert report["abstained"] is True and report["hypotheses"] == [] and report["sources"] == []
     expected = ", ".join(normalized.missing_fields(fixture("incomplete")))
-    assert expected == (
-        "user, target_image, parent_image, parent_command_line, command_line, "
-        "granted_access, call_trace, network"
-    )
+    assert expected == "user, target_image, granted_access, call_trace"
     item = report["missing_evidence"][-1]
     assert item["en"] == f"Fields missing from the normalized alert: {expected}"
     assert item["fr"] == f"Champs absents de l'alerte normalisée : {expected}"
@@ -137,9 +133,9 @@ def test_valid_fixture_is_searched_with_his_names() -> None:
     data = response.json()
     assert data["query_used"].startswith("image: C:\\Windows\\System32\\WindowsPowerShell")
     assert "command_line: powershell.exe -NoProfile -File" in data["query_used"]
-    assert "network.destination_port: 443" in data["query_used"]
+    assert "parent_image: C:\\Windows\\explorer.exe" in data["query_used"]
     ids = [r["id"] for r in data["results"]]
-    assert ids[0] == "T1059.001" and "T1071.001" in ids  # port 443 matches web protocols
+    assert ids == ["T1059.001"]
 
 
 def test_report_sources_are_found_by_retrieve_for_the_valid_fixture() -> None:
@@ -192,7 +188,8 @@ def test_mapping_lets_the_old_rules_read_a_normalized_alert() -> None:
     assert flat["Image"].endswith("powershell.exe") and flat["CommandLine"].startswith(
         "powershell.exe"
     )
-    assert flat["DestinationPort"] == 443 and "network" not in flat
+    assert flat["ParentCommandLine"] == "C:\\Windows\\explorer.exe"
+    assert "network" not in flat
 
 
 def test_pipeline_interface_keeps_its_default_source() -> None:

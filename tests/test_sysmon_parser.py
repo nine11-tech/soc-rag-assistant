@@ -53,17 +53,7 @@ def test_incomplete_event_is_accepted_and_reports_missing_values() -> None:
     result = parse_sysmon_event(load_payload("incomplete.json"))
 
     assert result.alert.completeness is AlertCompleteness.INCOMPLETE
-    assert result.alert.missing_fields == (
-        "user",
-        "image",
-        "target_image",
-        "parent_image",
-        "parent_command_line",
-        "command_line",
-        "granted_access",
-        "call_trace",
-        "network",
-    )
+    assert result.alert.missing_fields == ("user",)
 
 
 def test_event_data_is_preserved_including_status_and_target_fields() -> None:
@@ -78,6 +68,7 @@ def test_event_data_is_preserved_including_status_and_target_fields() -> None:
     assert result.alert.target_image == target_image
     assert result.alert.granted_access == "0x1010"
     assert result.alert.call_trace == "synthetic-module+0x1234"
+    assert result.alert.completeness is AlertCompleteness.COMPLETE
 
 
 def test_xml_converted_data_list_is_supported() -> None:

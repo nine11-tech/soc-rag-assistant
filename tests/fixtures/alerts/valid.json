@@ -4,19 +4,7 @@
   "time": "2026-10-19T14:20:31Z",
   "event_id": 1,
   "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-  "target_image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
   "parent_image": "C:\\Windows\\explorer.exe",
   "parent_command_line": "C:\\Windows\\explorer.exe",
-  "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1",
-  "granted_access": "0x1410",
-  "call_trace": "synthetic-module+0x1234",
-  "network": {
-    "source_ip": "192.0.2.10",
-    "source_port": 49832,
-    "destination_ip": "198.51.100.25",
-    "destination_port": 443,
-    "destination_hostname": "updates.example.test",
-    "protocol": "tcp",
-    "initiated": true
-  }
+  "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1"
 }
