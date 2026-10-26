@@ -70,7 +70,7 @@ def test_index_dir_rejects_unsafe_versions() -> None:
             paths.index_dir(bad)
 
 
-def test_gitignore_keeps_manifests_and_active_pointer() -> None:
+def test_gitignore_keeps_manifests_and_licence_only() -> None:
     patterns = {
         line.strip()
         for line in (paths.ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
@@ -84,5 +84,6 @@ def test_gitignore_keeps_manifests_and_active_pointer() -> None:
         "data/index/**",
         "!data/sources/**/manifest.yml",
         "!data/sources/**/LICENSE",
-        "!data/index/ACTIVE.json",
     } <= patterns
+    # The active pointer is generated locally: never re-include it in Git.
+    assert "!data/index/ACTIVE.json" not in patterns

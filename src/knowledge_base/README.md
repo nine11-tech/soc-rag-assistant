@@ -62,9 +62,9 @@ python -m knowledge_base.indexing --dry-run
 python -m knowledge_base.indexing
 ```
 
-The first run downloads the local MiniLM ONNX model (~80 MB) into Chroma's cache. No API key or network call is needed at query time. Run `scripts/fetch_sources.py`, `python -m knowledge_base` and `python -m knowledge_base.sigma` first.
+The first run downloads the local MiniLM ONNX model (~80 MB) into Chroma's cache. No API key or network call is needed at query time. On a fresh clone no active index exists yet: run `scripts/fetch_sources.py`, `python -m knowledge_base`, `python -m knowledge_base.sigma` and then `python -m knowledge_base.indexing`. The build creates `data/index/ACTIVE.json`; it is generated locally and never committed.
 
-Generated artifacts (all git-ignored except the active pointer):
+Generated artifacts (all git-ignored, including the active pointer):
 
 | Path | Content |
 | --- | --- |
@@ -72,7 +72,7 @@ Generated artifacts (all git-ignored except the active pointer):
 | `data/chunks/sigma_chunks.jsonl` | Canonical Sigma chunks with detection logic. |
 | `data/index/<index-version>/manifest.json` | Index version, sources, embedding model, counts, token stats, smoke-test results, previous pointer. |
 | `data/index/<index-version>/chroma/` | Persistent ChromaDB storage for that version. |
-| `data/index/ACTIVE.json` | Committed pointer to the active index version. |
+| `data/index/ACTIVE.json` | Local pointer to the active index version; created by the build, absent before the first build. |
 
 Useful flags: `--attack-input PATH`, `--sigma-input PATH`, `--attack-chunks-output PATH`, `--sigma-chunks-output PATH`, `--index-root PATH`, `--active-index PATH`, `--index-version ID`, `--collection NAME`, `--top-k N`, `--embedding-batch-size N`, `--skip-smoke`, and `--smoke-queries PATH`.
 

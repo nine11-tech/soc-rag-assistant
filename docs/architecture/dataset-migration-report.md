@@ -4,8 +4,8 @@
 | --- | --- |
 | Date | 2026-10-26 |
 | Branche | `feature/dataset-layout-v2` (contient S2-10 et S2-11, remplace leurs PR) |
-| Statut | Implémentée et vérifiée ; branche poussée ; PR vers `dev` à ouvrir (auth API GitHub requise) |
-| Index actif | `idx-aad2587e22047acd` (`data/index/ACTIVE.json`) |
+| Statut | Implémentée et vérifiée ; branche poussée ; PR #83 ouverte vers `dev` ; `ACTIVE.json` généré localement (hors Git) |
+| Index actif | `idx-aad2587e22047acd` (pointeur local `data/index/ACTIVE.json`, généré) |
 
 ## 1. Résultat
 
@@ -34,7 +34,7 @@ data/
 │   ├── attack_chunks.jsonl               (1 994 lignes, ignoré)
 │   └── sigma_chunks.jsonl                (41 lignes, ignoré)
 ├── index/
-│   ├── ACTIVE.json                       (versionné)
+│   ├── ACTIVE.json                       (généré localement, ignoré)
 │   └── idx-aad2587e22047acd/
 │       ├── manifest.json                 (ignoré)
 │       └── chroma/                       (2 035 vecteurs, ignoré)
@@ -86,17 +86,17 @@ sélection, `content_completeness: full` et `rule_content_sha256` non nul.
   révision complète et l'URL restent dans les métadonnées du chunk.
 - Les plateformes ATT&CK ne sont pas exportées par S2-06 ; aucun filtre par
   plateforme.
-- Les artefacts bruts, les chunks et les index restent hors Git ; `ACTIVE.json`
-  pointe une version qui doit être reconstruite localement.
+- Les artefacts bruts, les chunks, les index et `ACTIVE.json` restent hors Git ;
+  un clone neuf doit télécharger les sources et construire l'index localement
+  avant qu'un index actif n'existe.
 - Python 3.14 a été utilisé localement ; la référence projet reste 3.12.
 - La branche `feature/dataset-layout-v2` a été poussée sur `origin` le
-  2026-10-26. La création de la PR vers `dev` et la fermeture de la PR S2-11
-  comme remplacée nécessitent une authentification API GitHub (token ou `gh`),
-  absente de cet environnement.
+  2026-10-26. La PR #83 vers `dev` est ouverte ; les PR #77 (S2-10) et #78
+  (S2-11) sont fermées comme remplacées.
 
 ## 7. Rollback
 
-1. `data/index/ACTIVE.json` pointe la version active.
+1. `data/index/ACTIVE.json` (généré localement) pointe la version active.
 2. Les versions précédentes de `data/index/` restent en lecture.
 3. L'ancien index `data/processed/chroma/` et les sources `data/external/` sont
    conservés.

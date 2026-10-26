@@ -35,7 +35,7 @@ des 20 alertes, ni un moteur d'évaluation Sigma.
 | D-01 | **Découper la logique Sigma aux frontières de sélections/filtres**, en répétant l'en-tête et la ligne `condition` dans chaque partie. Le build échoue si une seule sélection dépasse la fenêtre du modèle. | Amendement de `knowledge-index.md` §3.2 et §5.3. La logique n'est jamais tronquée. |
 | D-02 | **Télécharger et vérifier les cinq YAML Sigma**, sans les committer. Seuls le manifeste et la licence DRL-1.1 sont versionnés. | Script de fetch avec URLs et SHA-256 épinglés ; pas de `git clone`. |
 | D-03 | **Catalogue stable + manifestes versionnés** : `data/manifest.yml` reste le catalogue, les manifestes de version vivent sous `data/sources/<source>/<version>/`. | Une seule source de vérité par version, pas de duplication. |
-| D-04 | **Un répertoire d'index par version + `data/index/ACTIVE.json`**. Build dans un répertoire temporaire, vérification, puis renommage atomique. | Snapshots isolés et rollback par pointeur. |
+| D-04 | **Un répertoire d'index par version + un pointeur local `data/index/ACTIVE.json`** (généré, ignoré). Build dans un répertoire temporaire, vérification, puis renommage atomique. | Snapshots isolés et rollback par pointeur. |
 | D-05 | **Schéma v2** pour les chunks et le manifeste Sigma. | Ajout de `detection`, `references`, `tags`, `falsepositives`, `description`, `author`, `rule_content_sha256` ; rupture assumée, aucun consommateur externe. |
 | D-06 | **Version d'index adressée par contenu**, pas par horodatage. | Deux builds des mêmes entrées produisent le même `index_version` et la même collection. |
 
@@ -94,8 +94,8 @@ data/
 ├── chunks/                            # généré, IGNORÉ
 │   ├── attack_chunks.jsonl
 │   └── sigma_chunks.jsonl
-├── index/                             # généré, IGNORÉ sauf ACTIVE.json
-│   ├── ACTIVE.json                    # COMMITTÉ : pointeur vers la version active
+├── index/                             # généré, entièrement IGNORÉ
+│   ├── ACTIVE.json                    # généré localement : pointeur vers la version active
 │   └── <index-version>/
 │       ├── manifest.json
 │       └── chroma/
@@ -110,7 +110,7 @@ data/
 | `data/processed/mitre_enterprise_active.jsonl` | `data/normalized/mitre/techniques.jsonl` |
 | `data/sigma/manifest.yml` | `data/sources/sigma/<commit>/manifest.yml` (pointeur dans le catalogue) |
 | `data/processed/knowledge_chunks.jsonl` | `data/chunks/attack_chunks.jsonl` + `data/chunks/sigma_chunks.jsonl` |
-| `data/processed/knowledge_index_manifest.json` | `data/index/<index-version>/manifest.json` + `data/index/ACTIVE.json` |
+| `data/processed/knowledge_index_manifest.json` | `data/index/<index-version>/manifest.json` + `data/index/ACTIVE.json` (généré) |
 | `data/processed/chroma/` | `data/index/<index-version>/chroma/` |
 | `data/indexing/smoke_queries.yml` | inchangé |
 
@@ -183,8 +183,8 @@ revue projet. Aucun ne remplace l'autre.
 
 - Centraliser les chemins dans un module unique ; conserver des alias explicites
   pour les anciens chemins pendant la migration.
-- Mettre à jour `.gitignore` (sources brutes et index ignorés ; manifestes,
-  licence et `ACTIVE.json` versionnés).
+- Mettre à jour `.gitignore` (sources brutes et index ignorés ; manifestes et
+  licence versionnés ; `ACTIVE.json` généré localement, hors Git).
 - Tests de chemins et `git check-ignore`.
 
 **Critère de sortie** : aucun comportement modifié, tests verts.

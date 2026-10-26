@@ -327,9 +327,11 @@ Règles :
 | Chunks Sigma | `data/chunks/sigma_chunks.jsonl` | Non (généré) | Logique de détection incluse. |
 | Manifeste d'index | `data/index/<index-version>/manifest.json` | Non (généré) | `index_version`, sources, modèle, comptes, smoke tests, pointeur précédent. |
 | Index vectoriel | `data/index/<index-version>/chroma/` | Non | ChromaDB de la version. |
-| Pointeur actif | `data/index/ACTIVE.json` | Oui | Version active pour le rollback et la reproductibilité. |
+| Pointeur actif | `data/index/ACTIVE.json` | Non (généré localement) | Version active pour le rollback et la reproductibilité ; créé par le build, absent avant le premier build. |
 
 Ordre de sérialisation : `chunk_type`, puis `document_id` (ordre lexical pour ATT&CK, `scenario_id` puis `document_id` pour Sigma), puis `chunk_part`. Les clés JSON sont triées, l'encodage est UTF-8 et les fins de ligne sont `\n`. Le build est atomique : l'index est construit dans un répertoire temporaire puis renommé ; `ACTIVE.json` n'est mis à jour qu'après les smoke tests.
+
+Sur un clone neuf, `ACTIVE.json` n'existe pas encore et aucun index actif n'est disponible : télécharger les sources puis construire l'index local (voir [`data/README.md`](../../data/README.md)).
 
 Le schéma JSON formel est [`docs/schemas/knowledge-chunk.schema.json`](../schemas/knowledge-chunk.schema.json), version 2.
 

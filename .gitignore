@@ -46,10 +46,11 @@ data/normalized/**/*.jsonl
 data/chunks/**/*.jsonl
 data/index/**
 
-# Keep the reproducible manifests, licence and active pointer
+# Keep the reproducible manifests and licence. The active index pointer is
+# generated locally by the build and must stay out of Git: a fresh clone has
+# no index until the user fetches the sources and builds it.
 !data/sources/**/manifest.yml
 !data/sources/**/LICENSE
-!data/index/ACTIVE.json
 
 # Outils et système
 .DS_Store

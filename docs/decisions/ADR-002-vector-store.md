@@ -29,7 +29,7 @@ Contraintes observées dans l'environnement de développement :
 - Embeddings **précalculés** et fournis à Chroma ; Chroma ne calcule pas les vecteurs.
 - Les métadonnées scalaires restent filtrables ; les listes et objets (tactiques, logsource, champs, limitations) sont sérialisés en JSON dans les métadonnées pour ne perdre aucune provenance.
 - Chaque build écrit `data/index/<index-version>/manifest.json` et `data/index/<index-version>/chroma/`.
-- `data/index/ACTIVE.json` est le **pointeur actif** : il nomme la version, le répertoire, la collection et le statut.
+- `data/index/ACTIVE.json` est le **pointeur actif**, généré localement par le build et ignoré par Git : il nomme la version, le répertoire, la collection et le statut.
 - L'`index_version` est **adressé par contenu** (hash des chunks, sources, schéma et configuration d'embedding), pas par horodatage.
 - Un build écrit dans `data/index/.tmp-*`, exécute les smoke tests, puis renomme le répertoire et remplace `ACTIVE.json` atomiquement. Les versions précédentes restent en lecture pour rollback.
 
@@ -68,14 +68,15 @@ Contraintes observées dans l'environnement de développement :
 
 - Le build du 2026-10-26 produit **2 035 chunks** : 1 994 parties ATT&CK et 41 parties Sigma (SC-01 4, SC-02 14, SC-03 5, SC-04 3, SC-05 15). Les comptes exacts et les statistiques de tokens sont dans le manifeste, pas figés dans l'ADR.
 - Le premier build télécharge le modèle (~80 Mo) ; le build complet a pris environ 3 minutes de CPU dans l'environnement de développement.
-- Les artefacts (`data/sources/`, `data/normalized/`, `data/chunks/`, `data/index/<version>/`) restent **hors Git** ; seuls le code, les schémas, les manifestes, `ACTIVE.json`, les requêtes de smoke test et la documentation sont versionnés.
+- Les artefacts (`data/sources/`, `data/normalized/`, `data/chunks/`, `data/index/<version>/`) et le pointeur `ACTIVE.json` restent **hors Git** ; seuls le code, les schémas, les manifestes, les requêtes de smoke test et la documentation sont versionnés.
+- Sur un clone neuf, aucun index actif n'existe : exécuter `scripts/fetch_sources.py`, les deux normalisations puis `python -m knowledge_base.indexing` pour créer l'index et `ACTIVE.json`.
 - Un changement de modèle, de tokenizer, de schéma de chunk ou de version de source impose un nouvel `index_version` et une ré-embedding complète. Les résultats de benchmark ne sont comparables qu'à versions identiques, conformément à [knowledge-index.md](../architecture/knowledge-index.md) §8.4.
 - Aucun contrôle d'accès, service API ou interface n'est fourni. L'index est local et mono-utilisateur ; le moindre privilège reste à concevoir pour les tickets suivants.
 - Les cinq règles Sigma sont indexées en `full`, avec leur logique de détection, leurs faux positifs et leurs références.
 
 ## 6. Validation S2-11
 
-Le build réel et les smoke tests sont consignés dans `data/index/idx-aad2587e22047acd/manifest.json` (généré, non versionné) et pointés par `data/index/ACTIVE.json`. Au 2026-10-26 :
+Le build réel et les smoke tests sont consignés dans `data/index/idx-aad2587e22047acd/manifest.json` (généré, non versionné) et pointés par `data/index/ACTIVE.json` (généré localement). Au 2026-10-26 :
 
 - 16/16 requêtes passent : 5 techniques ATT&CK, 5 règles Sigma, 5 requêtes de logique de détection Sigma et 1 contrôle négatif ;
 - chaque correspondance attendue expose une provenance complète, `content_completeness: full` et `rule_content_sha256` ;
