@@ -192,14 +192,12 @@ This pass status would attest only to the stated metric on this benchmark. It wo
 
 This protocol follows the claim verdicts and distinctions in `annotation-guide.md` v0.1 and the proposed metrics and strict threshold in `protocole-evaluation.md`. The benchmark README defines the 20-case dataset and status vocabulary; `gold-v1.jsonl` provides per-case expected conclusions, evidence, context, limitations, and pending SecOps review fields. Pilot annotations and their report/register are in `docs/evaluation/pilots/`.
 
-The following decisions remain open in the S2-08 arbitration register and are **not represented here as approved**:
+Khalid's SecOps guidance for the S2-08 pilot decisions is recorded in `pilots/arbitration-register.md`. It separates synthetic scenario labels from evidence-bounded conclusions and permits behavior-supported MITRE mappings independently of malicious intent. Pilot double review and gold approvals remain pending. The following protocol decisions are **not approved**:
 
-- Whether benchmark status labels (notably BM-001 `malicious`) describe the synthetic scenario class separately from the strongest conclusion an assistant may make from exposed evidence.
-- Whether MITRE allow/deny lists encode observable behavior or only adversarial behavior, including the BM-001/BM-002 `T1059.001` inconsistency.
 - The final treatment of unresolved D claims for acceptance. The current ATT&CK/Sigma provenance pins are declared in `data/manifest.yml` and `data/sigma/manifest.yml`; do not imply that checks recorded there were rerun for a future evaluation unless they were.
 - Approval of the claim-level operational definition, strict threshold interpretation, and any additional target such as completeness.
 
-Until real review and approval, S2-08 arbitration, gold review, and protocol approval remain pending. No model evaluation result or compliance claim is made in this document.
+Until real pilot double review, individual gold review, and protocol approval, these materials remain drafts. No model evaluation result or compliance claim is made in this document.
 
 ## 12. S2-14 checklist
 
