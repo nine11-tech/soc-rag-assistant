@@ -337,7 +337,8 @@ def test_real_selected_rules_normalize() -> None:
     selection = yaml.safe_load(paths.LEGACY_SIGMA_MANIFEST.read_text(encoding="utf-8"))
     revision = selection["source"]["revision"]
     source_dir = paths.sigma_source_dir(revision)
-    if not source_dir.is_dir():
+    rule_files = [source_dir / rule["source_path"] for rule in selection["rules"]]
+    if not any(rule_file.is_file() for rule_file in rule_files):
         pytest.skip("pinned Sigma sources not fetched; run scripts/fetch_sources.py")
 
     records = normalize_source(
