@@ -114,7 +114,7 @@ Invoke-RestMethod http://127.0.0.1:8501/_stcore/health  # ok
 docker compose down -v
 ```
 
-Dans Compose, l'interface appelle l'API par `API_URL=http://api:8000` ; les ports ne sont publiés que sur `127.0.0.1`. La base vectorielle n'est pas encore choisie (ChromaDB ou Qdrant) : un emplacement commenté l'attend dans `compose.yaml`. Le workflow GitHub Actions `.github/workflows/docker-compose.yml` refait ces étapes à chaque PR vers `dev`.
+Dans Compose, l'interface appelle l'API par `API_URL=http://api:8000` ; les ports ne sont publiés que sur `127.0.0.1`. L'index vectoriel est ChromaDB **embarqué** dans le processus Python ([ADR-002](docs/decisions/ADR-002-vector-store.md)) : pas de service séparé dans `compose.yaml`. L'API ne l'utilise pas encore (`RETRIEVER=fake`) ; le montage de `data/index` viendra avec le vrai retriever (S3-08). Le workflow GitHub Actions `.github/workflows/docker-compose.yml` refait ces étapes à chaque PR vers `dev`.
 
 **Windows sans virtualisation.** Si la virtualisation est désactivée dans le BIOS, ni Docker Desktop ni WSL2 ne peuvent fonctionner. Utiliser alors la méthode avec l'environnement virtuel ci-dessus (même code, mêmes ports) ; la preuve que l'image démarre est donnée par le workflow GitHub Actions. Les tests `tests/test_docker_files.py` vérifient les fichiers Docker sans Docker.
 
