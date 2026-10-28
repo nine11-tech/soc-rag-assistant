@@ -9,8 +9,11 @@ description = "Tier-1 SOC assistant grounded in MITRE ATT&CK and Sigma"
 readme = "README.md"
 requires-python = ">=3.11,<3.15"
 dependencies = [
+  "chromadb==1.5.9",
+  "jsonschema==4.25.1",
   "pydantic==2.14.1",
   "PyYAML==6.0.2",
+  "tokenizers==0.23.3",
 ]
 
 [project.optional-dependencies]
@@ -60,3 +63,7 @@ warn_return_any = true
 warn_unreachable = true
 warn_unused_configs = true
 warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["chromadb.*", "tokenizers.*"]
+ignore_missing_imports = true

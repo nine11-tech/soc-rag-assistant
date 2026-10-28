@@ -9,8 +9,10 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
+from knowledge_base import paths
+
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST_PATH = ROOT / "data" / "sigma" / "manifest.yml"
+MANIFEST_PATH = paths.LEGACY_SIGMA_MANIFEST
 SCHEMA_PATH = ROOT / "docs" / "schemas" / "sigma-rule-manifest.schema.json"
 SIGMA_REVISION = "f083329893e4f44869bf7d283c7aa001ad86a0cd"
 

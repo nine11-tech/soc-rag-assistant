@@ -8,11 +8,13 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
+from knowledge_base import paths
 from knowledge_base.ingest import (
     IngestionError,
     load_manifest_source,
@@ -163,7 +165,7 @@ class NormalizeAttackPatternsTests(unittest.TestCase):
 
 class ManifestTests(unittest.TestCase):
     def test_manifest_parses_and_matches_json_schema(self) -> None:
-        manifest_path = ROOT / "data/manifest.yml"
+        manifest_path = paths.SOURCE_CATALOG
         manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
         schema = json.loads(
             (ROOT / "docs/schemas/data-manifest.schema.json").read_text(encoding="utf-8")
@@ -171,8 +173,8 @@ class ManifestTests(unittest.TestCase):
         Draft202012Validator(schema, format_checker=FormatChecker()).validate(manifest)
         source, input_path, output_path = load_manifest_source(manifest_path)
         self.assertEqual(source["source_id"], "mitre_attack_enterprise")
-        self.assertEqual(input_path, ROOT / "data/external/mitre/enterprise-attack-v20.0.json")
-        self.assertEqual(output_path, ROOT / "data/processed/mitre_enterprise_active.jsonl")
+        self.assertEqual(input_path, paths.MITRE_SOURCE)
+        self.assertEqual(output_path, paths.NORMALIZED_MITRE)
 
 
 class VerifySourceChecksumTests(unittest.TestCase):
@@ -195,7 +197,7 @@ class VerifySourceChecksumTests(unittest.TestCase):
             )
 
     def test_rejects_missing_or_malformed_checksum_metadata(self) -> None:
-        invalid_sources = (
+        invalid_sources: tuple[dict[str, Any], ...] = (
             {},
             {"checksum": None},
             {"checksum": {}},
@@ -206,11 +208,13 @@ class VerifySourceChecksumTests(unittest.TestCase):
                 verify_source_checksum(source, self.input_path)
 
     def test_reports_source_file_read_failure(self) -> None:
-        with patch.object(Path, "open", side_effect=OSError("permission denied")):
-            with self.assertRaisesRegex(IngestionError, "Cannot checksum.*permission denied"):
-                verify_source_checksum(
-                    {"checksum": {"official_release_asset_digest": self.digest}}, self.input_path
-                )
+        with (
+            patch.object(Path, "open", side_effect=OSError("permission denied")),
+            self.assertRaisesRegex(IngestionError, "Cannot checksum.*permission denied"),
+        ):
+            verify_source_checksum(
+                {"checksum": {"official_release_asset_digest": self.digest}}, self.input_path
+            )
 
 
 if __name__ == "__main__":

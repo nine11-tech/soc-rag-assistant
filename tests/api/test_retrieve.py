@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Never
 
-import httpx
+import httpx2
 import pytest
 import yaml
 from fastapi.testclient import TestClient
@@ -42,7 +42,7 @@ def retrieve(body: Any) -> dict[str, Any]:
     return result
 
 
-def assert_error(response: httpx.Response, status: int, code: str) -> None:
+def assert_error(response: httpx2.Response, status: int, code: str) -> None:
     assert response.status_code == status, response.text
     body = response.json()
     assert set(body) == {"error"} and body["error"]["code"] == code
