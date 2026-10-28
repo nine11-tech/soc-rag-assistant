@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nine11-tech/soc-rag-assistant/blob/main/docs/schemas/data-manifest.schema.json",
+  "title": "SOC Assistant data source manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest_schema_version", "manifest_date", "project", "policy", "sources", "pipeline"],
+  "properties": {
+    "manifest_schema_version": {"const": 1},
+    "manifest_date": {"type": "string", "format": "date"},
+    "project": {"type": "string", "minLength": 1},
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["raw_external_datasets_committed_to_git", "sensitive_or_production_telemetry_committed_to_git", "normalized_exports_default_path", "normalized_exports_committed_to_git"],
+      "properties": {
+        "raw_external_datasets_committed_to_git": {"type": "boolean"},
+        "sensitive_or_production_telemetry_committed_to_git": {"type": "boolean"},
+        "normalized_exports_default_path": {"type": "string"},
+        "normalized_exports_committed_to_git": {"type": "boolean"}
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_id", "descriptive_name", "official_repository_url", "official_dataset_url", "dataset_type", "intended_use", "version", "source_revision", "retrieval_date", "provenance", "license", "expected_format", "scope_and_filtering", "expected_local_storage_path", "checksum", "verification_status", "verification_notes", "may_commit_to_git", "security_privacy_constraints"],
+        "properties": {
+          "source_id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+          "descriptive_name": {"type": "string", "minLength": 1},
+          "official_repository_url": {"type": ["string", "null"], "format": "uri"},
+          "official_dataset_url": {"type": ["string", "null"], "format": "uri"},
+          "pinned_raw_url": {"type": "string", "format": "uri"},
+          "dataset_type": {"type": "string", "minLength": 1},
+          "intended_use": {"type": "string", "minLength": 1},
+          "version": {"type": ["string", "null"]},
+          "source_revision": {"type": ["string", "null"]},
+          "retrieval_date": {"type": ["string", "null"]},
+          "provenance": {"type": "array", "items": {"type": "string", "format": "uri"}},
+          "license": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["identifier", "spdx_identifier", "url", "redistribution_restrictions"],
+            "properties": {
+              "identifier": {"type": "string", "minLength": 1},
+              "spdx_identifier": {"type": ["string", "null"]},
+              "url": {"type": ["string", "null"], "format": "uri"},
+              "redistribution_restrictions": {"type": "string", "minLength": 1}
+            }
+          },
+          "expected_format": {"type": "string", "minLength": 1},
+          "scope_and_filtering": {"type": "string", "minLength": 1},
+          "expected_local_storage_path": {"type": "string", "minLength": 1},
+          "version_manifest": {"type": "string", "minLength": 1},
+          "checksum": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["algorithm", "locally_downloaded_artifact_digest", "locally_verified"],
+            "properties": {
+              "algorithm": {"const": "SHA-256"},
+              "official_release_asset_digest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+              "locally_downloaded_artifact_digest": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+              "locally_verified": {"type": "boolean"},
+              "retrieval_path": {"type": "string"}
+            }
+          },
+          "verification_status": {"type": "string", "minLength": 1},
+          "verification_notes": {"type": "string", "minLength": 1},
+          "may_commit_to_git": {"type": "boolean"},
+          "security_privacy_constraints": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "pipeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mitre_source_id", "default_exclude_revoked", "default_exclude_deprecated", "normalized_output_path", "normalized_output_schema", "sigma_normalized_output_path", "sigma_normalized_output_schema", "raw_source_storage_is_gitignored"],
+      "properties": {
+        "mitre_source_id": {"type": "string"},
+        "default_exclude_revoked": {"type": "boolean"},
+        "default_exclude_deprecated": {"type": "boolean"},
+        "normalized_output_path": {"type": "string"},
+        "normalized_output_schema": {"type": "string"},
+        "sigma_normalized_output_path": {"type": "string"},
+        "sigma_normalized_output_schema": {"type": "string"},
+        "raw_source_storage_is_gitignored": {"type": "boolean"}
+      }
+    }
+  }
+}

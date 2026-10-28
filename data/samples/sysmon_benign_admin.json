@@ -1,0 +1,22 @@
+{
+  "source": "sysmon",
+  "language": "both",
+  "alert": {
+    "_comment": "SYNTHETIC alert for tests and demos. Benign admin activity, fake host and user.",
+    "EventID": 1,
+    "Channel": "Microsoft-Windows-Sysmon/Operational",
+    "UtcTime": "2026-10-01 14:02:07.118",
+    "Computer": "SRV-LAB-001.lab.local",
+    "ProcessGuid": "{00000000-0000-0000-0000-000000000002}",
+    "ProcessId": 2244,
+    "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "CommandLine": "powershell.exe -NoProfile -File C:\\Scripts\\Get-DiskReport.ps1",
+    "CurrentDirectory": "C:\\Scripts\\",
+    "User": "LAB\\adm-it01",
+    "IntegrityLevel": "High",
+    "Hashes": "SHA256=1111111111111111111111111111111111111111111111111111111111111111",
+    "ParentProcessId": 1308,
+    "ParentImage": "C:\\Windows\\System32\\svchost.exe",
+    "ParentCommandLine": "C:\\Windows\\system32\\svchost.exe -k netsvcs -p -s Schedule"
+  }
+}

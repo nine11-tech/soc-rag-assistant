@@ -1,0 +1,28 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "1"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-12T09:14:22Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-1021"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-12 09:14:22.000",
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "powershell.exe -NoProfile -EncodedCommand <synthetic_b64>",
+        "User": "CORP\\j.doe",
+        "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+        "IntegrityLevel": "Medium",
+        "Hashes": "SHA256=<synthetic>"
+      }
+    }
+  }
+]

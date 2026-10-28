@@ -4,7 +4,92 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 ## État du projet
 
-**Sprint 1 — Phase 1 : Security Understanding / cadrage uniquement.** Ce dépôt contient la structure de collaboration et les documents de conception initiaux. Aucun pipeline RAG, service API, modèle, dépendance applicative ou jeu de données privé n'est installé ou implémenté à ce stade.
+**Sprint 2 — préparation des données / fondation de la base de connaissances.** Le dépôt conserve le cadrage de Sprint 1, ajoute le schéma Pydantic d'alerte normalisée et son parseur Sysmon (`S2-03`/`S2-04`), ainsi qu'une ADR, un manifeste versionné des sources et un normaliseur hors ligne du corpus ATT&CK Enterprise en JSONL (`S2-01`/`S2-02`/`S2-06`), le contrat de découpage et de métadonnées (`S2-10`), puis un index de connaissances ChromaDB avec embeddings MiniLM locaux et smoke tests de récupération (`S2-11`).
+
+**Pipeline de données (dataset v2) :** les sources brutes sont téléchargées et vérifiées par `scripts/fetch_sources.py` sous `data/sources/`, normalisées en JSONL (`python -m knowledge_base`, `python -m knowledge_base.sigma`), découpées en chunks ATT&CK/Sigma (`data/chunks/`) puis indexées dans ChromaDB versionné (`data/index/`). Le pointeur `ACTIVE.json` est **généré localement** par le build et n'est jamais versionné : sur un clone neuf, exécuter `python scripts/fetch_sources.py`, `python -m knowledge_base`, `python -m knowledge_base.sigma` puis `python -m knowledge_base.indexing` avant qu'un index actif n'existe. Au 2026-10-26 : 706 records ATT&CK, 5 règles Sigma `full`, 2 035 chunks/vecteurs et 16/16 smoke tests. Voir [le plan de migration](docs/architecture/dataset-layout-migration.md) et [le rapport](docs/architecture/dataset-migration-report.md).
+
+**API et interface (mock-first, équipe Integration & Dev) :** un squelette FastAPI avec des moteurs **factices** est disponible dans `src/api/`, et une interface Streamlit dans `src/ui/`. Le pipeline factice choisit un rapport modèle par des règles simples sur les champs de l'alerte (`Image`, `ParentImage`, `CommandLine`, `TargetImage`, `GrantedAccess`, `CallTrace`) : accès à lsass.exe par un processus non système (Sysmon Event ID 10) → `T1003.001` confiance faible, à investiguer (accès observé, dump non confirmé) ; PowerShell lancé par Office ou encodé → `T1059.001` confiance moyenne ; script d'administration lancé par le Planificateur de tâches → confiance faible, activité probablement légitime ; autre alerte → abstention motivée. Ce n'est **pas** une analyse réelle (aucun LLM, et la base de connaissances S2-11 n'est pas encore branchée au pipeline).
+
+## Lancer l'API (How to run the API)
+
+Prérequis : Python 3.11+ (testé avec 3.12). Commandes Windows PowerShell, à exécuter depuis la racine du dépôt :
+
+```powershell
+# 1. Créer et activer l'environnement virtuel
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+# (si l'activation est bloquée : Set-ExecutionPolicy -Scope CurrentUser RemoteSigned)
+
+# 2. Installer les dépendances épinglées (requirements-dev.txt : outils de test des données)
+pip install -r requirements.txt -r requirements-dev.txt
+#    puis installer le projet une fois (src/ devient la racine des imports : api, ui, ingestion…)
+pip install -e .
+
+# 3. Lancer l'API (moteurs factices par défaut : PIPELINE=fake, RETRIEVER=fake)
+$env:PIPELINE = "fake"
+$env:RETRIEVER = "fake"
+uvicorn api.main:app --reload
+# Documentation interactive : http://127.0.0.1:8000/docs
+
+# 4. Dans un autre terminal (venv activé) : envoyer une alerte d'exemple
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
+  -ContentType "application/json" `
+  -InFile data\samples\sysmon_suspicious_powershell.json
+
+# 5. Lancer les tests et les contrôles qualité (versions épinglées dans pyproject.toml)
+pytest -v
+ruff check src tests
+ruff format --check
+mypy src tests
+```
+
+Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (alerte → rapport d'incident `{fr, en}`), `POST /chat` (question sur un rapport) et `POST /retrieve` (recherche de documents ATT&CK / Sigma liés à une alerte ou à un texte ; retriever factice `RETRIEVER=fake` sur un petit corpus fixe, en attendant S3-01). Aucune autre route : l'API n'a aucun outil d'action SOC et chaque recommandation exige la validation d'un analyste.
+
+**Le contrat complet** — champs, limites, codes d'erreur, règles FR/EN, règles de sécurité, exemples réels et `POST /retrieve` — est dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md) (v0.2, brouillon en attente d'approbation SecOps / ML / Développement). Ses exemples sont générés par `python scripts/contract_examples.py --write` et vérifiés par `tests/contracts/test_triage_api_doc.py`.
+
+Les limites (taille, profondeur, longueur de question, délai) se règlent par variables d'environnement, à définir avant de lancer l'API **et** l'interface ; liste et valeurs par défaut : section 5 du contrat, modèle dans `.env.example`.
+
+```powershell
+# Exemple : limites plus strictes pour une démo
+$env:MAX_ALERT_BYTES = "32768"
+$env:ANALYZE_TIMEOUT_SECONDS = "10"
+```
+
+### Lancer l'interface de chat Streamlit (How to run the UI)
+
+L'interface (`src/ui/app.py`) est un chat qui parle **uniquement** à l'API en HTTP : il faut donc démarrer l'API d'abord. Utiliser deux terminaux PowerShell, depuis la racine du dépôt :
+
+```powershell
+# Terminal 1 — l'API
+.\.venv\Scripts\Activate.ps1
+$env:PIPELINE = "fake"
+$env:RETRIEVER = "fake"
+uvicorn api.main:app --reload
+
+# Terminal 2 — l'interface
+.\.venv\Scripts\Activate.ps1
+streamlit run src/ui/app.py
+# S'ouvre sur http://127.0.0.1:8501
+# Autre adresse d'API (optionnel) : $env:API_URL = "http://127.0.0.1:8000"
+```
+
+Utilisation :
+
+1. Choisir une alerte → `POST /analyze` → le rapport s'affiche dans la réponse de l'assistant :
+   - dans la « File d'alertes » (écran d'accueil) : les alertes synthétiques de `data/samples/` avec leurs seuls faits neutres (ID, heure, hôte, utilisateur, événement, source, statut). Aucun verdict ni technique MITRE n'est affiché avant l'analyse ; après, le statut passe à « Traitée » avec la couleur du verdict ;
+   - ou coller le JSON d'une alerte dans la barre de saisie ;
+   - ou joindre / glisser un fichier `.json` sur la barre (JSON valide, et requête complète ≤ 64 Ko, vérifiés avant l'envoi ; Streamlit refuse déjà tout fichier > 1 Mo), avec ou sans question : avec une question, l'alerte est analysée puis la question reçoit une réponse sur ce nouveau rapport.
+2. Poser ensuite des questions en texte libre (« Pourquoi T1059.001 ? », « Quelles preuves manquent ? », « Que faire ? ») → `POST /chat` sur le rapport courant.
+3. Après chaque réponse, 3 à 4 questions suggérées (adaptées au rapport et à la conversation, jamais une question déjà posée) peuvent être cliquées ; la zone de saisie reste toujours disponible. « Afficher à nouveau le rapport » apparaît quand le rapport est remonté d'au moins 3 messages.
+   Une seule requête à la fois : pendant le traitement, la saisie et les boutons sont désactivés, et chaque message de l'analyste reçoit toujours une réponse ou une erreur claire.
+4. La barre latérale est l'historique de la session : « Nouveau triage » revient à la file d'alertes, et chaque alerte traitée peut être rouverte. Les paramètres (langue de l'interface, source, langue du rapport) sont dans « Paramètres ». Tout reste en mémoire (rien n'est écrit sur disque).
+5. L'interface est affichée dans une seule langue à la fois (FR ou EN). La barre d'état en bas indique honnêtement ce qui est simulé : « Pipeline : simulé · Corpus ATT&CK : non chargé · Sigma : non chargé ».
+
+`.streamlit/config.toml` désactive l'envoi de statistiques d'usage à Streamlit, n'écoute que sur `127.0.0.1` (pas d'accès depuis le réseau) et limite les fichiers importés à 1 Mo.
+
+### Évolutions du contrat de rapport (Report contract changes)
+
+Le contrat `IncidentReport` est défini dans `src/api/schemas.py` et décrit dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md). À l'attention de l'équipe data : tout producteur (futur pipeline RAG) et tout consommateur du rapport doit suivre la version courante (**v0.2**). L'historique des versions est à la section 10 du contrat.
 
 ## Finalité
 
@@ -14,10 +99,11 @@ Le projet vise à concevoir un assistant pour analystes SOC de niveau 1. À part
 
 `alerte brute → parsing/normalisation → recherche de connaissances → génération ancrée → validation déterministe → rapport structuré → revue analyste`
 
-La réalisation de ce flux est planifiée ultérieurement ; le présent Sprint documente seulement son cadrage de sécurité.
+La réalisation du flux complet est planifiée ultérieurement. Le normaliseur ATT&CK actuel prépare des records traçables ; il ne réalise pas de recherche ni de génération.
 
 ## Documentation
 
+- [Contrat de l'API de triage et du rapport d'incident](docs/contracts/triage-api.md) — v0.2, en attente d'approbation (S2-12).
 - [Note de cadrage](docs/cadrage/note-de-cadrage.md) — document de référence pour la première réunion d'encadrement.
 - [Objectifs et KPI](docs/cadrage/objectifs-et-kpi.md) — exigences, cibles et critères vérifiables.
 - [Périmètre et hypothèses](docs/cadrage/perimetre-et-hypotheses.md).
@@ -25,7 +111,16 @@ La réalisation de ce flux est planifiée ultérieurement ; le présent Sprint d
 - [Risques et décisions](docs/cadrage/risques-et-decisions.md).
 - [Catalogue des scénarios](docs/scenarios/catalogue-scenarios.md).
 - [Protocole d'évaluation](docs/evaluation/protocole-evaluation.md).
+- [Guide d'annotation](docs/evaluation/annotation-guide.md) et [protocole de benchmark v1](docs/evaluation/protocole-v1.md).
 - [Sources de référence](docs/references/sources.md).
+- [ADR-001 — cadrage MVP](docs/decisions/ADR-001-cadrage.md) — décisions documentées, propositions et validations en attente.
+- [ADR-002 — magasin vectoriel et embeddings](docs/decisions/ADR-002-vector-store.md) — ChromaDB local et MiniLM, validation encadrant en attente.
+- [Contrat de chunks et métadonnées](docs/architecture/knowledge-index.md) — granularité, provenance et procédure de mise à jour.
+- [Manifeste des sources](data/manifest.yml) — révisions, provenance, licences, formats et contraintes.
+- [Ingestion ATT&CK et index de connaissances](src/knowledge_base/README.md) — téléchargement épinglé, export JSONL, build ChromaDB et smoke tests.
+- [Plan de migration dataset](docs/architecture/dataset-layout-migration.md) — arborescence, décisions et phases.
+- [Rapport de migration](docs/architecture/dataset-migration-report.md) — versions, comptes, tests et limites.
+- [Requêtes de smoke test](data/indexing/smoke_queries.yml) — SC-01 à SC-05 et contrôle négatif.
 
 ## Équipe — répartition alignée sur le sujet
 
@@ -40,10 +135,13 @@ Le document `Subject_2.1_SOC_Assistant_RAG_MITRE` attribue les quatre rôles off
 
 La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/cadrage/parties-prenantes-et-roles.md).
 
-## Technologies envisagées (non installées)
+## Technologies
 
-- Python pour les composants futurs ; FastAPI pour l'API ; Streamlit ou Gradio pour l'interface.
-- ChromaDB ou Qdrant pour l'index vectoriel — décision à valider.
+- Python et Pydantic pour le schéma normalisé ; pytest, Ruff et mypy pour les
+  contrôles automatisés.
+- FastAPI pour l'API et Streamlit pour l'interface, en place avec des moteurs
+  factices (équipe Integration & Dev).
+- ChromaDB persistant local pour l'index vectoriel versionné, avec embeddings MiniLM via ONNX (`all-MiniLM-L6-v2`) — implémenté et documenté dans [ADR-002](docs/decisions/ADR-002-vector-store.md). Qdrant reste l'alternative de mise à l'échelle.
 - MITRE ATT&CK Enterprise et Sigma comme corpus de référence.
 - Docker comme livrable futur obligatoire ; aucun `Dockerfile` n'est créé avant une fonctionnalité concrète.
 
@@ -58,6 +156,6 @@ La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/
 ## Actions immédiates après la réunion avec l'encadrant
 
 1. Faire valider le périmètre MVP, les six noms de phases non confirmés et les responsabilités proposées.
-2. Valider le choix ChromaDB ou Qdrant, le modèle d'accès aux données et les critères d'acceptation du benchmark.
+2. Valider le choix ChromaDB + MiniLM proposé dans [ADR-002](docs/decisions/ADR-002-vector-store.md), le modèle d'accès aux données et les critères d'acceptation du benchmark.
 3. Constituer et faire relire les 20 alertes représentatives avec leurs réponses de référence humaines.
 4. Planifier le Sprint suivant sans commencer l'implémentation avant ces décisions.

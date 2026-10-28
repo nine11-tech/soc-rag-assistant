@@ -1,0 +1,29 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "3"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-15T02:20:00Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "SRV-DB-02"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-15 02:20:00.000",
+        "Image": "C:\\Windows\\System32\\svchost.exe",
+        "User": "CORP\\admin",
+        "Protocol": "tcp",
+        "Initiated": "false",
+        "SourceIp": "10.10.9.5",
+        "SourceHostname": "BASTION-01",
+        "DestinationPort": "3389"
+      }
+    }
+  }
+]

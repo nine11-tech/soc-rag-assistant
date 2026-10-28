@@ -1,0 +1,21 @@
+{
+  "source": "sysmon",
+  "language": "both",
+  "alert": {
+    "_comment": "SYNTHETIC alert for tests and demos. Fake host, user and documentation-only IP addresses.",
+    "EventID": 3,
+    "Channel": "Microsoft-Windows-Sysmon/Operational",
+    "UtcTime": "2026-10-03 08:05:44.270",
+    "Computer": "WS-LAB-023.lab.local",
+    "ProcessGuid": "{00000000-0000-0000-0000-000000000020}",
+    "ProcessId": 3388,
+    "Image": "C:\\Program Files\\ExampleVendor\\Updater\\updater.exe",
+    "User": "LAB\\user12",
+    "Protocol": "tcp",
+    "Initiated": "true",
+    "SourceIp": "10.0.20.23",
+    "SourcePort": 51544,
+    "DestinationIp": "203.0.113.10",
+    "DestinationPort": 443
+  }
+}

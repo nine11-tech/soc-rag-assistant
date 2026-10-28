@@ -1,0 +1,26 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "1"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-16T16:48:12Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-6044"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-16 16:48:12.000",
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "CommandLine": "wevtutil cl System",
+        "User": "CORP\\admin",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+      }
+    }
+  }
+]

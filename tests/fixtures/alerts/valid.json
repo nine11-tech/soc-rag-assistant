@@ -1,0 +1,10 @@
+{
+  "host": "SOC-LAB-01",
+  "user": "LAB\\analyst",
+  "time": "2026-10-19T14:20:31Z",
+  "event_id": 1,
+  "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+  "parent_image": "C:\\Windows\\explorer.exe",
+  "parent_command_line": "C:\\Windows\\explorer.exe",
+  "command_line": "powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1"
+}

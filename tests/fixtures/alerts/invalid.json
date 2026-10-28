@@ -1,0 +1,11 @@
+{
+  "host": "SOC-LAB-03",
+  "time": "2026-10-19T14:30:00",
+  "event_id": "3",
+  "image": "C:\\Windows\\System32\\svchost.exe",
+  "network": {
+    "destination_ip": "999.51.100.10",
+    "destination_port": 70000
+  },
+  "unexpected_field": "must not be accepted"
+}

@@ -1,0 +1,37 @@
+manifest_schema_version: 1
+source_id: sigmahq_sigma
+source_name: "SigmaHQ main rule repository"
+version: "commit:f083329893e4f44869bf7d283c7aa001ad86a0cd"
+source_revision: f083329893e4f44869bf7d283c7aa001ad86a0cd
+retrieval_date: "2026-10-26"
+license:
+  identifier: DRL-1.1
+  url: https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/LICENSE
+  sha256: 4213ed7e21d9435b0aa0aa7d11016e6ab3e4664fa71738ff507306fadce79597
+artifacts:
+  - path: LICENSE
+    url: https://raw.githubusercontent.com/SigmaHQ/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/LICENSE
+    sha256: 4213ed7e21d9435b0aa0aa7d11016e6ab3e4664fa71738ff507306fadce79597
+  - path: rules/windows/builtin/security/win_security_svcctl_remote_service.yml
+    url: https://raw.githubusercontent.com/SigmaHQ/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/builtin/security/win_security_svcctl_remote_service.yml
+    sha256: 02a1504e28119169ee7a1ce2806005012d74bbe32b017140a6c9ab7429e57a3f
+  - path: rules/windows/process_access/proc_access_win_lsass_susp_access_flag.yml
+    url: https://raw.githubusercontent.com/SigmaHQ/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/process_access/proc_access_win_lsass_susp_access_flag.yml
+    sha256: d1c3d367abe1a99a146f5c65ed687f00b027122a8d926534cca193936a05fd20
+  - path: rules/windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml
+    url: https://raw.githubusercontent.com/SigmaHQ/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/process_creation/proc_creation_win_powershell_base64_encoded_cmd.yml
+    sha256: aaa77a412c21e6e98226e130b58f552c9e1a758bb0ae16822225b2fbc284b10c
+  - path: rules/windows/process_creation/proc_creation_win_schtasks_creation.yml
+    url: https://raw.githubusercontent.com/SigmaHQ/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/process_creation/proc_creation_win_schtasks_creation.yml
+    sha256: 2f8ca8539179e6851171dd23f0d2e5a690e59b30d949aa6e29d04e7b33f82227
+  - path: rules/windows/process_creation/proc_creation_win_susp_eventlog_clear.yml
+    url: https://raw.githubusercontent.com/SigmaHQ/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/rules/windows/process_creation/proc_creation_win_susp_eventlog_clear.yml
+    sha256: 8e7219c92a73b60128a7192521879f97407d37c12a1c567a6975247340cb5624
+verification_status: verified_pinned_artifact_checksums
+selection_scope: >-
+  Selected subset of five rules, one per scenario SC-01 to SC-05. The full
+  SigmaHQ repository is not indexed.
+notes: >-
+  Fetched into data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/
+  and gitignored except for this manifest and LICENSE. Rule YAML is read as
+  data and never executed.

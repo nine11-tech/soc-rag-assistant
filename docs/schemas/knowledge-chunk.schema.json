@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nine11-tech/soc-rag-assistant/blob/dev/docs/schemas/knowledge-chunk.schema.json",
+  "title": "Canonical knowledge chunk",
+  "description": "One ATT&CK technique/sub-technique or one verified Sigma rule, per docs/architecture/knowledge-index.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "active",
+    "chunk_count",
+    "chunk_id",
+    "chunk_part",
+    "chunk_schema_version",
+    "chunk_type",
+    "content",
+    "content_completeness",
+    "content_sha256",
+    "document_id",
+    "license_identifier",
+    "license_url",
+    "source_id",
+    "source_name",
+    "source_revision",
+    "source_retrieved_at",
+    "source_sha256",
+    "source_url",
+    "source_version",
+    "title"
+  ],
+  "properties": {
+    "active": {"const": true},
+    "chunk_count": {"type": "integer", "minimum": 1},
+    "chunk_id": {"type": "string", "minLength": 1},
+    "chunk_part": {"type": "integer", "minimum": 1},
+    "chunk_schema_version": {"const": "2"},
+    "chunk_type": {"enum": ["mitre_technique", "sigma_rule"]},
+    "content": {"type": "string", "minLength": 1},
+    "content_completeness": {"enum": ["full", "metadata_only"]},
+    "content_sha256": {"$ref": "#/$defs/sha256"},
+    "document_id": {"type": "string", "minLength": 1},
+    "license_identifier": {"type": "string", "minLength": 1},
+    "license_url": {"type": "string", "format": "uri"},
+    "source_id": {"type": "string", "minLength": 1},
+    "source_name": {"type": "string", "minLength": 1},
+    "source_revision": {"type": "string", "minLength": 1},
+    "source_retrieved_at": {
+      "type": ["string", "null"],
+      "format": "date"
+    },
+    "source_sha256": {"$ref": "#/$defs/sha256"},
+    "source_url": {"type": "string", "format": "uri"},
+    "source_version": {
+      "type": "string",
+      "minLength": 1,
+      "not": {"const": "latest"}
+    },
+    "title": {"type": "string", "minLength": 1},
+
+    "parent_technique_id": {
+      "type": ["string", "null"],
+      "pattern": "^T[0-9]{4}$"
+    },
+    "parent_title": {"type": ["string", "null"], "minLength": 1},
+    "tactics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["short_name", "name", "attack_id"],
+        "properties": {
+          "short_name": {"type": "string", "minLength": 1},
+          "name": {"type": "string", "minLength": 1},
+          "attack_id": {"type": ["string", "null"], "pattern": "^TA[0-9]{4}$"}
+        }
+      }
+    },
+    "is_subtechnique": {"type": "boolean"},
+    "detection_guidance": {"type": ["string", "null"]},
+    "attack_url": {"type": "string", "format": "uri"},
+    "revoked": {"type": "boolean"},
+    "deprecated": {"type": "boolean"},
+
+    "scenario_id": {"type": "string", "pattern": "^SC-0[1-9][0-9]*$"},
+    "scenario": {"type": "string", "minLength": 1},
+    "rule_status": {"type": "string", "minLength": 1},
+    "rule_level": {"type": "string", "minLength": 1},
+    "logsource": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "product": {"type": "string", "minLength": 1},
+        "category": {"type": "string", "minLength": 1},
+        "service": {"type": "string", "minLength": 1},
+        "definition": {"type": "string", "minLength": 1}
+      }
+    },
+    "required_fields": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "alternative_fields": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "uniqueItems": true,
+        "items": {"type": "string", "minLength": 1}
+      }
+    },
+    "filter_only_fields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "upstream_attack_technique_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"}
+    },
+    "attack_tags_are_evidence": {"const": false},
+    "scenario_fit": {"type": "string", "minLength": 1},
+    "limitations": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "verification_status": {"type": "string", "minLength": 1},
+    "description": {"type": ["string", "null"]},
+    "author": {"type": ["string", "null"]},
+    "rule_created": {"type": ["string", "null"], "format": "date"},
+    "rule_modified": {"type": ["string", "null"], "format": "date"},
+    "references": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "tags": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "falsepositives": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "related": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "type": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "condition": {"type": "string", "minLength": 1},
+    "detected_fields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "source_path": {"type": "string", "pattern": "^rules/windows/.+\\.yml$"},
+    "source_download_url": {"type": "string", "format": "uri"},
+    "rule_content_sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["chunk_type"],
+        "properties": {"chunk_type": {"const": "mitre_technique"}}
+      },
+      "then": {
+        "required": [
+          "attack_url",
+          "deprecated",
+          "detection_guidance",
+          "is_subtechnique",
+          "parent_technique_id",
+          "parent_title",
+          "revoked",
+          "tactics"
+        ],
+        "properties": {
+          "chunk_id": {
+            "pattern": "^attack:[^:]+:T[0-9]{4}(?:\\.[0-9]{3})?(?::part-[1-9][0-9]*-of-[1-9][0-9]*)?$"
+          },
+          "chunk_type": {"const": "mitre_technique"},
+          "content_completeness": {"const": "full"},
+          "document_id": {"pattern": "^T[0-9]{4}(?:\\.[0-9]{3})?$"},
+          "source_id": {"const": "mitre_attack_enterprise"}
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["chunk_type"],
+        "properties": {"chunk_type": {"const": "sigma_rule"}}
+      },
+      "then": {
+        "required": [
+          "alternative_fields",
+          "attack_tags_are_evidence",
+          "author",
+          "condition",
+          "content_completeness",
+          "description",
+          "detected_fields",
+          "falsepositives",
+          "filter_only_fields",
+          "limitations",
+          "logsource",
+          "references",
+          "related",
+          "required_fields",
+          "rule_content_sha256",
+          "rule_created",
+          "rule_level",
+          "rule_modified",
+          "rule_status",
+          "scenario",
+          "scenario_fit",
+          "scenario_id",
+          "source_download_url",
+          "source_path",
+          "tags",
+          "upstream_attack_technique_ids",
+          "verification_status"
+        ],
+        "properties": {
+          "chunk_id": {
+            "pattern": "^sigma:[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}:[0-9a-f]{16}(?::part-[1-9][0-9]*-of-[1-9][0-9]*)?$"
+          },
+          "chunk_type": {"const": "sigma_rule"},
+          "content_completeness": {"const": "full"},
+          "document_id": {
+            "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$"
+          },
+          "rule_content_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "source_id": {"const": "sigmahq_sigma"}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

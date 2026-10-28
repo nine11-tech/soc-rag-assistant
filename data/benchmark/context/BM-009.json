@@ -1,0 +1,8 @@
+{
+  "case_id": "BM-009",
+  "scenario": "SC-03",
+  "synthetic": true,
+  "sanitized": true,
+  "note": "Analyst-provided context. Not part of the log; must be cited as context, never as an observed fact.",
+  "provided_context": []
+}

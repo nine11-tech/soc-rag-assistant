@@ -1,0 +1,16 @@
+{
+  "Event": {
+    "System": {
+      "EventID": 1,
+      "TimeCreated": {"@SystemTime": "2026-10-20T08:10:00Z"},
+      "Computer": "SOC-LAB-01"
+    },
+    "EventData": {
+      "RuleName": "-",
+      "User": "LAB\\analyst",
+      "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "ParentImage": "C:\\Windows\\explorer.exe",
+      "CommandLine": "powershell.exe -NoProfile -File C:\\Lab\\inventory.ps1"
+    }
+  }
+}

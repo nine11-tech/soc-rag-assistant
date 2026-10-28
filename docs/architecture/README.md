@@ -1,5 +1,5 @@
-# Architecture — état Sprint 1
+# Architecture — état Sprint 2
 
-L'architecture est au stade conceptuel. Le flux cible est : ingestion d'alerte, normalisation, recherche dans les sources approuvées, génération ancrée, validation déterministe, rapport structuré et revue humaine.
+Le flux complet reste conceptuel : ingestion d'alerte, normalisation, recherche dans les sources approuvées, génération ancrée, validation déterministe, rapport structuré et revue humaine. Le Sprint 2 ajoute deux composants isolés : la préparation du corpus (sources MITRE ATT&CK et Sigma épinglées, normalisation déterministe et exports JSONL traçables) puis l'index de connaissances (chunks canoniques, embeddings MiniLM locaux, ChromaDB versionné, smoke tests de récupération avec provenance). L'API et l'interface mock-first sont documentées dans le [README principal](../../README.md).
 
-Les choix détaillés (modèle, magasin vectoriel, schémas d'échange et contrôle d'accès) restent soumis à validation.
+Le contrat de découpage, les métadonnées et la procédure de mise à jour sont dans [knowledge-index.md](knowledge-index.md). L'arborescence des données, les décisions de migration et le rapport d'exécution sont dans [dataset-layout-migration.md](dataset-layout-migration.md) et [dataset-migration-report.md](dataset-migration-report.md). Le choix du magasin vectoriel et du modèle est consigné dans [ADR-002](../decisions/ADR-002-vector-store.md) ; il reste soumis à validation de l'encadrant. La procédure exécutable est dans [src/knowledge_base/README.md](../../src/knowledge_base/README.md). Voir aussi [ADR-001](../decisions/ADR-001-cadrage.md) et le [manifeste](../../data/manifest.yml).

@@ -1,0 +1,19 @@
+{
+  "Event": {
+    "System": {
+      "EventID": "1",
+      "TimeCreated": {"@SystemTime": "2026-10-20T08:30:00Z"},
+      "Computer": "SOC-LAB-01"
+    },
+    "EventData": {
+      "Data": [
+        {"@Name": "RuleName", "#text": "-"},
+        {"@Name": "User", "#text": "LAB\\analyst"},
+        {"@Name": "Image", "#text": "C:\\Windows\\System32\\schtasks.exe"},
+        {"@Name": "ParentImage", "#text": "C:\\Windows\\System32\\cmd.exe"},
+        {"@Name": "ParentCommandLine", "#text": "cmd.exe /d /c synthetic-task.cmd"},
+        {"@Name": "CommandLine", "#text": "schtasks.exe /Query /TN SyntheticLabTask"}
+      ]
+    }
+  }
+}

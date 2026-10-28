@@ -1,0 +1,21 @@
+{
+  "Event": {
+    "System": {
+      "EventID": 3,
+      "TimeCreated": {"@SystemTime": "2026-10-20T08:40:00Z"},
+      "Computer": "SOC-LAB-01"
+    },
+    "EventData": {
+      "RuleName": "-",
+      "User": "LAB\\service-user",
+      "Image": "C:\\Windows\\System32\\svchost.exe",
+      "Protocol": "tcp",
+      "Initiated": "true",
+      "SourceIp": "192.0.2.10",
+      "SourcePort": "51000",
+      "DestinationIp": "198.51.100.20",
+      "DestinationHostname": "fileserver.example.test",
+      "DestinationPort": "445"
+    }
+  }
+}

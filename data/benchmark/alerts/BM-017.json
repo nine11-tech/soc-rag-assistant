@@ -1,0 +1,50 @@
+[
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "1"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-16T22:30:41Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-6001"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-16 22:30:41.000",
+        "Image": "C:\\Windows\\System32\\wevtutil.exe",
+        "CommandLine": "wevtutil cl Security",
+        "User": "CORP\\a.user",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+      }
+    }
+  },
+  {
+    "Event": {
+      "System": {
+        "Provider": {
+          "@Name": "Microsoft-Windows-Sysmon"
+        },
+        "EventID": {
+          "#text": "1"
+        },
+        "TimeCreated": {
+          "@SystemTime": "2026-01-16T22:30:58Z"
+        },
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": "WKS-6001"
+      },
+      "EventData": {
+        "UtcTime": "2026-01-16 22:30:58.000",
+        "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "CommandLine": "Set-MpPreference -DisableRealtimeMonitoring $true",
+        "User": "CORP\\a.user",
+        "ParentImage": "C:\\Windows\\System32\\cmd.exe"
+      }
+    }
+  }
+]

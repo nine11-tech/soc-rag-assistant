@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nine11-tech/soc-rag-assistant/blob/main/docs/schemas/mitre-technique-record.schema.json",
+  "title": "Normalized MITRE ATT&CK Enterprise technique record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "attack_id",
+    "stix_id",
+    "name",
+    "description",
+    "tactics",
+    "is_subtechnique",
+    "parent_technique_id",
+    "detection_guidance",
+    "references",
+    "attack_url",
+    "source",
+    "revoked",
+    "deprecated",
+    "active"
+  ],
+  "properties": {
+    "attack_id": {"type": "string", "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"},
+    "stix_id": {"type": "string", "pattern": "^attack-pattern--[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$"},
+    "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "tactics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["short_name", "name", "attack_id"],
+        "properties": {
+          "short_name": {"type": "string", "minLength": 1},
+          "name": {"type": "string", "minLength": 1},
+          "attack_id": {"type": ["string", "null"], "pattern": "^TA[0-9]{4}$"}
+        }
+      }
+    },
+    "is_subtechnique": {"type": "boolean"},
+    "parent_technique_id": {"type": ["string", "null"], "pattern": "^T[0-9]{4}$"},
+    "detection_guidance": {"type": ["string", "null"]},
+    "references": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_name", "external_id", "url", "description"],
+        "properties": {
+          "source_name": {"type": "string"},
+          "external_id": {"type": ["string", "null"]},
+          "url": {"type": ["string", "null"], "format": "uri"},
+          "description": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "attack_url": {"type": "string", "format": "uri"},
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "dataset_url"],
+      "properties": {
+        "name": {"const": "MITRE ATT&CK Enterprise"},
+        "version": {"type": ["string", "null"]},
+        "dataset_url": {"type": ["string", "null"], "format": "uri"}
+      }
+    },
+    "revoked": {"type": "boolean"},
+    "deprecated": {"type": "boolean"},
+    "active": {"type": "boolean"}
+  }
+}

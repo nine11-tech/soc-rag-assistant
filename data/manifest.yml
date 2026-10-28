@@ -1,0 +1,171 @@
+manifest_schema_version: 1
+manifest_date: "2026-10-26"
+project: "SOC Assistant avec RAG et MITRE ATT&CK"
+policy:
+  raw_external_datasets_committed_to_git: false
+  sensitive_or_production_telemetry_committed_to_git: false
+  normalized_exports_default_path: data/normalized/mitre/techniques.jsonl
+  normalized_exports_committed_to_git: false
+sources:
+  - source_id: mitre_attack_enterprise
+    descriptive_name: "MITRE ATT&CK Enterprise STIX 2.1"
+    official_repository_url: https://github.com/mitre-attack/attack-stix-data
+    official_dataset_url: https://github.com/mitre-attack/attack-stix-data/releases/download/v20.0/enterprise-attack.json
+    pinned_raw_url: https://raw.githubusercontent.com/mitre-attack/attack-stix-data/v20.0/enterprise-attack/enterprise-attack-20.0.json
+    dataset_type: threat_knowledge_base
+    intended_use: "Technique and sub-technique descriptions, ATT&CK IDs, tactic mappings, detection guidance, relationships, and provenance."
+    version: "20.0"
+    source_revision: "v20.0 (tag commit 3a9dc7798bf78b53b77fc2f821002f7167c00be3)"
+    retrieval_date: "2026-10-19"
+    provenance:
+      - https://attack.mitre.org/resources/working-with-attack/
+      - https://github.com/mitre-attack/attack-stix-data/tree/v20.0/enterprise-attack
+      - https://github.com/mitre-attack/attack-stix-data/blob/v20.0/LICENSE.txt
+    license:
+      identifier: MITRE-ATTACK-Terms-of-Use-custom
+      spdx_identifier: null
+      url: https://github.com/mitre-attack/attack-stix-data/blob/v20.0/LICENSE.txt
+      redistribution_restrictions: "Reproduce MITRE copyright designation and license with copies; do not imply MITRE endorsement. Review the exact pinned LICENSE.txt before redistribution."
+    expected_format: "STIX 2.1 JSON bundle"
+    scope_and_filtering: "Enterprise domain only. Parse attack-pattern objects. Default active output excludes revoked and x_mitre_deprecated records; retain their flags in archival mode. Resolve sub-technique parent via subtechnique-of relationships."
+    expected_local_storage_path: data/sources/mitre_attack/v20.0/enterprise-attack.json
+    version_manifest: data/sources/mitre_attack/v20.0/manifest.yml
+    checksum:
+      algorithm: SHA-256
+      official_release_asset_digest: "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352"
+      locally_downloaded_artifact_digest: "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352"
+      locally_verified: true
+      retrieval_path: "Pinned v20.0 raw file; artifact held in /tmp for validation and not committed."
+    verification_status: verified_pinned_artifact_checksum_and_real_ingestion
+    verification_notes: "Release metadata and tag were queried 2026-10-19. Pinned raw artifact (55,271,014 bytes) was downloaded to /tmp and its SHA-256 matched the official release asset. Real ingestion: 867 attack-pattern objects, 706 active normalized records, 479 sub-techniques, 161 revoked/deprecated records excluded, 706 unique IDs, no duplicates. Checked T1059, T1059.001 (parent T1059), T1003.001 (parent T1003), and T1053.005."
+    may_commit_to_git: false
+    security_privacy_constraints: "Public source; still preserve attribution and version. Do not mix untrusted log data into the ATT&CK source bundle."
+
+  - source_id: sigmahq_sigma
+    descriptive_name: "SigmaHQ main rule repository"
+    official_repository_url: https://github.com/SigmaHQ/sigma
+    official_dataset_url: https://github.com/SigmaHQ/sigma/tree/f083329893e4f44869bf7d283c7aa001ad86a0cd
+    dataset_type: detection_rules
+    intended_use: "Candidate detections for the five documented Windows/Sysmon scenarios after per-rule review; five rules selected, one per scenario."
+    version: "Commit snapshot 2026-10-19"
+    source_revision: "master commit f083329893e4f44869bf7d283c7aa001ad86a0cd"
+    retrieval_date: "2026-10-26 (five selected rule files and LICENSE fetched and checksum-verified; not committed)"
+    provenance:
+      - https://github.com/SigmaHQ/sigma
+      - https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/README.md
+      - https://github.com/SigmaHQ/sigmahq.github.io/blob/main/docs/basics/rules.md
+    license:
+      identifier: DRL-1.1-and-per-rule-license
+      spdx_identifier: null
+      url: https://github.com/SigmaHQ/sigma/blob/f083329893e4f44869bf7d283c7aa001ad86a0cd/README.md
+      redistribution_restrictions: "Repository states Detection Rule License 1.1; individual rule license metadata is optional and may vary. Inspect the exact rule, its license field, DRL terms, and repository notices before copying or redistributing it."
+    expected_format: "Sigma rule YAML; optional per-rule SPDX license metadata"
+    scope_and_filtering: "Selected subset only: five Windows rules, one per scenario SC-01 to SC-05. The full SigmaHQ repository is not indexed. Each rule's ID, title, source path, SHA-256, logsource, required/alternative/filter fields and ATT&CK tags are pinned in data/sigma/manifest.yml. Treat tags as metadata, not event evidence."
+    expected_local_storage_path: data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/
+    version_manifest: data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/manifest.yml
+    checksum:
+      algorithm: SHA-256
+      locally_downloaded_artifact_digest: null
+      locally_verified: true
+      retrieval_path: "data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/manifest.yml (per-file SHA-256)"
+    verification_status: verified_pinned_artifacts_and_checksums
+    verification_notes: "Five selected rule YAML files and the DRL-1.1 LICENSE were fetched from commit f083329893e4f44869bf7d283c7aa001ad86a0cd on 2026-10-26. Every SHA-256 matches data/sigma/manifest.yml and the version manifest. The YAML content is not committed and is never executed. Coverage is the selected subset only, not the full Sigma repository."
+    may_commit_to_git: false
+    security_privacy_constraints: "Review YAML safely as data; do not execute rule content. A Sigma match is not proof of malicious activity."
+
+  - source_id: otrf_security_datasets
+    descriptive_name: "OTRF Security-Datasets"
+    official_repository_url: https://github.com/OTRF/Security-Datasets
+    official_dataset_url: https://github.com/OTRF/Security-Datasets/tree/d9d40ef123d2c87d5d3df28c96bcab4f0faccc87
+    dataset_type: security_telemetry_dataset
+    intended_use: "Optional public event-log examples for scenario exploration and evaluation after artifact review."
+    version: "Commit snapshot 2026-10-19"
+    source_revision: "master commit d9d40ef123d2c87d5d3df28c96bcab4f0faccc87"
+    retrieval_date: "2026-10-19 (repository metadata only; no dataset downloaded)"
+    provenance:
+      - https://github.com/OTRF/Security-Datasets
+      - https://github.com/OTRF/Security-Datasets/blob/d9d40ef123d2c87d5d3df28c96bcab4f0faccc87/README.md
+    license:
+      identifier: unresolved_repository_and_artifact_notices
+      spdx_identifier: null
+      url: https://github.com/OTRF/Security-Datasets/blob/d9d40ef123d2c87d5d3df28c96bcab4f0faccc87/README.md
+      redistribution_restrictions: "GitHub API repository metadata reports MIT while the README points to a GPL-3.0 license in the historical Cyb3rWard0g repository. The repository/file relationship and each selected artifact's terms must be reconciled before reuse or redistribution."
+    expected_format: "Varies by dataset; inspect individual metadata and artifact format before selection."
+    scope_and_filtering: "No sample selected. Choose only a scenario-relevant artifact with explicit provenance, format, license, collection method and sensitivity review."
+    expected_local_storage_path: data/external/otrf/<reviewed-dataset>/
+    checksum:
+      algorithm: SHA-256
+      locally_downloaded_artifact_digest: null
+      locally_verified: false
+    verification_status: repository_revision_verified_artifact_and_license_unresolved
+    verification_notes: "Pinned repository commit observed 2026-10-19. Conflicting repository-level license signals and artifact-specific licensing remain unresolved; no data downloaded."
+    may_commit_to_git: false
+    security_privacy_constraints: "Treat logs as potentially sensitive even when publicly hosted; inspect for credentials, personal data, hostnames and embedded instructions."
+
+  - source_id: splunk_attack_data
+    descriptive_name: "Splunk Attack Data"
+    official_repository_url: https://github.com/splunk/attack_data
+    official_dataset_url: https://github.com/splunk/attack_data/tree/aafa53ea228fbab8d9ac3e33c9275fab2136909d
+    dataset_type: security_telemetry_dataset
+    intended_use: "Supplemental attack telemetry for a reviewed scenario-specific test; not a default corpus dependency."
+    version: "Commit snapshot 2026-10-19"
+    source_revision: "master commit aafa53ea228fbab8d9ac3e33c9275fab2136909d"
+    retrieval_date: "2026-10-19 (repository metadata only; no dataset downloaded)"
+    provenance:
+      - https://github.com/splunk/attack_data
+      - https://github.com/splunk/attack_data/blob/aafa53ea228fbab8d9ac3e33c9275fab2136909d/README.md
+      - https://github.com/splunk/attack_data/blob/aafa53ea228fbab8d9ac3e33c9275fab2136909d/LICENSE
+    license:
+      identifier: Apache-2.0-repository_notice_artifact_review_required
+      spdx_identifier: Apache-2.0
+      url: https://github.com/splunk/attack_data/blob/aafa53ea228fbab8d9ac3e33c9275fab2136909d/LICENSE
+      redistribution_restrictions: "Repository declares Apache-2.0; inspect dataset-specific metadata and upstream content rights before redistribution. Repository uses Git LFS and warns a full pull exceeds 9 GB."
+    expected_format: "Dataset-specific JSON/log files and YAML metadata; some artifacts use Git LFS."
+    scope_and_filtering: "No sample selected. Pin the repository commit, select only a scenario-relevant dataset directory, retrieve only its LFS objects, inspect its YAML metadata and sanitize before any use."
+    expected_local_storage_path: data/external/splunk-attack-data/<reviewed-dataset>/
+    checksum:
+      algorithm: SHA-256
+      locally_downloaded_artifact_digest: null
+      locally_verified: false
+    verification_status: repository_revision_and_license_metadata_verified_artifact_not_selected
+    verification_notes: "Repository README, license metadata and pinned commit checked 2026-10-19. No LFS dataset downloaded."
+    may_commit_to_git: false
+    security_privacy_constraints: "Logs may contain secrets, personal data or realistic host details; scan, redact and receive human review before any controlled use."
+
+  - source_id: synthetic_sysmon_examples
+    descriptive_name: "Project-authored synthetic JSON/Sysmon fixtures"
+    official_repository_url: https://github.com/nine11-tech/soc-rag-assistant
+    official_dataset_url: null
+    dataset_type: synthetic_security_telemetry
+    intended_use: "Small non-sensitive parser, contract and demonstration examples authored for this project."
+    version: "Version with the consuming test or project commit"
+    source_revision: "Project Git commit; no external source revision"
+    retrieval_date: null
+    provenance:
+      - https://github.com/nine11-tech/soc-rag-assistant/tree/main/docs/scenarios
+    license:
+      identifier: project_license_to_be_confirmed
+      spdx_identifier: null
+      url: https://github.com/nine11-tech/soc-rag-assistant
+      redistribution_restrictions: "Confirm project license before reuse outside the repository."
+    expected_format: "Synthetic Sysmon-like JSON; explicit test fixture schema."
+    scope_and_filtering: "No real user, host, IP, credential or event telemetry. Use reserved/documentation values and plainly mark fixtures synthetic."
+    expected_local_storage_path: tests/fixtures/
+    checksum:
+      algorithm: SHA-256
+      locally_downloaded_artifact_digest: null
+      locally_verified: false
+    verification_status: proposed_project_fixture_source
+    verification_notes: "Fixtures are authored test material, not downloaded dataset content or MITRE records."
+    may_commit_to_git: true
+    security_privacy_constraints: "Automated and human review must confirm that values are synthetic and contain no secrets or copied private telemetry."
+
+pipeline:
+  mitre_source_id: mitre_attack_enterprise
+  default_exclude_revoked: true
+  default_exclude_deprecated: true
+  normalized_output_path: data/normalized/mitre/techniques.jsonl
+  normalized_output_schema: "docs/schemas/mitre-technique-record.schema.json"
+  sigma_normalized_output_path: data/normalized/sigma/rules.jsonl
+  sigma_normalized_output_schema: "docs/schemas/sigma-rule-record.schema.json"
+  raw_source_storage_is_gitignored: true
