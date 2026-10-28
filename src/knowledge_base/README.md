@@ -8,6 +8,14 @@ This package reads a local, pinned MITRE ATT&CK Enterprise STIX 2.1 JSON bundle 
 
 The defaults now read `data/sources/`, `data/normalized/`, `data/chunks/` and `data/index/`. The legacy `data/external/` and `data/processed/` files are retained for rollback. See [the migration plan](../../docs/architecture/dataset-layout-migration.md).
 
+## Sigma metadata links
+
+`knowledge_base.linker.link_sigma_hit()` exposes verified metadata for a Sigma retrieval hit:
+the rule ID and title, ATT&CK tags, rule and corpus versions, limitations, and only the pinned
+Sigma source, license, and official MITRE technique links. A returned hit has `detection_status` set to
+`not_evaluated` until events are associated, then `rule_evaluation_required`. Neither status is a
+detection claim: a Sigma hit or ATT&CK tag is never proof that a rule matched or a technique occurred.
+
 ## Reproduce locally
 
 Use Python 3.11+ (3.14 tested locally; 3.12 is the project reference) and install the pinned dependencies:
