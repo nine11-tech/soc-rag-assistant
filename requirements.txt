@@ -8,6 +8,9 @@ uvicorn==0.54.0
 pydantic==2.14.1
 pytest==9.1.1
 httpx==0.28.1
+# Needed by starlette's TestClient (it imports httpx2 first); our tests type-hint
+# httpx2.Response. It was only installed through huggingface-hub before.
+httpx2==2.16.0
 streamlit==1.66.0
 PyYAML==6.0.2
 chromadb==1.5.9
