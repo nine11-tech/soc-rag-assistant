@@ -144,3 +144,14 @@ def test_dockerignore_excludes_secrets_in_every_folder() -> None:
     # Without "**/" a .dockerignore pattern only matches at the repo root.
     entries = set(DOCKERIGNORE.read_text(encoding="utf-8").splitlines())
     assert {"**/.env", "**/*.pem"} <= entries
+
+
+def test_dockerignore_excludes_generated_data() -> None:
+    # Downloaded sources and the built ChromaDB index stay out of the build (ADR-002).
+    entries = set(DOCKERIGNORE.read_text(encoding="utf-8").splitlines())
+    assert {"data/sources", "data/normalized", "data/chunks", "data/index"} <= entries
+
+
+def test_env_example_has_no_vector_store_server() -> None:
+    # ChromaDB is embedded in the Python process (ADR-002): there is no server to point to.
+    assert "VECTOR_STORE_" not in ENV_EXAMPLE.read_text(encoding="utf-8")

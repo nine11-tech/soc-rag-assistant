@@ -53,6 +53,11 @@ Dockerfile
 .dockerignore
 
 # Data: only data/samples is copied (see Dockerfile)
+# Generated or downloaded by the knowledge-base pipeline (ADR-002): never sent to the build.
+data/sources
+data/normalized
+data/chunks
+data/index
 data/private
 data/raw
 data/external

@@ -16,7 +16,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # 1. Pinned dependencies first, so this layer is reused when only the code changes.
-#    Note: requirements.txt also contains pytest (follow-up in infra/README.md).
+#    Note: requirements.txt also contains pytest (follow-up in infra/README.md), and
+#    chromadb/onnxruntime/tokenizers (~+324 MB) that the API does not use yet (S3-08).
 COPY requirements.txt ./
 RUN pip install -r requirements.txt
 

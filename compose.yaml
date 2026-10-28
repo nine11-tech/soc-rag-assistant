@@ -63,16 +63,5 @@ services:
       retries: 5
       start_period: 20s
 
-  # TODO S3-01: add the vector database here once ChromaDB or Qdrant is chosen
-  # (open question Q2 in docs/contracts/triage-api.md). Expected shape:
-  #
-  # vectordb:
-  #   image: <official image>:<exact version>
-  #   volumes:
-  #     - vectordb-data:/data
-  #   healthcheck: <real health URL for that version>
-  #
-  # and in "api": depends_on vectordb (condition: service_healthy), VECTOR_STORE_URL.
-
-# volumes:
-#   vectordb-data:
+  # No vector DB service: ChromaDB is embedded in the Python process (ADR-002).
+  # S3-08: mount data/index (read-only) into "api" when the real retriever exists.
