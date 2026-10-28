@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Never
 
-import httpx
+import httpx2
 import pytest
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
@@ -56,13 +56,13 @@ def post_raw(
     content: bytes,
     content_type: str | None = "application/json",
     test_client: TestClient = client,
-) -> httpx.Response:
+) -> httpx2.Response:
     headers = {"Content-Type": content_type} if content_type else {}
-    result: httpx.Response = test_client.post(path, content=content, headers=headers)
+    result: httpx2.Response = test_client.post(path, content=content, headers=headers)
     return result
 
 
-def assert_error(response: httpx.Response, status: int, code: str) -> dict[str, Any]:
+def assert_error(response: httpx2.Response, status: int, code: str) -> dict[str, Any]:
     """Check the one error format: {"error": {"code", "message": {"fr", "en"}}}."""
     assert response.status_code == status, response.text
     body = response.json()

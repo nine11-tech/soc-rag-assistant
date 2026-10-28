@@ -18,14 +18,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from .paths import LEGACY_NORMALIZED_ATTACK, SOURCE_CATALOG
+
 ATTACK_ID_RE = re.compile(r"^T[0-9]{4}(?:\.[0-9]{3})?$")
 TACTIC_ID_RE = re.compile(r"^TA[0-9]{4}$")
 STIX_ATTACK_PATTERN_ID_RE = re.compile(
     r"^attack-pattern--[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
 )
-ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MANIFEST = ROOT / "data" / "manifest.yml"
-DEFAULT_OUTPUT = ROOT / "data" / "processed" / "mitre_enterprise_active.jsonl"
+DEFAULT_MANIFEST = SOURCE_CATALOG
+DEFAULT_OUTPUT = LEGACY_NORMALIZED_ATTACK
 DEFAULT_DATASET_URL = (
     "https://github.com/mitre-attack/attack-stix-data/releases/download/"
     "v20.0/enterprise-attack.json"

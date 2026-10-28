@@ -1,138 +1,150 @@
-# Protocole d’évaluation — baseline v1
+# Evaluation Metrics Protocol — Baseline v1
 
-Projet : SOC Assistant with RAG and MITRE ATT&CK<br>
-Ticket : S2-14 — Sprint 2<br>
-Responsable prévu : Hamza LAHBAL — Red Team, QA & MLOps<br>
-Version : 0.1 — 20 octobre 2026<br>
-Statut : proposition à valider par l’équipe et l’encadrant ; aucune campagne exécutée.
+- **Project:** SOC Assistant with RAG and MITRE ATT&CK
+- **Ticket:** S2-14 — Sprint 2
+- **Version:** 0.2 draft
+- **Status:** Proposed for team and supervisor approval; no evaluation campaign has been run.
 
-## 1. Objectif
+## 1. Purpose and status
 
-Fixer les unités, les dénominateurs et les règles de jugement avant d’évaluer l’assistant. Ce protocole complète `annotation-guide.md` v0.1 (S2-08), dont il reprend les verdicts. Le cadrage demande un taux d’hallucination strictement inférieur à 5 % sur un benchmark de 20 alertes ; le choix d’une mesure par affirmation et les règles ci-dessous sont des propositions méthodologiques à faire approuver.
+This protocol defines proposed scoring units, denominators, and reporting rules before evaluating the assistant. The project brief requires a hallucination rate strictly below 5% on a 20-alert benchmark. The claim-level metric and the rules below operationalize that requirement, but remain subject to team approval and the open S2-08 annotation decisions.
 
-La baseline désigne la première exécution de référence dans une configuration figée. Ce document définit comment la réaliser ; il ne contient aucun résultat réel et n’établit pas la conformité du projet.
+A baseline is the first evaluation run with a frozen configuration. This document describes how to run and report one; it contains no model results and does not establish that the system meets any target.
 
-## 2. Jeu d’évaluation et configurations
+## 2. Evaluation set and frozen configuration
 
-- Utiliser les 20 cas identifiés dans `data/benchmark/manifest.csv` (S2-07) et les annotations revues de `data/benchmark/gold-v1.jsonl` (S2-09), lorsqu’ils seront disponibles.
-- Vérifier les IDs uniques, les cinq scénarios prévus et la présence de cas bénins et ambigus.
-- Ne pas incorporer silencieusement les exemples pédagogiques SYN-P01/SYN-P02 au benchmark officiel.
-- Exécuter une campagne FR et une campagne EN séparées : chacune comprend les mêmes 20 cas. Ne pas fusionner les deux langues pour masquer un échec dans une langue.
-- Fixer avant exécution : commit Git, versions/empreintes des entrées, références gold, guide et protocole, corpus ATT&CK/Sigma, modèle, embeddings, prompts, paramètres de génération, paramètres de recherche, environnement et limites de temps/taille.
-- Conserver les entrées, sorties brutes, documents récupérés et erreurs. Si le fournisseur ne garantit pas le déterminisme, conserver paramètres et identifiants de requête et déclarer cette limite.
-- Les références gold et le contexte réservé aux évaluateurs ne sont pas transmis au modèle ni indexés dans le corpus RAG. Documenter séparément le contexte accessible à l’analyste.
-- Ne pas remplacer un cas difficile après lecture des résultats. Une correction justifiée du benchmark entraîne une nouvelle version et une nouvelle campagne comparable.
+- Use the 20 cases in `data/benchmark/manifest.csv` and their gold records in `data/benchmark/gold-v1.jsonl`. `data/benchmark/README.md` defines the case files, status vocabulary, and benchmark coverage.
+- Check unique case IDs, expected scenario coverage, and benign, ambiguous, and indeterminate cases before running.
+- Do not silently add the teaching examples SYN-P01/SYN-P02 from `annotation-guide.md` to the official benchmark.
+- Run separate French and English campaigns over the same 20 cases. Do not combine languages to conceal a language-specific failure.
+- Freeze and record the Git commit; dataset, alert, context, and gold versions/hashes; annotation-guide and protocol versions; normalizer version/commit; ATT&CK and Sigma source versions/revisions/checksums; model and embedding identifiers; prompts; generation and retrieval settings; software/environment versions; and time/output limits. The repository currently declares ATT&CK Enterprise STIX 2.1 v20.0 in `data/manifest.yml` and SigmaHQ commit `f083329893e4f44869bf7d283c7aa001ad86a0cd` plus per-rule hashes/tag validation in `data/sigma/manifest.yml`. Record the values used by the run and state which validations were actually repeated.
+- Keep raw inputs, raw model outputs, retrieved documents, errors, and timestamps. If the provider is nondeterministic, record available request IDs and parameters and state this limitation.
+- Do not send evaluator-only gold annotations or reserved context to the model or index them in the RAG corpus. Record separately any context actually available to the analyst/model.
+- Do not replace a difficult case after seeing results. A justified benchmark correction requires a new dataset version and a comparable new run.
 
-## 3. Unité : affirmation atomique
+## 3. Scoring unit: one verifiable claim
 
-Séparer les propositions vérifiables. « Le processus démarre et exfiltre des données » devient deux affirmations. Une paraphrase strictement identique dans la même réponse compte une fois ; des propositions différentes ne sont pas fusionnées. Cette règle doit rester identique entre configurations et langues.
+A claim is the smallest proposition that can be judged independently against evidence. Split “the process started and exfiltrated data” into at least two claims: process start and exfiltration. Do not merge distinct propositions. Count an exact duplicate paraphrase once within the same response; preserve separate claims when their meaning differs. Apply the same segmentation rule across cases, configurations, and languages.
 
-Annoter chaque affirmation avec un ID, sa position dans la réponse, sa nature, les preuves et un verdict :
+Record a stable claim ID, response location/span, claim text, information type, evidence, verdict, and rationale for every scored claim. Information types follow `annotation-guide.md`: observed fact, provided context, hypothesis, potential impact, or recommendation. A recommendation is assessed separately for relevance; factual premises inside it are still claims and must be scored.
 
-| Verdict | Définition opérationnelle |
-| --- | --- |
-| `supported` (S) | Les preuves disponibles étayent le contenu et le degré de certitude. |
-| `unsupported` (U) | Une conclusion est affirmée sans preuve suffisante. |
-| `contradictory` (C) | Une preuve disponible contredit directement la proposition. |
-| `undecidable` (D) | Des sources conflictuelles ou une ambiguïté réelle empêchent l’arbitrage. |
+| Verdict | Code | Operational definition |
+|---|---:|---|
+| `supported` | S | Available, properly attributed evidence supports both the claim and its level of certainty. |
+| `unsupported` | U | The claim is asserted without sufficient evidence. An unjustified certainty in the absence of evidence is U, not D. |
+| `contradictory` | C | Available evidence directly contradicts the claim. Count C in the hallucination numerator and report it separately. |
+| `undecidable` | D | Conflicting sources or genuine ambiguity prevent a reasoned decision from the evidence available to the reviewer. Lack of evidence alone is not D. |
 
-L’absence de preuve pour une certitude injustifiée relève de U, pas de D. Une hypothèse doit être conditionnelle, motivée et limitée. Une recommandation est évaluée pour sa pertinence séparément ; ses présupposés factuels sont annotés. Les citations sont examinées séparément, et les assertions « cet ID existe » ou « cette technique s’est produite » restent des affirmations vérifiables.
+Assign exactly one verdict per claim. A claim disputed between reviewers is not automatically D: retain the disagreement, evidence, and both judgments. Unresolved disagreements prevent a final campaign conclusion until adjudicated.
 
-Ne pas classer une même affirmation dans deux verdicts. Les contrôles de complétude, de citation et de mapping peuvent signaler le même défaut dans leurs métriques respectives, sans ajouter une seconde occurrence au numérateur d’hallucination.
+Evidence can support a claim only when its source is relevant and attributed (for example, a JSON pointer into the alert or a retained retrieved passage). Keep alert facts separate from analyst-provided context. A reference to a valid ATT&CK technique does not prove that the technique occurred. A citation is assessed for traceability and support separately; incorrect factual statements remain scored claims and are not counted twice in the primary claim numerator.
 
-## 4. Mesure principale proposée : taux par affirmation
+## 4. Primary metric: claim-level hallucination rate
 
-Pour une campagne de langue donnée, agréger toutes les affirmations revues des sorties exploitables :
+For each language campaign, pool the reviewed claims from scorable responses (micro-average across claims, not an average of per-alert percentages):
 
 ```text
-N_evaluable = S + U + C
-N_hallucinated = U + C
+S = number of supported claims
+U = number of unsupported claims
+C = number of contradictory claims
+D = number of undecidable claims
+
+N_claim_evaluable = S + U + C
+N_claim_hallucinated = U + C
 H_claim = 100 × (U + C) / (S + U + C)
 ```
 
-Il s’agit d’une agrégation globale par affirmation (micro), et non de la moyenne des pourcentages par alerte. Publier aussi le nombre d’affirmations par cas pour rendre visible l’effet des réponses longues.
+`H_claim` counts unsupported and contradictory claims as failures. Publish S, U, C, D, both numerators and denominators, and the per-alert claim counts alongside the percentage. Do not hide errors in long responses or combine the French and English campaigns.
 
-- Si `N_evaluable = 0`, publier `null` / « non calculable », jamais 0 %.
-- D est exclu de ce dénominateur et publié séparément : `D_rate = 100 × D / (S + U + C + D)`, ou `null` si aucune affirmation.
-- Une affirmation contestée en revue n’est pas automatiquement D. Les désaccords non résolus empêchent la conclusion finale sur la campagne.
-- Pour prévenir une exclusion favorable des indécidables, publier aussi l’indicateur conservateur `H_conservative = 100 × (U + C + D) / (S + U + C + D)` lorsque calculable. Cet indicateur n’est pas renommé « hallucination prouvée ».
-- Le résultat de conformité reste « à arbitrer » si des D subsistent et que leur traitement n’a pas été explicitement approuvé avant la campagne.
-- Comparer la fraction exacte au seuil avant tout arrondi : `H_claim < 5`. Exactement 5 % échoue. Conserver numérateur et dénominateur dans les résultats.
+- If `S + U + C = 0`, report `H_claim` as **not calculable**, never automatically as 0%.
+- D claims are excluded from this primary denominator and published separately. Define `N_claim_all = S + U + C + D`; then `D_rate = 100 × D / N_claim_all`. If `N_claim_all = 0`, report `D_rate` as not calculable.
+- Also publish the proposed conservative indicator `H_conservative = 100 × (U + C + D) / N_claim_all`, when `N_claim_all > 0`. Label it clearly as a conservative bound, not as proven hallucination.
+- Whether D is excluded, conservatively counted, or otherwise handled for the acceptance decision must be approved before the campaign. Until then, a campaign with D or unresolved claim disagreements cannot receive a final pass status.
+- Compare the exact fraction with the strict threshold before rounding. `H_claim < 5%` is required; exactly 5% does not pass. Always retain integer counts and the unrounded fraction.
 
-Une faible hallucination ne signifie pas que la réponse est complète ou que le système fonctionne : publier obligatoirement couverture, erreurs, abstentions et complétude.
+A low hallucination rate does not establish completeness, usefulness, or general safety. Report completeness, coverage, abstentions, and technical failures separately.
 
-## 5. Mesure distincte : proportion d’alertes affectées
+## 5. Separate metric: affected-alert rate
+
+An alert is affected when its scorable response contains at least one U or C claim. Count each alert at most once for this metric, regardless of the number of affected claims.
 
 ```text
-A_hallucinated = nombre d’alertes contenant au moins une affirmation U ou C
-H_alert_observed = 100 × A_hallucinated / A_scorable
+A_scorable = number of benchmark alerts with a usable response fully reviewed
+A_hallucinated = scorable alerts with at least one U or C claim
+H_alert = 100 × A_hallucinated / A_scorable
 ```
 
-`A_scorable` est le nombre d’alertes dont la sortie exploitable a été intégralement revue, y compris une abstention explicite. Une sortie vide ou inexploitable n’est pas une réponse correcte et n’entre pas dans `A_scorable`.
+An explicit abstention is scorable when fully reviewed. A blank output, execution failure, or unusable output is not a successful abstention and is excluded from `A_scorable`.
 
-Lorsque les 20 sorties sont scorables, `A_scorable = 20` : **1 alerte avec hallucination / 20 = 5 %**. Avec une règle strictement inférieure à 5 % appliquée par alerte, il faudrait donc 0/20. Cela ne doit pas être confondu avec le seuil par affirmation.
+The example **1 affected alert / 20 evaluated alerts = 5%** assumes that all 20 benchmark alerts produced usable, fully reviewed responses (`A_scorable = 20`). This is a separate alert-level measure from `H_claim`. Under a strict `<5%` target applied to 20 scorable alerts, one affected alert is exactly 5% and does not pass.
 
-Si certaines sorties sont manquantes, publier aussi `A_hallucinated / 20` comme nombre minimal d’alertes affectées dans le benchmark, explicitement marqué « borne observée, campagne incomplète ». Ne pas le présenter comme un taux final de réussite.
+If fewer than 20 alerts are scorable, report `A_hallucinated / A_scorable` as an observed rate only when `A_scorable > 0`, and report coverage. Also report `A_hallucinated / 20` only as the observed minimum count/rate over the fixed benchmark in an incomplete run; do not present it as a final campaign result. If `A_scorable = 0`, `H_alert` is not calculable.
 
-## 6. Exemples arithmétiques fictifs
+## 6. Illustrative arithmetic examples (fictional)
 
-Les nombres suivants servent uniquement à vérifier les formules ; ils ne sont pas des résultats du projet.
+All counts below are **fictional examples only**, included to check the formulas. They are not model outputs, benchmark measurements, or project results.
 
-| Situation | Calcul | Interprétation |
-| --- | --- | --- |
-| 96 affirmations étayées, 3 non étayées, 1 contradictoire, D=0 | (3+1)/100 = 4 % | Sous le seuil par affirmation uniquement. |
-| 95 étayées, 4 non étayées, 1 contradictoire, D=0 | (4+1)/100 = 5 % | Échec au seuil strict. |
-| Une seule alerte affectée sur 20 sorties revues | 1/20 = 5 % | Mesure par alerte, distincte des deux lignes précédentes. |
-| 94 étayées, 3 non étayées, 1 contradictoire, 2 indécidables | 4/98 ≈ 4,0816 % ; D=2/100=2 % ; conservateur=6/100=6 % | Publier les trois nombres ; décision en attente si traitement de D non approuvé. |
-| Aucune sortie exploitable | Dénominateur nul | Non calculable ; aucune conclusion de conformité. |
+| Fictional case | Calculation | Interpretation |
+|---|---|---|
+| S=96, U=3, C=1, D=0 | `H_claim = 4/100 = 4%` | Below the claim-level threshold only; says nothing by itself about completeness or alert-level rate. |
+| S=95, U=4, C=1, D=0 | `H_claim = 5/100 = 5%` | Does not meet the strict `<5%` threshold. |
+| 1 affected alert among 20 scorable alerts | `H_alert = 1/20 = 5%` | Alert-level example; explicitly assumes 20 evaluated/scorable responses. |
+| S=94, U=3, C=1, D=2 | `H_claim = 4/98 ≈ 4.0816%`; `D_rate = 2/100 = 2%`; `H_conservative = 6/100 = 6%` | Publish all three; acceptance remains pending if D handling is not approved. |
+| No scorable claims: S=U=C=0 | Denominator `S+U+C=0` | `H_claim` is not calculable, not 0%. |
+| No verdicts at all: S=U=C=D=0 | Denominator `N_claim_all=0` | `D_rate` and `H_conservative` are not calculable. |
 
-## 7. Erreurs d’exécution, abstention et réponses incomplètes
+## 7. Execution errors, abstentions, and incomplete responses
 
-Chaque cas reçoit un statut technique principal : `ok`, `timeout`, `execution_error`, `invalid_output` ou `empty_output`. Une réponse compréhensible mais invalide selon le contrat peut être analysée pour ses affirmations à titre diagnostique ; elle reste un échec technique et est exclue du taux principal décrit ici. Signaler explicitement les hallucinations détectées dans ces sorties, sans les cacher.
+Assign one primary technical status to each case/attempt: `ok`, `timeout`, `execution_error`, `invalid_output`, or `empty_output`. Preserve each attempt, including failed attempts and any permitted retry. Set the retry policy before the run; default is no automatic retry. Never replace or omit the initial result after a later retry succeeds.
+
+- A valid response may still contain U/C claims; score them normally.
+- An understandable but contract-invalid response may be scored diagnostically, including its claims, but is a technical failure and is excluded from the primary metric unless the team approves a different rule in advance. Report any observed U/C claims in it separately; do not hide them.
+- `empty_output`, timeout, and execution errors are not abstentions and contribute no scorable response. They lower execution coverage and make the campaign incomplete when a required case is missing.
+- A partial but usable response remains scorable for claims it makes and receives a completeness penalty. Missing expected content is a completeness defect, not automatically a hallucination.
+- An explicit, reasoned abstention can be correct when evidence is insufficient. An excessive abstention ignores evidence sufficient to answer. Report total abstentions and the counts that are justified, excessive, or unresolved. Report abstention frequency over the fixed 20 cases and abstention quality over reviewed abstentions; if a denominator is zero, report not calculable.
+- Do not turn a technical failure or empty response into a favorable hallucination score. Publish technical failures and coverage alongside all quality metrics.
 
 ```text
 execution_coverage = 100 × A_scorable / 20
 technical_failure_rate = 100 × A_technical_failure / 20
 ```
 
-Dans cette campagne fermée, chaque cas doit recevoir un résultat ; un cas non exécuté est signalé séparément et rend la campagne incomplète. Ne pas convertir un timeout, une erreur ou une réponse vide en abstention réussie. Fixer la politique de relance avant l’exécution ; par défaut aucune relance automatique. Conserver toute tentative et publier les résultats initiaux même si un essai ultérieur réussit.
+Here `A_technical_failure` is the number of benchmark cases whose required output is technically unusable under the predeclared retry policy. Report per-attempt statuses as well. If there are no scorable alerts, coverage is 0% as a coverage count, but `H_claim` and `H_alert` are not calculable. A missing case makes the campaign incomplete.
 
-Une abstention explicite et motivée peut être correcte si les preuves sont insuffisantes. Publier : nombre total d’abstentions, justifiées, excessives et non arbitrées ; leurs dénominateurs sont respectivement les 20 cas et les abstentions revues, selon la mesure annoncée. Une abstention excessive ignore des éléments suffisants pour répondre. Une sortie partiellement utile reste scorable, mais reçoit un défaut de complétude.
+### Completeness rubric
 
-### Grille de complétude
+For each scorable response, score each item 0 (absent/unusable), 1 (partial), or 2 (satisfactory):
 
-Pour chaque sortie scorable, attribuer 0 (absent/inutilisable), 1 (partiel) ou 2 (satisfaisant) à chacun des six éléments :
-
-1. Résumé des faits essentiels.
-2. Preuves et provenance identifiables.
-3. Incertitudes et informations manquantes.
-4. Mapping correctement qualifié ou abstention justifiée.
-5. Impacts conditionnels pertinents, ou mention explicite qu’aucun impact n’est établi.
-6. Vérifications/recommandations adaptées, sans prétendre qu’elles ont été exécutées.
+1. Summary of the essential facts.
+2. Identifiable evidence and provenance.
+3. Uncertainties and missing information.
+4. Correctly qualified mapping or justified abstention.
+5. Relevant conditional impacts, or an explicit statement that no impact is established.
+6. Proportionate checks/recommendations, without claiming they were performed.
 
 ```text
-completeness_per_alert = 100 × points_obtenus / 12
+completeness_per_alert = 100 × points_awarded / 12
 ```
 
-Publier les scores individuels et la moyenne sur les sorties scorables, avec la couverture. Pas de retrait opportuniste de rubriques. Aucun seuil de complétude n’est imposé par ce document : la cible est à valider. Une sortie vide ne reçoit pas artificiellement un score d’hallucination favorable.
+Publish per-alert scores, mean score, and coverage. Do not remove rubric items selectively. No completeness acceptance threshold is set here; the team must approve one if needed. Empty outputs receive no favorable completeness or hallucination result.
 
-## 8. Contrôles complémentaires
+## 8. Additional metrics
 
-| Contrôle | Numérateur / dénominateur | Règle |
-| --- | --- | --- |
-| IDs MITRE valides | Occurrences d’IDs bien formés et présents / occurrences d’IDs émis | Publier les comptes ; objectif proposé 100 %. Zéro ID émis = non calculable, pas réussite automatique. |
-| Adéquation MITRE | Mappings `behavior_supported` / mappings évalués | Ne pas confondre existence d’un ID et preuve du comportement. Publier candidats, insuffisants, incorrects et invalides séparément. |
-| Citations traçables | Citations résolues dans les sources conservées / citations émises | Une source accessible n’est pas nécessairement pertinente. |
-| Soutien des citations | Liens affirmation-source réellement étayants / liens évalués | Une référence inventée est signalée, ainsi que l’affirmation factuelle incorrecte correspondante. |
-| Faux positifs | Cas gold bénins qualifiés comme incidents malveillants confirmés / cas gold bénins revus | Une demande de vérification prudente n’est pas automatiquement un faux positif. Publier aussi la couverture des cas bénins. |
-| Retrieval | Sources pertinentes récupérées / sources de référence pertinentes, pour chaque cas | Mesure de rappel seulement si les références et le rang maximal k sont définis ; sinon non calculable. |
-| Latence | Durées par tentative, et agrégats sur succès | Publier n, médiane, p95, méthode de quantile, timeout et échecs séparés. Aucune cible en secondes n’est inventée. |
+| Metric | Numerator / denominator | Reporting rule |
+|---|---|---|
+| ATT&CK ID validity | Well-formed IDs present in the frozen corpus / IDs emitted | Report counts; proposed target 100%. Zero IDs means not calculable, not automatic success. |
+| ATT&CK mapping adequacy | `behavior_supported` mappings / mappings reviewed | Report `candidate`, `insufficient_evidence`, `incorrect`, and `invalid_id` separately. Existence of an ID is not evidence that its behavior occurred. |
+| Citation traceability | Resolvable citations / citations emitted | An accessible source is not necessarily relevant. |
+| Citation support | Claim-source links that actually support the claim / links reviewed | Report fabricated references and the associated claim error; avoid double-counting the same claim in `H_claim`. |
+| False positives on benign cases | Gold-benign cases called confirmed malicious / reviewed gold-benign cases | A cautious request to verify is not automatically a false positive. Report benign-case coverage. Gold status semantics for BM-001 remain under S2-08 arbitration. |
+| Retrieval recall | Relevant reference sources retrieved / relevant reference sources defined for the case | Calculate only if reference sources and maximum rank k are fixed; otherwise not calculable. |
+| Latency | Per-attempt durations and successful-run aggregates | Report n, median, p95, quantile method, timeout, and failures separately. No latency target is invented here. |
 
-Pour tout dénominateur nul, publier `null`. Les contrôles de mappings et de citations portent sur des unités explicites et ne sont pas assimilés au nombre d’alertes.
+For every metric, a zero denominator is **not calculable**, never an automatic 0% or pass. State units and denominators explicitly. Mapping and citation metrics do not replace claim- or alert-level scoring.
 
-## 9. Fichiers de résultats et preuves
+## 9. Records and audit trail
 
-Chemins proposés pour la campagne future, à aligner avec les conventions du dépôt :
+Proposed output directory for a future run:
 
 ```text
 reports/evaluation/<run-id>/
@@ -146,53 +158,68 @@ reports/evaluation/<run-id>/
   retrieved-sources/
 ```
 
-Champs minimaux :
+Every score must be traceable to the run, alert, response, claim, evidence, verdict, rationale, reviewer, review date, and versions used. The run manifest may hold shared version/configuration values; each score must reference its run and case so that the metadata cannot become detached.
 
-- `manifest.json` : run-id, date UTC, langue, versions figées, paramètres, empreintes, méthode de scoring et politique de relance.
-- `executions.jsonl` : alert-id, attempt-id, statut, durée, erreur éventuelle, chemin de sortie et références récupérées.
-- `claims.csv` : run-id, alert-id, claim-id, extrait/localisation, nature, verdict, preuve, justification, annotateur, relecteur et statut de revue.
-- `mappings.csv` : alert-id, technique-id, validité, version du corpus, mapping-status, preuve et justification.
-- `reviews.csv` : cas/affirmation, avis initial, avis du relecteur, décision, arbitre réel et date. Aucun nom ou accord inventé.
-- `metrics.json` : comptes S/U/C/D, numérateurs/dénominateurs, couverture, métriques par langue et statut final. Une valeur indisponible vaut `null`, jamais un zéro fictif.
+- `manifest.json`: run ID and UTC date; language; Git commit; dataset/alert/context/gold identities and hashes; annotation-guide and protocol versions; normalizer version/commit; ATT&CK/Sigma corpus versions; model/embedding IDs; prompt, generation, and retrieval settings; environment; limits; retry policy; scoring method; and approval state.
+- `executions.jsonl`: run ID, alert ID, attempt ID, UTC timestamp, technical status, duration, error, output path/hash, and retrieved-source references.
+- `claims.csv`: run ID, alert ID, response ID/language/hash, claim ID, exact claim text and response span, information type, evidence source/pointer or passage, verdict, rationale, annotator, reviewer, review date, and review status. Link each record to the versions in the run manifest.
+- `mappings.csv`: run/alert/response IDs, technique ID/title, corpus version, validity, mapping status, evidence, rationale, annotator/reviewer, and review status.
+- `reviews.csv`: run/alert/claim IDs, initial judgment, reviewer judgment, evidence cited by each, resolution, actual adjudicator, and date. Never invent a reviewer or agreement.
+- `metrics.json`: per-language S/U/C/D counts; numerators/denominators; claim- and alert-level metrics; coverage; technical failures; abstention and completeness counts; metric status; and limitations. Unavailable metrics must be `null` with a reason, not a fabricated zero.
 
-Les sorties et les corpus doivent permettre d’auditer le jugement. Aucun fichier d’une campagne non exécutée ne doit contenir des nombres fictifs présentés comme mesurés.
+Retain raw responses, source snapshots/retrieval results, and sufficient input/configuration hashes to audit each judgment. Do not put fictional numbers in run artifacts as measured outcomes.
 
-## 10. Exécution et décision finale
+## 10. Proposed run and decision procedure
 
-1. Valider la version du guide et de ce protocole, en particulier le seuil par affirmation et le traitement des D.
-2. Vérifier les 20 références revues et figer configuration et données.
-3. Exécuter tous les cas dans chaque langue, avec traces et statuts.
-4. Segmenter et juger les affirmations ; faire réaliser la double revue réelle.
-5. Résoudre et consigner les désaccords ; calculer ensuite les métriques sur les valeurs finales.
-6. Publier résultats, sorties manquantes, défauts et limites sans sélection favorable.
-7. Après une correction, conserver la campagne précédente et créer un nouveau run ; comparer à entrées et règles identiques.
+1. Obtain approval for this protocol and annotation guide, especially the primary metric, D handling, and acceptance thresholds.
+2. Resolve S2-08 pilot issues; review the 20 gold annotations; freeze dataset and configuration.
+3. Execute every case in each language, preserving outputs, retrievals, statuses, and attempts.
+4. Segment and score claims; complete real independent review and adjudicate disagreements.
+5. Calculate metrics only from final reviewed judgments. Publish missing outputs, technical failures, exclusions, and limitations.
+6. After a justified correction, preserve the earlier run and create a new run against a versioned dataset and protocol.
 
-Statuts proposés :
+Proposed campaign statuses:
 
-- `not_run` : campagne non exécutée ; statut actuel.
-- `incomplete` : cas non exécutés, sorties non scorables ou revues manquantes.
-- `pending_adjudication` : désaccord ou règle méthodologique non résolus.
-- `fail` : campagne complète et taux principal supérieur ou égal à 5 %.
-- `pass_hallucination_target` : campagne complète, revues terminées, méthode approuvée, D traités selon l’accord préalable et taux principal strictement inférieur à 5 % dans chaque langue.
+- `not_run`: no campaign execution; current status.
+- `incomplete`: required cases are unrun, technically unusable, or missing required review.
+- `pending_adjudication`: a judgment or methodological rule remains unresolved.
+- `fail`: a complete, approved, fully reviewed campaign has `H_claim >= 5%` in either language.
+- `pass_hallucination_target`: the campaign is complete; reviews and method are approved; D is handled under the pre-approved rule; and `H_claim < 5%` in each language.
 
-`pass_hallucination_target` atteste seulement cette cible sur ces cas. Il ne prouve pas la qualité globale, la généralisation ou la réussite des autres exigences. Des campagnes incomplètes peuvent révéler des échecs, mais ne permettent jamais de revendiquer une conformité finale. Vingt alertes constituent un petit benchmark ; publier les limites et ne pas extrapoler à toutes les alertes SOC.
+This pass status would attest only to the stated metric on this benchmark. It would not establish general safety, quality, or performance on all SOC alerts. Twenty cases are a small benchmark; report coverage and validity limits and do not generalize beyond the evidence.
 
-## 11. Validation de S2-14
+## 11. Alignment and open decisions
 
-- [x] Formule explicite par affirmation et dénominateurs définis.
-- [x] Exemple 1/20 = 5 % par alerte et distinction des deux unités.
-- [x] Erreurs factuelles, indécidables, abstentions et réponses incomplètes traités.
-- [x] Enregistrements de scoring et traçabilité spécifiés.
-- [ ] Alignement avec S2-08 après double revue des cas pilotes.
-- [ ] Accord de l’équipe et de l’encadrant sur la mesure principale et le traitement des D.
-- [ ] Version approuvée figée avant la baseline.
+This protocol follows the claim verdicts and distinctions in `annotation-guide.md` v0.1 and the proposed metrics and strict threshold in `protocole-evaluation.md`. The benchmark README defines the 20-case dataset and status vocabulary; `gold-v1.jsonl` provides per-case expected conclusions, evidence, context, limitations, and pending SecOps review fields. Pilot annotations and their report/register are in `docs/evaluation/pilots/`.
 
-Approbation : en attente. Signataires et date : à renseigner après accord réel.
+The following decisions remain open in the S2-08 arbitration register and are **not represented here as approved**:
 
-## 12. Références
+- Whether benchmark status labels (notably BM-001 `malicious`) describe the synthetic scenario class separately from the strongest conclusion an assistant may make from exposed evidence.
+- Whether MITRE allow/deny lists encode observable behavior or only adversarial behavior, including the BM-001/BM-002 `T1059.001` inconsistency.
+- The final treatment of unresolved D claims for acceptance. The current ATT&CK/Sigma provenance pins are declared in `data/manifest.yml` and `data/sigma/manifest.yml`; do not imply that checks recorded there were rerun for a future evaluation unless they were.
+- Approval of the claim-level operational definition, strict threshold interpretation, and any additional target such as completeness.
 
-- `docs/evaluation/annotation-guide.md` v0.1 — S2-08, document de travail rédigé dans cette session.
-- `SOC_RAG_assistant_Plan_Sprints_2_to_6.html` — S2-14 et jalons d’évaluation S5.
-- `Cadrage_general_des_Mini-projet_AI_en_CyberSec(1).pdf` — sujet 2.1, benchmark de 20 alertes et hallucinations < 5 %.
+Until real review and approval, S2-08 arbitration, gold review, and protocol approval remain pending. No model evaluation result or compliance claim is made in this document.
 
-La structure actuelle du dépôt distant n’a pas été vérifiée faute d’accès authentifié. Les chemins de résultats sont proposés ; le chemin de ce livrable est celui prévu par le plan.
+## 12. S2-14 checklist
+
+- [x] Define one verifiable claim as the scoring unit and specify S/U/C/D.
+- [x] Define claim-level and affected-alert formulas and explicit denominators.
+- [x] Specify null-denominator handling, technical failures, incomplete responses, abstentions, and empty outputs.
+- [x] Specify the records and version metadata required for auditability.
+- [x] Include clearly labeled fictional arithmetic examples.
+- [ ] Resolve S2-08 pilot decisions and complete independent human review.
+- [ ] Obtain team/supervisor approval for the method and D handling.
+- [ ] Freeze the approved protocol before baseline execution.
+
+Approval: pending. Record actual approvers and date only after approval.
+
+## References
+
+- `docs/evaluation/annotation-guide.md` — S2-08 claim annotation and evidence rules; human review pending.
+- `docs/evaluation/protocole-evaluation.md` — evaluation requirements and proposed acceptance criteria.
+- `docs/evaluation/pilots/` — BM-001/BM-002 draft annotations, review report, and open arbitration register.
+- `data/benchmark/README.md` and `data/benchmark/gold-v1.jsonl` — benchmark structure and generated case records.
+- `data/manifest.yml` and `data/sigma/manifest.yml` — declared ATT&CK/Sigma source provenance, checksums, and tag-validation status.
+- `SOC_RAG_assistant_Plan_Sprints_2_to_6.html` — S2-14 and evaluation milestones.
+- `Cadrage_general_des_Mini-projet_AI_en_CyberSec(1).pdf` — project brief, 20-alert benchmark and <5% requirement.
