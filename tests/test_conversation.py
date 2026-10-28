@@ -2,7 +2,7 @@
 
 from typing import Any, Never
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -25,11 +25,11 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Any:
         content: bytes | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         path = url.removeprefix(helpers.get_api_url())
         if path == "/chat":
             CALLS["chat"] += 1
-        result: httpx.Response = client.request(method, path, content=content, headers=headers)
+        result: httpx2.Response = client.request(method, path, content=content, headers=headers)
         return result
 
     monkeypatch.setattr(helpers.httpx, "request", fake_request)

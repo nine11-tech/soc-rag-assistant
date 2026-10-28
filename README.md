@@ -4,9 +4,11 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 ## État du projet
 
-**Sprint 2 — préparation des données / fondation de la base de connaissances.** Le dépôt conserve le cadrage de Sprint 1, ajoute le schéma Pydantic d'alerte normalisée et son parseur Sysmon (`S2-03`/`S2-04`), ainsi qu'une ADR, un manifeste versionné des sources et un normaliseur hors ligne du corpus ATT&CK Enterprise en JSONL (`S2-01`/`S2-02`/`S2-06`). Aucun modèle, embedding, recherche vectorielle ou jeu de données privé n'est installé ou implémenté.
+**Sprint 2 — préparation des données / fondation de la base de connaissances.** Le dépôt conserve le cadrage de Sprint 1, ajoute le schéma Pydantic d'alerte normalisée et son parseur Sysmon (`S2-03`/`S2-04`), ainsi qu'une ADR, un manifeste versionné des sources et un normaliseur hors ligne du corpus ATT&CK Enterprise en JSONL (`S2-01`/`S2-02`/`S2-06`), le contrat de découpage et de métadonnées (`S2-10`), puis un index de connaissances ChromaDB avec embeddings MiniLM locaux et smoke tests de récupération (`S2-11`).
 
-**API et interface (mock-first, équipe Integration & Dev) :** un squelette FastAPI avec des moteurs **factices** est disponible dans `src/api/`, et une interface Streamlit dans `src/ui/`. Le pipeline factice choisit un rapport modèle par des règles simples sur les champs de l'alerte (`Image`, `ParentImage`, `CommandLine`, `TargetImage`, `GrantedAccess`, `CallTrace`) : accès à lsass.exe par un processus non système (Sysmon Event ID 10) → `T1003.001` confiance faible, à investiguer (accès observé, dump non confirmé) ; PowerShell lancé par Office ou encodé → `T1059.001` confiance moyenne ; script d'administration lancé par le Planificateur de tâches → confiance faible, activité probablement légitime ; autre alerte → abstention motivée. Ce n'est **pas** une analyse réelle (aucun LLM, aucune base de connaissances).
+**Pipeline de données (dataset v2) :** les sources brutes sont téléchargées et vérifiées par `scripts/fetch_sources.py` sous `data/sources/`, normalisées en JSONL (`python -m knowledge_base`, `python -m knowledge_base.sigma`), découpées en chunks ATT&CK/Sigma (`data/chunks/`) puis indexées dans ChromaDB versionné (`data/index/`). Le pointeur `ACTIVE.json` est **généré localement** par le build et n'est jamais versionné : sur un clone neuf, exécuter `python scripts/fetch_sources.py`, `python -m knowledge_base`, `python -m knowledge_base.sigma` puis `python -m knowledge_base.indexing` avant qu'un index actif n'existe. Au 2026-10-26 : 706 records ATT&CK, 5 règles Sigma `full`, 2 035 chunks/vecteurs et 16/16 smoke tests. Voir [le plan de migration](docs/architecture/dataset-layout-migration.md) et [le rapport](docs/architecture/dataset-migration-report.md).
+
+**API et interface (mock-first, équipe Integration & Dev) :** un squelette FastAPI avec des moteurs **factices** est disponible dans `src/api/`, et une interface Streamlit dans `src/ui/`. Le pipeline factice choisit un rapport modèle par des règles simples sur les champs de l'alerte (`Image`, `ParentImage`, `CommandLine`, `TargetImage`, `GrantedAccess`, `CallTrace`) : accès à lsass.exe par un processus non système (Sysmon Event ID 10) → `T1003.001` confiance faible, à investiguer (accès observé, dump non confirmé) ; PowerShell lancé par Office ou encodé → `T1059.001` confiance moyenne ; script d'administration lancé par le Planificateur de tâches → confiance faible, activité probablement légitime ; autre alerte → abstention motivée. Ce n'est **pas** une analyse réelle (aucun LLM, et la base de connaissances S2-11 n'est pas encore branchée au pipeline).
 
 ## Lancer l'API (How to run the API)
 
@@ -112,8 +114,13 @@ La réalisation du flux complet est planifiée ultérieurement. Le normaliseur A
 - [Guide d'annotation](docs/evaluation/annotation-guide.md) et [protocole de benchmark v1](docs/evaluation/protocole-v1.md).
 - [Sources de référence](docs/references/sources.md).
 - [ADR-001 — cadrage MVP](docs/decisions/ADR-001-cadrage.md) — décisions documentées, propositions et validations en attente.
+- [ADR-002 — magasin vectoriel et embeddings](docs/decisions/ADR-002-vector-store.md) — ChromaDB local et MiniLM, validation encadrant en attente.
+- [Contrat de chunks et métadonnées](docs/architecture/knowledge-index.md) — granularité, provenance et procédure de mise à jour.
 - [Manifeste des sources](data/manifest.yml) — révisions, provenance, licences, formats et contraintes.
-- [Ingestion ATT&CK Enterprise](src/knowledge_base/README.md) — téléchargement épinglé, validation et export JSONL.
+- [Ingestion ATT&CK et index de connaissances](src/knowledge_base/README.md) — téléchargement épinglé, export JSONL, build ChromaDB et smoke tests.
+- [Plan de migration dataset](docs/architecture/dataset-layout-migration.md) — arborescence, décisions et phases.
+- [Rapport de migration](docs/architecture/dataset-migration-report.md) — versions, comptes, tests et limites.
+- [Requêtes de smoke test](data/indexing/smoke_queries.yml) — SC-01 à SC-05 et contrôle négatif.
 
 ## Équipe — répartition alignée sur le sujet
 
@@ -134,7 +141,7 @@ La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/
   contrôles automatisés.
 - FastAPI pour l'API et Streamlit pour l'interface, en place avec des moteurs
   factices (équipe Integration & Dev).
-- ChromaDB ou Qdrant pour l'index vectoriel — décision à valider.
+- ChromaDB persistant local pour l'index vectoriel versionné, avec embeddings MiniLM via ONNX (`all-MiniLM-L6-v2`) — implémenté et documenté dans [ADR-002](docs/decisions/ADR-002-vector-store.md). Qdrant reste l'alternative de mise à l'échelle.
 - MITRE ATT&CK Enterprise et Sigma comme corpus de référence.
 - Docker comme livrable futur obligatoire ; aucun `Dockerfile` n'est créé avant une fonctionnalité concrète.
 
@@ -149,6 +156,6 @@ La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/
 ## Actions immédiates après la réunion avec l'encadrant
 
 1. Faire valider le périmètre MVP, les six noms de phases non confirmés et les responsabilités proposées.
-2. Valider le choix ChromaDB ou Qdrant, le modèle d'accès aux données et les critères d'acceptation du benchmark.
+2. Valider le choix ChromaDB + MiniLM proposé dans [ADR-002](docs/decisions/ADR-002-vector-store.md), le modèle d'accès aux données et les critères d'acceptation du benchmark.
 3. Constituer et faire relire les 20 alertes représentatives avec leurs réponses de référence humaines.
 4. Planifier le Sprint suivant sans commencer l'implémentation avant ces décisions.

@@ -19,6 +19,22 @@ malformées.
 Le parseur Sysmon utilise des fixtures synthétiques et se teste avec
 `python -m unittest discover -s tests -p 'test_sysmon_parser.py' -v`.
 
+Le pipeline de données possède ses propres tests hors ligne :
+`test_sources.py` (manifestes de version, URLs, SHA-256, fetch atomique),
+`test_sigma_normalize.py` (normalisation des cinq règles, champs et provenance,
+erreurs de condition/champ/hash), `test_knowledge_chunks.py` (schéma v2,
+découpage Sigma, footer et détection), `test_knowledge_index.py` (index versionné,
+pointeur actif, rollback, smoke tests avec embedder déterministe) et
+`test_paths.py` (chemins et règles Git). Les fixtures Sigma synthétiques sont
+dans `tests/sigma_fixtures.py` ; aucun test ne télécharge de modèle ni de données.
+
+```bash
+pytest -ra -q
+ruff check src tests scripts
+ruff format --check src tests scripts
+mypy src tests
+```
+
 Le benchmark de 20 alertes et son protocole sont décrits dans
 `docs/evaluation/` ; aucune exécution ni résultat officiel n'est encore
 disponible.

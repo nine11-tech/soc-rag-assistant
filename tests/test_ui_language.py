@@ -6,7 +6,7 @@ The page's HTTP calls go to our FastAPI app in memory (no server needed).
 
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from streamlit.testing.v1 import AppTest
@@ -33,8 +33,8 @@ def page(monkeypatch: pytest.MonkeyPatch) -> AppTest:
         content: bytes | None = None,
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
-    ) -> httpx.Response:
-        result: httpx.Response = client.request(
+    ) -> httpx2.Response:
+        result: httpx2.Response = client.request(
             method, url.removeprefix(page_helpers.get_api_url()), content=content, headers=headers
         )
         return result
