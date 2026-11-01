@@ -38,13 +38,16 @@ services:
     build: .
     image: soc-rag-assistant:local
     command: ["streamlit", "run", "src/ui/app.py", "--server.port", "8501"]
-    env_file:
-      - path: .env
-        required: false
     environment:
       # Inside compose the UI reaches the API by its service name.
       # On a developer PC the UI keeps its default http://127.0.0.1:8000 (src/ui/helpers.py).
+      # No env_file here: only these 4 names, matching src/ui/helpers.py's own
+      # defaults, ever reach this container -- a future LLM_API_KEY (or any
+      # other backend secret) must never leak into the UI.
       API_URL: http://api:8000
+      MAX_ALERT_BYTES: ${MAX_ALERT_BYTES:-65536}
+      MAX_CHAT_BYTES: ${MAX_CHAT_BYTES:-262144}
+      ANALYZE_TIMEOUT_SECONDS: ${ANALYZE_TIMEOUT_SECONDS:-30}
     ports:
       - "127.0.0.1:${UI_PORT:-8501}:8501"
     depends_on:

@@ -15,6 +15,12 @@ Démarrage depuis un clone neuf : voir la section « Lancer avec Docker » du [R
 ## Choix
 
 - **Image** : `python:3.12.16-slim-trixie` (version exacte vérifiée sur Docker Hub le 2026-10-26).
+- **Secrets** : `api` charge tout `.env` (`env_file`). `ui` n'a pas de `env_file` : `compose.yaml` ne
+  lui passe que les 4 variables qu'il lit réellement (`API_URL`, `MAX_ALERT_BYTES`, `MAX_CHAT_BYTES`,
+  `ANALYZE_TIMEOUT_SECONDS`, voir `src/ui/helpers.py`), une par une avec `environment:`. Un futur
+  `LLM_API_KEY` dans `.env` n'atteindra donc jamais le conteneur `ui`. `tests/test_docker_files.py`
+  vérifie qu'aucune variable à nom « secret » (`KEY`, `TOKEN`, `SECRET`, `PASSWORD`) n'apparaît dans
+  l'`environment:` de `ui`.
 - **Utilisateur** : tout est installé en root, puis les services tournent sous `app` (uid 10001).
 - **Santé** : l'image slim n'a ni `curl` ni `wget`, donc le contrôle utilise Python (`urllib.request`) :
   API → `GET /health`, interface → `GET /_stcore/health` (route de Streamlit 1.66.0).

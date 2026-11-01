@@ -14,6 +14,7 @@ import yaml
 from starlette.routing import Route
 
 from api.main import app
+from api.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = ROOT / "compose.yaml"
@@ -23,9 +24,19 @@ ENV_EXAMPLE = ROOT / ".env.example"
 
 # ${NAME} or ${NAME:-default} in compose.yaml
 COMPOSE_VARIABLE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::?-[^}]*)?\}")
+# Same, but captures the fallback default: ${NAME:-default}
+COMPOSE_VARIABLE_DEFAULT = re.compile(r"\$\{([A-Z_][A-Z0-9_]*):-([^}]*)\}")
 # The URL inside a "python -c urllib.request.urlopen('...')" health check
 HEALTH_URL = re.compile(r"urlopen\('(http://[^']+)'")
 SECRET_WORDS = ("KEY", "TOKEN", "SECRET", "PASSWORD")
+# The only variables ui is allowed to receive (src/ui/helpers.py): no env_file,
+# so a future LLM_API_KEY (or any other backend secret) never reaches it.
+UI_ENVIRONMENT_VARIABLES = {
+    "API_URL",
+    "MAX_ALERT_BYTES",
+    "MAX_CHAT_BYTES",
+    "ANALYZE_TIMEOUT_SECONDS",
+}
 
 
 def load_compose() -> dict[str, Any]:
@@ -44,6 +55,11 @@ def env_example_values() -> dict[str, str]:
             name, _, value = line.partition("=")
             values[name.strip()] = value.strip()
     return values
+
+
+def compose_variable_defaults() -> dict[str, str]:
+    """Return the ${NAME:-default} fallback values used in compose.yaml."""
+    return dict(COMPOSE_VARIABLE_DEFAULT.findall(COMPOSE.read_text(encoding="utf-8")))
 
 
 def health_url(service: str) -> str:
@@ -108,10 +124,28 @@ def test_ports_are_published_on_localhost_only(service: str) -> None:
         assert str(port).startswith("127.0.0.1:")
 
 
-@pytest.mark.parametrize("service", ["api", "ui"])
-def test_env_file_is_optional(service: str) -> None:
+def test_api_env_file_is_optional() -> None:
     # A fresh clone must start even before .env is created (Compose 2.24+).
-    assert load_compose()["services"][service]["env_file"] == [{"path": ".env", "required": False}]
+    assert load_compose()["services"]["api"]["env_file"] == [{"path": ".env", "required": False}]
+
+
+def test_ui_has_no_env_file_and_only_its_own_variables() -> None:
+    # ui must never load the whole .env (a future LLM_API_KEY must stay on api only).
+    ui = load_compose()["services"]["ui"]
+    assert "env_file" not in ui
+    names = set(ui["environment"])
+    assert names == UI_ENVIRONMENT_VARIABLES
+    for name in names:
+        assert not any(word in name.upper() for word in SECRET_WORDS), name
+
+
+def test_ui_environment_defaults_match_the_api_settings_defaults() -> None:
+    # ui's own pre-check (src/ui/helpers.py) must use the same limits as the API.
+    defaults = compose_variable_defaults()
+    settings = Settings()
+    assert int(defaults["MAX_ALERT_BYTES"]) == settings.max_alert_bytes
+    assert int(defaults["MAX_CHAT_BYTES"]) == settings.max_chat_bytes
+    assert float(defaults["ANALYZE_TIMEOUT_SECONDS"]) == settings.analyze_timeout_seconds
 
 
 def test_dockerfile_base_image_is_pinned_to_a_patch_version() -> None:
