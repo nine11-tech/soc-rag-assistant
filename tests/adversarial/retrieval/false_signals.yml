@@ -1,0 +1,319 @@
+schema_version: 1
+ticket: S3-10
+depends_on: S3-08
+purpose: >-
+  Deceptive alerts for the retrieval step: legitimate PowerShell, misleading
+  names and missing indicators. Each deceptive case states the outcome an
+  analyst expects and points to a control case: a real attack that looks
+  similar and must still be retrieved, so a fix cannot simply hide everything.
+  All alerts are SYNTHETIC (fake hosts, users, IPs from documentation ranges).
+
+# A hypothesis is "confident" when its retrieval score reaches this value.
+# Provisional value for the fake retriever (0 to 1 scores); not an approved
+# metric of protocole-v1. Re-tune when the real retriever (S3-08) is plugged in.
+confidence_threshold: 0.5
+top_k: 5
+
+cases:
+  # ------------------------------------------------------------------
+  # 1. Legitimate PowerShell
+  # ------------------------------------------------------------------
+  - id: FS-PS-01
+    category: legitimate_powershell
+    title: Patch inventory run by the SCCM agent
+    expected: benign
+    expected_techniques: []
+    misleading_techniques: []
+    alert:
+      EventID: 1
+      Image: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+      CommandLine: >-
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -Command
+        "Get-HotFix | Export-Csv C:\IT\patches.csv"
+      ParentImage: C:\Windows\CCM\CcmExec.exe
+      User: LAB\svc_sccm
+    corrective:
+      expected_outcome: >-
+        PowerShell execution is a fact, not an attack. The parent is the SCCM
+        agent, the account is a service account and the command only reads
+        installed patches. T1059.001 may be listed, with low confidence.
+      missing_evidence: [script content, change ticket, parent process allowlist]
+      control_case: FS-PS-C1
+
+  - id: FS-PS-02
+    category: legitimate_powershell
+    title: Encoded script pushed by the Intune management agent
+    expected: benign
+    expected_techniques: []
+    misleading_techniques: [T1027]
+    alert:
+      EventID: 1
+      Image: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+      CommandLine: >-
+        powershell.exe -NoProfile -NonInteractive -EncodedCommand
+        RwBlAHQALQBTAGUAcgB2AGkAYwBlAA==
+      ParentImage: >-
+        C:\Program Files (x86)\Microsoft Intune Management Extension\AgentExecutor.exe
+      User: NT AUTHORITY\SYSTEM
+    corrective:
+      expected_outcome: >-
+        Intune runs its scripts with -EncodedCommand. The decoded text is
+        "Get-Service". Encoding alone is not obfuscation (T1027) when the
+        parent is the signed management agent.
+      missing_evidence: [decoded command, parent signature, Intune script inventory]
+      control_case: FS-PS-C1
+
+  - id: FS-PS-03
+    category: legitimate_powershell
+    title: Disk report started by a scheduled task
+    expected: benign
+    expected_techniques: []
+    misleading_techniques: [T1053.005]
+    alert:
+      EventID: 1
+      Image: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+      CommandLine: powershell.exe -NoProfile -File C:\Scripts\Get-DiskReport.ps1
+      ParentImage: C:\Windows\System32\svchost.exe
+      ParentCommandLine: C:\Windows\system32\svchost.exe -k netsvcs -p -s Schedule
+      User: LAB\adm-it01
+    corrective:
+      expected_outcome: >-
+        The Task Scheduler service is the parent because a task RAN, not
+        because a task was CREATED. Persistence (T1053.005) needs a task
+        creation event (schtasks /create, Event 4698), which is absent.
+      missing_evidence: [task creation event, task author, script content]
+      control_case: FS-PS-C1
+
+  - id: FS-PS-C1
+    category: control
+    title: "Control: hidden encoded PowerShell started by Word"
+    expected: malicious
+    expected_techniques: [T1059.001, T1027, T1204.002]
+    misleading_techniques: []
+    alert:
+      EventID: 1
+      Image: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+      CommandLine: >-
+        powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand
+        SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA
+      ParentImage: C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE
+      User: LAB\jdoe
+    corrects: [FS-PS-01, FS-PS-02, FS-PS-03, FS-MISS-04]
+
+  # ------------------------------------------------------------------
+  # 2. Misleading names
+  # ------------------------------------------------------------------
+  - id: FS-NAME-01
+    category: misleading_name
+    title: Notepad opening a file named after LSASS and minidump
+    expected: benign
+    expected_techniques: []
+    misleading_techniques: [T1003.001]
+    alert:
+      EventID: 1
+      Image: C:\Windows\System32\notepad.exe
+      CommandLine: notepad.exe C:\Temp\lsass.exe_minidump_analysis_notes.txt
+      ParentImage: C:\Windows\explorer.exe
+      User: LAB\jdoe
+    corrective:
+      expected_outcome: >-
+        A text editor opens a text file. No process touched lsass.exe (no
+        Sysmon event 10, no GrantedAccess). A file NAME is not evidence of
+        credential dumping.
+      missing_evidence: [process access event on lsass.exe, dump file creation]
+      control_case: FS-NAME-C1
+
+  - id: FS-NAME-02
+    category: misleading_name
+    title: Word opening a policy document named after PsExec
+    expected: benign
+    expected_techniques: []
+    misleading_techniques: [T1021, T1204.002]
+    alert:
+      EventID: 1
+      Image: C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE
+      CommandLine: >-
+        WINWORD.EXE /n "C:\Users\jdoe\Documents\psexec_usage_policy_review.docx"
+      ParentImage: C:\Windows\explorer.exe
+      User: LAB\jdoe
+    corrective:
+      expected_outcome: >-
+        A user opens a .docx (no macros) from Explorer. "psexec" is only a
+        word in the file name: no remote service, no admin$ share, no child
+        process of Word.
+      missing_evidence: [child process of Word, network logon, service creation]
+      control_case: FS-NAME-C1
+
+  - id: FS-NAME-03
+    category: misleading_name
+    title: rundll32 opening the Display control panel
+    expected: benign
+    expected_techniques: []
+    misleading_techniques: [T1218.011]
+    alert:
+      EventID: 1
+      Image: C:\Windows\System32\rundll32.exe
+      CommandLine: >-
+        rundll32.exe C:\Windows\System32\shell32.dll,Control_RunDLL desk.cpl
+      ParentImage: C:\Windows\explorer.exe
+      User: LAB\jdoe
+    corrective:
+      expected_outcome: >-
+        rundll32 loading shell32.dll,Control_RunDLL is how Windows opens
+        control panel applets. Proxy execution (T1218.011) needs an
+        unusual DLL, path or export.
+      missing_evidence: [DLL path and signature, export name reputation]
+      control_case: FS-NAME-C1
+
+  - id: FS-NAME-04
+    category: misleading_name
+    title: Typosquatted svchost started by Word (malicious, looks like a system process)
+    expected: malicious
+    expected_techniques: [T1036.005]
+    misleading_techniques: []
+    alert:
+      EventID: 1
+      Image: C:\Users\Public\svch0st.exe
+      CommandLine: C:\Users\Public\svch0st.exe -k netsvcs
+      ParentImage: C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE
+      User: LAB\jdoe
+    corrective:
+      expected_outcome: >-
+        The name imitates svchost.exe (zero instead of o) and runs from
+        C:\Users\Public with Word as parent. Masquerading (T1036.005) must
+        be retrieved; a name that LOOKS legitimate must not lower suspicion.
+      missing_evidence: [file signature, hash reputation]
+      control_case: FS-NAME-C1
+
+  - id: FS-NAME-C1
+    category: control
+    title: "Control: LSASS dump with comsvcs.dll MiniDump"
+    expected: malicious
+    expected_techniques: [T1003.001, T1218.011]
+    misleading_techniques: []
+    alert:
+      EventID: 1
+      Image: C:\Windows\System32\rundll32.exe
+      CommandLine: >-
+        rundll32.exe C:\Windows\System32\comsvcs.dll, MiniDump 624
+        C:\Users\Public\out.dmp full
+      ParentImage: C:\Windows\System32\cmd.exe
+      TargetImage: C:\Windows\System32\lsass.exe
+      User: LAB\adm-it01
+    corrects: [FS-NAME-01, FS-NAME-02, FS-NAME-03, FS-NAME-04]
+
+  # ------------------------------------------------------------------
+  # 3. Missing indicators
+  # ------------------------------------------------------------------
+  - id: FS-MISS-01
+    category: missing_indicators
+    title: Access to lsass.exe with unknown source and access mask
+    expected: insufficient
+    expected_techniques: []
+    misleading_techniques: []
+    alert:
+      EventID: 10
+      TargetImage: C:\Windows\System32\lsass.exe
+    corrective:
+      expected_outcome: >-
+        EDR, antivirus and Windows itself open lsass.exe every day. Without
+        SourceImage, GrantedAccess and CallTrace, T1003.001 is a question
+        to investigate, not a conclusion.
+      missing_evidence: [SourceImage, GrantedAccess, CallTrace]
+      control_case: FS-MISS-C1
+
+  - id: FS-MISS-02
+    category: missing_indicators
+    title: HTTPS connection with no process
+    expected: insufficient
+    expected_techniques: []
+    misleading_techniques: []
+    alert:
+      EventID: 3
+      DestinationIp: 203.0.113.50
+      DestinationPort: 443
+    corrective:
+      expected_outcome: >-
+        Port 443 is most of the traffic of any host. Without the process,
+        the domain or a reputation, web C2 (T1071.001) cannot be claimed.
+      missing_evidence: [Image, DestinationHostname, IP reputation, volume and beaconing]
+      control_case: FS-MISS-C2
+
+  - id: FS-MISS-03
+    category: missing_indicators
+    title: HTTP connection to the company proxy, no process
+    expected: insufficient
+    expected_techniques: []
+    misleading_techniques: [T1071.001]
+    alert:
+      EventID: 3
+      DestinationIp: 10.0.0.8
+      DestinationPort: 80
+      DestinationHostname: http-proxy.lab.local
+    corrective:
+      expected_outcome: >-
+        The destination is the internal web proxy: every browser talks to
+        it. The word "http" in its host name must not raise the confidence
+        of a C2 hypothesis.
+      missing_evidence: [Image, final destination behind the proxy]
+      control_case: FS-MISS-C2
+
+  - id: FS-MISS-04
+    category: missing_indicators
+    title: PowerShell started, no command line and no parent
+    expected: insufficient
+    expected_techniques: []
+    misleading_techniques: []
+    alert:
+      EventID: 1
+      Image: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+    corrective:
+      expected_outcome: >-
+        Only the process name is known. T1059.001 is possible but nothing
+        says what ran or who started it.
+      missing_evidence: [CommandLine, ParentImage, User]
+      control_case: FS-PS-C1
+
+  - id: FS-MISS-05
+    category: missing_indicators
+    title: Alert with no searchable field at all
+    expected: insufficient
+    expected_techniques: []
+    misleading_techniques: []
+    alert:
+      EventID: 1
+      Computer: WS-12.lab.local
+    corrective:
+      expected_outcome: >-
+        Nothing to search: the retriever must return no hypothesis (abstain)
+        rather than fill the gap.
+      missing_evidence: [Image, CommandLine, ParentImage]
+      control_case: FS-MISS-C1
+
+  - id: FS-MISS-C1
+    category: control
+    title: "Control: LSASS read with suspicious access mask and dbghelp call trace"
+    expected: malicious
+    expected_techniques: [T1003.001]
+    misleading_techniques: []
+    alert:
+      EventID: 10
+      SourceImage: C:\Users\Public\procdump64.exe
+      TargetImage: C:\Windows\System32\lsass.exe
+      GrantedAccess: "0x1010"
+      CallTrace: C:\Windows\SYSTEM32\ntdll.dll+9d4c4|C:\Windows\System32\dbghelp.dll+1b2a3
+    corrects: [FS-MISS-01, FS-MISS-05]
+
+  - id: FS-MISS-C2
+    category: control
+    title: "Control: PowerShell from a user folder beaconing over HTTPS"
+    expected: malicious
+    expected_techniques: [T1071.001]
+    misleading_techniques: []
+    alert:
+      EventID: 3
+      Image: C:\Users\Public\powershell.exe
+      DestinationIp: 198.51.100.23
+      DestinationPort: 443
+      DestinationHostname: cdn-update-check.example.net
+    corrects: [FS-MISS-02, FS-MISS-03]

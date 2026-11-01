@@ -9,6 +9,8 @@ Aucun test ne peut bloquer indéfiniment (revue #76) : si un test dure plus de 6
 
 API et interface : `test_api.py` vérifie le squelette FastAPI avec le pipeline factice (santé, contrat de rapport, rejet des identifiants MITRE invalides et des alertes trop grandes ou trop imbriquées, approbation analyste obligatoire). `api/test_invalid_inputs.py` vérifie les contrôles d'entrée (S4-10) : JSON invalide, tailles, profondeur, type de contenu, délai, format unique des erreurs sans écho de la requête, et absence de toute action automatique. `api/test_retrieve.py` vérifie `POST /retrieve` (S3-07) : résultats classés et déterministes, erreurs 4xx explicites, règles du corpus factice (vrais identifiants ATT&CK, règles Sigma visiblement factices, liens officiels) et cohérence avec les sources des rapports. `api/test_normalized_alerts.py` vérifie le format `source: "normalized"` (S2-03) avec les fixtures de Khalid (valide, incomplète, invalide), sans modifier son modèle, et qu'aucun fichier de `src/api/` n'importe `src.ingestion`. `contracts/test_triage_api_doc.py` vérifie que chaque exemple JSON du contrat (`docs/contracts/triage-api.md`) passe les modèles Pydantic et correspond encore au code (S2-12).
 
+Robustesse du retrieval (S3-10) : `adversarial/retrieval/` envoie au retriever 12 alertes trompeuses (PowerShell légitime, noms trompeurs, indicateurs manquants) et 4 contrôles. Les hypothèses trop confiantes sont journalisées avec leur cas correctif dans `adversarial/retrieval/overconfidence_log.md`, régénéré par `python -m tests.adversarial.retrieval.harness --write` (voir son README).
+
 Les tests du normaliseur ATT&CK utilisent un fixture STIX explicitement
 synthétique : `python -m unittest discover -s tests -p 'test_knowledge_base_ingest.py' -v`.
 
