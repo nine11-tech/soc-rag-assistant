@@ -21,6 +21,8 @@ COMPOSE = ROOT / "compose.yaml"
 DOCKERFILE = ROOT / "Dockerfile"
 DOCKERIGNORE = ROOT / ".dockerignore"
 ENV_EXAMPLE = ROOT / ".env.example"
+REQUIREMENTS = ROOT / "requirements.txt"
+CONSTRAINTS = ROOT / "constraints.txt"
 
 # ${NAME} or ${NAME:-default} in compose.yaml
 COMPOSE_VARIABLE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::?-[^}]*)?\}")
@@ -28,6 +30,8 @@ COMPOSE_VARIABLE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::?-[^}]*)?\}")
 COMPOSE_VARIABLE_DEFAULT = re.compile(r"\$\{([A-Z_][A-Z0-9_]*):-([^}]*)\}")
 # The URL inside a "python -c urllib.request.urlopen('...')" health check
 HEALTH_URL = re.compile(r"urlopen\('(http://[^']+)'")
+# A line pinned with ==, as in requirements.txt or constraints.txt
+PINNED_PACKAGE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;#]+)")
 SECRET_WORDS = ("KEY", "TOKEN", "SECRET", "PASSWORD")
 # The only variables ui is allowed to receive (src/ui/helpers.py): no env_file,
 # so a future LLM_API_KEY (or any other backend secret) never reaches it.
@@ -60,6 +64,21 @@ def env_example_values() -> dict[str, str]:
 def compose_variable_defaults() -> dict[str, str]:
     """Return the ${NAME:-default} fallback values used in compose.yaml."""
     return dict(COMPOSE_VARIABLE_DEFAULT.findall(COMPOSE.read_text(encoding="utf-8")))
+
+
+def normalize_package_name(name: str) -> str:
+    """pip treats "-" and "_" as the same separator, case-insensitively."""
+    return name.lower().replace("_", "-")
+
+
+def pinned_packages(path: Path) -> dict[str, str]:
+    """Return the {name: version} pins (==) of a requirements/constraints file."""
+    pins: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = PINNED_PACKAGE.match(line.strip())
+        if match:
+            pins[normalize_package_name(match.group(1))] = match.group(2)
+    return pins
 
 
 def health_url(service: str) -> str:
@@ -189,3 +208,18 @@ def test_dockerignore_excludes_generated_data() -> None:
 def test_env_example_has_no_vector_store_server() -> None:
     # ChromaDB is embedded in the Python process (ADR-002): there is no server to point to.
     assert "VECTOR_STORE_" not in ENV_EXAMPLE.read_text(encoding="utf-8")
+
+
+def test_constraints_cover_every_pinned_requirement() -> None:
+    # constraints.txt must stay in sync with requirements.txt (see infra/README.md).
+    required = pinned_packages(REQUIREMENTS)
+    locked = pinned_packages(CONSTRAINTS)
+    assert required, "requirements.txt should pin at least one package with =="
+    for name, version in required.items():
+        assert name in locked, (
+            f"{name} missing from constraints.txt: regenerate constraints.txt (see infra/README)"
+        )
+        assert locked[name] == version, (
+            f"{name}=={version} in requirements.txt but {name}=={locked[name]} in constraints.txt: "
+            "regenerate constraints.txt (see infra/README)"
+        )

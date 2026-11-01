@@ -5,6 +5,7 @@ Les fichiers Docker sont à la **racine du dépôt** (là où Docker et Docker C
 | Fichier | Rôle | Ticket |
 | --- | --- | --- |
 | `Dockerfile` | Une seule image partagée par l'API et l'interface (même dépendances, même racine d'import `src/`) | S6-01 (#56) |
+| `constraints.txt` | Verrouille toutes les dépendances transitives de `requirements.txt` (reproductibilité) | S3-14 |
 | `.dockerignore` | Exclut `.venv`, `.git`, `.env`, caches, tests, docs et données non nécessaires | S6-01 (#56) |
 | `compose.yaml` | Services `api` (port 8000) et `ui` (port 8501), contrôles de santé, `ui` attend une API saine | S6-02 (#57) |
 | `.env.example` | Valeurs sûres par défaut (`PIPELINE=fake`, `RETRIEVER=fake`, ports), aucun secret | S6-02 (#57) |
@@ -18,13 +19,38 @@ Démarrage depuis un clone neuf : voir la section « Lancer avec Docker » du [R
   (`docker buildx imagetools inspect python:3.12.16-slim-trixie`, vérifié sur Docker Hub le 2026-11-01).
   Le tag reste pour la lisibilité ; c'est le digest qui fixe réellement l'image. Pour changer de
   version : relancer la commande ci-dessus, prendre le **digest affiché en haut** (`Digest:`, celui
-  de l'index), jamais un des digests par plateforme listés dessous.
+  de l'index), jamais un des digests par plateforme listés dessous, puis régénérer `constraints.txt`
+  (section suivante).
 - **Secrets** : `api` charge tout `.env` (`env_file`). `ui` n'a pas de `env_file` : `compose.yaml` ne
   lui passe que les 4 variables qu'il lit réellement (`API_URL`, `MAX_ALERT_BYTES`, `MAX_CHAT_BYTES`,
   `ANALYZE_TIMEOUT_SECONDS`, voir `src/ui/helpers.py`), une par une avec `environment:`. Un futur
   `LLM_API_KEY` dans `.env` n'atteindra donc jamais le conteneur `ui`. `tests/test_docker_files.py`
   vérifie qu'aucune variable à nom « secret » (`KEY`, `TOKEN`, `SECRET`, `PASSWORD`) n'apparaît dans
   l'`environment:` de `ui`.
+- **Dépendances verrouillées** : `constraints.txt` fixe toutes les dépendances transitives de
+  `requirements.txt` (pas seulement les paquets directs). Le Dockerfile l'utilise avec
+  `pip install -r requirements.txt -c constraints.txt` ; `requirements-dev.txt` l'utilise aussi
+  (ligne `-c constraints.txt`), donc les tests tournent avec exactement les mêmes versions que
+  l'image. `setuptools` est déjà épinglé (`pyproject.toml`, `[build-system]`, utilisé par
+  `pip install --no-deps -e .`, donc hors `constraints.txt`) ; `pip` lui-même n'a pas besoin d'être
+  épinglé séparément, puisqu'il est figé indirectement par le digest de l'image de base (le
+  Dockerfile ne fait jamais `pip install --upgrade pip`) ; `wheel` n'est pas invoqué directement, les
+  paquets épinglés fournissent tous une wheel pour cp312/manylinux.
+
+  **Régénérer `constraints.txt`** (dans un conteneur propre de l'image épinglée ci-dessus) :
+
+  ```bash
+  docker run --rm -v "$PWD/requirements.txt:/tmp/requirements.txt:ro" \
+    python:3.12.16-slim-trixie@sha256:<digest-du-Dockerfile> \
+    sh -c "pip install --no-cache-dir -r /tmp/requirements.txt >/dev/null && pip freeze" \
+    | grep -E '^[A-Za-z0-9_.-]+==' > constraints.txt
+  ```
+
+  À relancer chaque fois que `requirements.txt` change (ajout, retrait ou changement de version d'un
+  paquet) **et** chaque fois que le digest de l'image de base change. `tests/test_docker_files.py`
+  vérifie que chaque paquet épinglé avec `==` dans `requirements.txt` est bien présent dans
+  `constraints.txt` avec la même version (noms comparés sans tenir compte de la casse, `-`/`_`
+  confondus) ; sinon le message d'erreur rappelle de régénérer le fichier.
 - **Utilisateur** : tout est installé en root, puis les services tournent sous `app` (uid 10001).
 - **Santé** : l'image slim n'a ni `curl` ni `wget`, donc le contrôle utilise Python (`urllib.request`) :
   API → `GET /health`, interface → `GET /_stcore/health` (route de Streamlit 1.66.0).
