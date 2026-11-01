@@ -14,7 +14,11 @@ Démarrage depuis un clone neuf : voir la section « Lancer avec Docker » du [R
 
 ## Choix
 
-- **Image** : `python:3.12.16-slim-trixie` (version exacte vérifiée sur Docker Hub le 2026-10-26).
+- **Image** : `python:3.12.16-slim-trixie`, épinglée par le digest d'index multi-architecture
+  (`docker buildx imagetools inspect python:3.12.16-slim-trixie`, vérifié sur Docker Hub le 2026-11-01).
+  Le tag reste pour la lisibilité ; c'est le digest qui fixe réellement l'image. Pour changer de
+  version : relancer la commande ci-dessus, prendre le **digest affiché en haut** (`Digest:`, celui
+  de l'index), jamais un des digests par plateforme listés dessous.
 - **Secrets** : `api` charge tout `.env` (`env_file`). `ui` n'a pas de `env_file` : `compose.yaml` ne
   lui passe que les 4 variables qu'il lit réellement (`API_URL`, `MAX_ALERT_BYTES`, `MAX_CHAT_BYTES`,
   `ANALYZE_TIMEOUT_SECONDS`, voir `src/ui/helpers.py`), une par une avec `environment:`. Un futur

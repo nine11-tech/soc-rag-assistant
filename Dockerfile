@@ -4,8 +4,12 @@
 #   ui:  streamlit run src/ui/app.py (port 8501)
 # No secret is copied or baked in: configuration comes from the environment at run time.
 
-# Exact patch version + Debian name (verified on Docker Hub, 2026-10-26).
-FROM python:3.12.16-slim-trixie
+# Exact patch version + Debian name, pinned by the multi-arch index digest
+# (verified on Docker Hub, 2026-11-01: docker buildx imagetools inspect
+# python:3.12.16-slim-trixie). The tag is kept for readability; the digest is
+# what actually fixes the image. Re-resolve it with the same command when
+# bumping the patch version.
+FROM python:3.12.16-slim-trixie@sha256:8523d6abeb48ceae0b7240d30c5808fc26cb79c1a635bacdf19cf3baecfbec07
 
 # No .pyc files in the image, and logs are printed at once (no buffering).
 ENV PYTHONDONTWRITEBYTECODE=1 \
