@@ -167,6 +167,14 @@ def test_ui_environment_defaults_match_the_api_settings_defaults() -> None:
     assert float(defaults["ANALYZE_TIMEOUT_SECONDS"]) == settings.analyze_timeout_seconds
 
 
+def test_only_api_builds_the_shared_image() -> None:
+    services = load_compose()["services"]
+    assert services["api"]["build"] == "."
+    assert "build" not in services["ui"]
+    assert services["api"]["image"] == services["ui"]["image"] == "soc-rag-assistant:local"
+    assert services["ui"]["pull_policy"] == "never"
+
+
 def test_dockerfile_base_image_is_pinned_to_a_patch_version() -> None:
     lines = DOCKERFILE.read_text(encoding="utf-8").splitlines()
     froms = [line.split()[1] for line in lines if line.startswith("FROM ")]

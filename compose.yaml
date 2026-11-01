@@ -4,7 +4,7 @@
 # Stop:         docker compose down -v
 # Needs Docker Compose 2.24 or newer (env_file with "required: false").
 #
-# Both services use the same image (Dockerfile at the repo root).
+# Both services use the same image (Dockerfile at the repo root), built once by "api".
 # Ports are published on 127.0.0.1 only: nothing is reachable from the network.
 
 services:
@@ -34,9 +34,10 @@ services:
       start_period: 20s
 
   ui:
-    # Same build as "api": Docker reuses the cached layers, so the image is built only once.
-    build: .
+    # Built once by "api" (build: above); ui reuses the same image and never
+    # builds or pulls its own.
     image: soc-rag-assistant:local
+    pull_policy: never
     command: ["streamlit", "run", "src/ui/app.py", "--server.port", "8501"]
     environment:
       # Inside compose the UI reaches the API by its service name.
