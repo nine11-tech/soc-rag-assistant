@@ -1,0 +1,48 @@
+# Proves the Docker Compose stack starts and is healthy (S6-01 #56, S6-02 #57).
+# Separate from the future test workflow of S2-13 (#13).
+name: docker-compose
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show Docker Compose version
+        run: docker compose version
+
+      - name: Fresh-clone configuration
+        run: cp .env.example .env
+
+      - name: Check compose.yaml
+        run: docker compose config --quiet
+
+      - name: Build and start (waits for the health checks)
+        run: docker compose up -d --build --wait --wait-timeout 120
+
+      - name: Call the health endpoints from the host
+        run: |
+          docker compose ps
+          curl -fsS http://127.0.0.1:8000/health
+          echo
+          curl -fsS http://127.0.0.1:8501/_stcore/health
+          echo
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop and remove everything
+        if: always()
+        run: docker compose down -v
