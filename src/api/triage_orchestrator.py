@@ -1,0 +1,136 @@
+"""Triage orchestrator (S3-08): alert -> artifacts -> query -> ranked references. No LLM.
+
+Steps:
+1. normalize: a Windows Event JSON (parse_sysmon_event) or a normalized alert
+   (NormalizedAlert, S2-03) becomes one NormalizedAlert;
+2. build the explainable query with Khalid's S3-04 builder (build_retrieval_query);
+3. keep it under MAX_QUERY_CHARS by adding WHOLE artifacts only, in his order,
+   and list the field names that did not fit (a value is never cut);
+4. search with the Retriever interface and keep the ranked results.
+
+The alert is untrusted data: it is only parsed, rendered as JSON literals and
+searched. Results are related references, never proof: nothing here says that
+a technique happened or that a Sigma rule fired.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from ingestion.models import NormalizedAlert
+from ingestion.query_builder import QueryArtifact, build_retrieval_query
+from ingestion.query_builder import _render as render_artifact
+from ingestion.sysmon import parse_sysmon_event
+
+from . import normalized
+from .retriever import Retriever
+from .schemas import ALL_SOURCES, DEFAULT_TOP_K, RetrieveResult
+from .settings import get_settings
+
+# "windows_event" is internal only for now: the API does not accept it yet.
+TriageSource = Literal["normalized", "windows_event"]
+
+QUERY_SEPARATOR = " | "  # same separator as build_retrieval_query
+
+NOTICE = (
+    "These references come from a keyword search on the alert artifacts. They are "
+    "candidates for an analyst to review, not proof that an ATT&CK technique occurred "
+    "or that a detection rule fired."
+)
+SIGMA_LIMITATION = "Sigma rule evaluation is not available yet: no Sigma rule is cited."
+SCORE_LIMITATION = (
+    "Scores only rank references for this query; they are not probabilities "
+    "and there is no relevance threshold yet."
+)
+OMITTED_LIMITATION = (
+    "Some artifacts did not fit in the query (MAX_QUERY_CHARS) and were not searched."
+)
+
+
+@dataclass(frozen=True)
+class CandidateTechnique:
+    """One ATT&CK technique returned by the search (a candidate, not a conclusion)."""
+
+    mitre_id: str
+    mitre_name: str
+    score: float
+    description: str  # the corpus snippet of the technique, not an alert-specific reason
+
+
+@dataclass(frozen=True)
+class SigmaCandidate:
+    """Placeholder: filled through link_sigma_hit with the real retriever (never a match)."""
+
+    rule_id: str
+    title: str
+    detection_status: str
+
+
+@dataclass(frozen=True)
+class TriageResult:
+    observed_artifacts: tuple[QueryArtifact, ...]  # every artifact of the alert
+    query_text: str  # what was really searched
+    omitted_artifacts: tuple[str, ...]  # field names left out of the query, never values
+    results: tuple[RetrieveResult, ...]  # ranked search results, as /retrieve returns them
+    candidate_techniques: tuple[CandidateTechnique, ...]
+    sigma_candidates: tuple[SigmaCandidate, ...]
+    missing_evidence: tuple[str, ...]  # applicable fields absent from the alert
+    limitations: tuple[str, ...]
+    notice: str
+
+
+def to_normalized_alert(payload: Mapping[str, Any], source: TriageSource) -> NormalizedAlert:
+    """Raises SysmonParseError or ValueError (fixed messages, no alert content)."""
+    if source == "windows_event":
+        return parse_sysmon_event(payload).alert
+    return normalized.validate_normalized(dict(payload))
+
+
+def fit_query(artifacts: Sequence[QueryArtifact], max_chars: int) -> tuple[str, tuple[str, ...]]:
+    """Whole artifacts, in order, while they fit; the first misfit and all after it are omitted."""
+    parts: list[str] = []
+    length = 0
+    for index, artifact in enumerate(artifacts):
+        rendered = render_artifact(artifact)
+        added = len(rendered) + (len(QUERY_SEPARATOR) if parts else 0)
+        if length + added > max_chars:
+            return QUERY_SEPARATOR.join(parts), tuple(a.field for a in artifacts[index:])
+        parts.append(rendered)
+        length += added
+    return QUERY_SEPARATOR.join(parts), ()
+
+
+def triage(
+    payload: Mapping[str, Any],
+    source: TriageSource,
+    retriever: Retriever,
+    *,
+    top_k: int = DEFAULT_TOP_K,
+    sources: Sequence[str] = ALL_SOURCES,
+) -> TriageResult:
+    alert = to_normalized_alert(payload, source)
+    query = build_retrieval_query(alert)
+    query_text, omitted = fit_query(query.artifacts, get_settings().max_query_chars)
+
+    results = tuple(retriever.retrieve(query_text, top_k, list(sources))) if query_text else ()
+    techniques = tuple(
+        CandidateTechnique(mitre_id=r.id, mitre_name=r.title, score=r.score, description=r.snippet)
+        for r in results
+        if r.type == "attack"
+    )
+
+    limitations = [SIGMA_LIMITATION, SCORE_LIMITATION]
+    if omitted:
+        limitations.append(OMITTED_LIMITATION)
+
+    return TriageResult(
+        observed_artifacts=query.artifacts,
+        query_text=query_text,
+        omitted_artifacts=omitted,
+        results=results,
+        candidate_techniques=techniques,
+        sigma_candidates=(),
+        missing_evidence=query.missing_fields,
+        limitations=tuple(limitations),
+        notice=NOTICE,
+    )
