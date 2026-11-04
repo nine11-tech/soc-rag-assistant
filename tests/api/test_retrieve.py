@@ -150,6 +150,23 @@ def test_query_built_from_alert_skips_missing_and_non_plain_values() -> None:
     assert build_query_from_alert(alert) == "Image: C:\\x\\a.exe | DestinationPort: 443"
 
 
+@pytest.mark.parametrize("port", [80, 443, 445, 3389])
+def test_both_query_delimiter_styles_give_the_same_port_score(port: int) -> None:
+    """Flat Sysmon query ("Field: value") and S3-04 query ("field=value") score the same."""
+    retriever = FakeRetriever()
+    flat = retriever.retrieve(f"DestinationPort: {port}", 20, ["attack"])
+    s3_04 = retriever.retrieve(f"network.destination_port={port}", 20, ["attack"])
+    assert flat and [(r.id, r.score) for r in flat] == [(r.id, r.score) for r in s3_04]
+
+
+def test_keyword_spellings_count_once() -> None:
+    both = FakeRetriever().retrieve(
+        "DestinationPort: 445 | network.destination_port=445", 20, ["attack"]
+    )
+    one = FakeRetriever().retrieve("network.destination_port=445", 20, ["attack"])
+    assert [(r.id, r.score) for r in both] == [(r.id, r.score) for r in one]
+
+
 def test_query_built_from_alert_is_cut_at_the_limit() -> None:
     query = build_query_from_alert({"CommandLine": "A" * 5000})
     assert len(query) == get_settings().max_query_chars

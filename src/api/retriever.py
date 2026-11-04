@@ -70,6 +70,10 @@ def build_query_from_alert(alert: dict[str, Any], source: str = "sysmon") -> str
     return " | ".join(parts)[: get_settings().max_query_chars]
 
 
+def _spellings(keyword: fake_corpus.Keyword) -> tuple[str, ...]:
+    return keyword if isinstance(keyword, tuple) else (keyword,)
+
+
 class Retriever:
     """Interface every retriever must follow."""
 
@@ -109,8 +113,12 @@ class FakeRetriever(Retriever):
         ]
 
     @staticmethod
-    def score(text: str, keywords: dict[str, int]) -> float:
-        found = sum(weight for keyword, weight in keywords.items() if keyword in text)
+    def score(text: str, keywords: dict[fake_corpus.Keyword, int]) -> float:
+        found = sum(
+            weight
+            for keyword, weight in keywords.items()
+            if any(spelling in text for spelling in _spellings(keyword))
+        )
         return round(found / sum(keywords.values()), 2)
 
     def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
