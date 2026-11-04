@@ -627,7 +627,7 @@ Ce que l'API en fait :
 - `observed_facts` reprend **les noms de champs de l'alerte** (`command_line`, `network.destination_port`…) et leurs valeurs telles qu'envoyées (`true`/`false` pour un booléen).
 - Les règles factices lisent ces champs sous leur nom Sysmon (dernière colonne du tableau) ; le futur pipeline lira directement le modèle.
 - Si l'alerte est incomplète, `missing_evidence` contient en plus un élément « Champs absents de l'alerte normalisée : … » avec la liste `missing_fields` du modèle.
-- `/retrieve` construit `query_used` avec les noms normalisés : `image`, `command_line`, `parent_image`, `network.destination_ip`, `network.destination_port`, `network.destination_hostname`.
+- `/retrieve` construit `query_used` avec le constructeur de requêtes S3-04 (`src/ingestion/query_builder.py`, via `src/api/triage_orchestrator.py`) : `champ=valeur` avec les noms normalisés et la valeur en littéral JSON, séparés par ` | `. Seuls des artefacts entiers sont ajoutés tant que `MAX_QUERY_CHARS` le permet : une valeur n'est jamais coupée.
 
 Limites connues (questions Q14 à Q19) : le modèle représente maintenant l'accès à un processus Sysmon Event ID 10 avec `target_image`, `granted_access` et `call_trace`, ainsi que `parent_command_line` pour les créations de processus. Ces quatre champs sont optionnels et leur absence n'est signalée que pour les types d'événements auxquels ils s'appliquent. Le modèle n'a pas encore de champ `hashes`. Une alerte LSASS (scénario SC-02) peut être décrite en format `normalized`, mais ces faits ne prouvent jamais à eux seuls un dump ni un vol d'identifiants.
 
@@ -1076,7 +1076,7 @@ Exemple réel — `/retrieve` en mode `alert` avec la même fixture valide :
 <!-- exemple: retrieve-response-normalized -->
 ```json
 {
-  "query_used": "image: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe | command_line: powershell.exe -NoProfile -File C:\\Scripts\\inventory.ps1 | parent_image: C:\\Windows\\explorer.exe",
+  "query_used": "image=\"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe\" | parent_image=\"C:\\\\Windows\\\\explorer.exe\" | command_line=\"powershell.exe -NoProfile -File C:\\\\Scripts\\\\inventory.ps1\" | parent_command_line=\"C:\\\\Windows\\\\explorer.exe\" | event_id=1 | user=\"LAB\\\\analyst\" | host=\"SOC-LAB-01\"",
   "corpus_version": "fake-0",
   "attack_version": null,
   "results": [
@@ -1454,6 +1454,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + S3-08 | `/retrieve` avec `source: "normalized"` passe par l'orchestrateur de triage : `query_used` suit le format S3-04 (`champ=valeur JSON`, tous les artefacts présents, artefacts entiers seulement sous `MAX_QUERY_CHARS`). La forme de la réponse ne change pas ; les formats `sysmon` et `json` ne changent pas. |
 | v0.2 + champs d'investigation S2-03/S2-04 | Ajout des champs d'entrée optionnels `target_image`, `granted_access` (chaîne), `call_trace` et `parent_command_line`, avec correspondances Sysmon. `missing_fields` distingue désormais un champ absent d'un champ non applicable selon l'Event ID : processus créé (1), connexion réseau (3) ou accès processus (10). SC-02 peut être décrit en format `normalized`, sans conclure à un dump confirmé. |
 | v0.2 + revue #76 (imports) | `src/` devient la seule racine des imports (`api`, `ui`, `ingestion`, `knowledge_base`) : installation une fois avec `pip install -e .`, puis `uvicorn api.main:app --reload`. `PYTHONPATH` n'est plus nécessaire (il remplace le lancement avec `$env:PYTHONPATH = "src"` de la ligne S2-03). Le format de l'API ne change pas. |
 | v0.2 + revue #76 | Règle de verdict (§4.1) : « probablement légitime » exige en plus qu'aucune recommandation n'ait la priorité `high`. Le rapport LSASS devient une hypothèse : T1003.001 en confiance `low`, accès observé mais dump non confirmé, aucune règle Sigma citée, verdict « à investiguer ». Le format du rapport ne change pas ; contrat toujours en v0.2. |
