@@ -17,7 +17,8 @@ from fastapi.testclient import TestClient
 
 from api import main, normalized
 from api.pipeline import FakePipeline
-from api.retriever import build_query_from_alert
+from api.retriever import FakeRetriever, build_query_from_alert
+from api.triage_orchestrator import triage
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "alerts"
@@ -131,11 +132,30 @@ def test_valid_fixture_is_searched_with_his_names() -> None:
     response = retrieve(fixture("valid"))
     assert response.status_code == 200
     data = response.json()
-    assert data["query_used"].startswith("image: C:\\Windows\\System32\\WindowsPowerShell")
-    assert "command_line: powershell.exe -NoProfile -File" in data["query_used"]
-    assert "parent_image: C:\\Windows\\explorer.exe" in data["query_used"]
+    # S3-04 query (field=JSON literal), built by the triage orchestrator.
+    assert data["query_used"].startswith('image="C:\\\\Windows\\\\System32\\\\WindowsPowerShell')
+    assert 'command_line="powershell.exe -NoProfile -File' in data["query_used"]
+    assert 'parent_image="C:\\\\Windows\\\\explorer.exe"' in data["query_used"]
     ids = [r["id"] for r in data["results"]]
     assert ids == ["T1059.001"]
+
+
+def test_normalized_retrieve_goes_through_the_triage_orchestrator() -> None:
+    data = retrieve(fixture("valid"), top_k=20).json()
+    triaged = triage(fixture("valid"), "normalized", FakeRetriever(), top_k=20)
+    assert data["query_used"] == triaged.query_text
+    assert data["results"] == [r.model_dump() for r in triaged.results]
+    assert set(data) == {"query_used", "corpus_version", "attack_version", "results"}
+    assert data["results"][0]["score"] == pytest.approx(0.62)
+
+
+def test_normalized_retrieve_respects_sources_and_top_k() -> None:
+    sigma_only = client.post(
+        "/retrieve", json={"source": "normalized", "alert": fixture("valid"), "sources": ["sigma"]}
+    )
+    assert sigma_only.status_code == 200 and sigma_only.json()["results"] == []
+    one = retrieve(fixture("valid"), top_k=1).json()["results"]
+    assert len(one) == 1
 
 
 def test_report_sources_are_found_by_retrieve_for_the_valid_fixture() -> None:
@@ -147,7 +167,9 @@ def test_report_sources_are_found_by_retrieve_for_the_valid_fixture() -> None:
 
 def test_incomplete_fixture_searches_only_what_exists() -> None:
     data = retrieve(fixture("incomplete")).json()
-    assert data["query_used"] == "image: C:\\Tools\\synthetic-diagnostic.exe"
+    assert data["query_used"] == (
+        'image="C:\\\\Tools\\\\synthetic-diagnostic.exe" | event_id=10 | host="SOC-LAB-02"'
+    )
     assert data["results"] == []
 
 

@@ -12,12 +12,14 @@ and searched for keywords; it is never executed or followed as instructions.
 import os
 from typing import Any
 
-from . import fake_corpus, normalized
+from . import fake_corpus
 from .schemas import RetrieveResult, attack_link
 from .settings import get_settings
 
-# Alert fields used to build the search text, in this order (fake version of
-# the S3-04 query builder). Only plain values are used, never nested objects.
+# Flat Sysmon / free JSON alert fields used to build the search text, in this
+# order. Only plain values are used, never nested objects. A normalized alert
+# (S2-03) does not use this: it goes through triage_orchestrator.py and the
+# S3-04 query builder (src/ingestion/query_builder.py).
 QUERY_FIELDS = [
     "Image",
     "CommandLine",
@@ -31,37 +33,21 @@ QUERY_FIELDS = [
     "DestinationPort",
     "DestinationHostname",
 ]
-# The same idea for a normalized alert (S2-03), with its own field names.
-NORMALIZED_QUERY_FIELDS = [
-    "image",
-    "command_line",
-    "parent_image",
-    "network.destination_ip",
-    "network.destination_port",
-    "network.destination_hostname",
-]
 
 
-def build_query_from_alert(alert: dict[str, Any], source: str = "sysmon") -> str:
-    """'Field: value | Field: value' from the alert, cut at MAX_QUERY_CHARS.
+def build_query_from_alert(alert: dict[str, Any]) -> str:
+    """'Field: value | Field: value' from a flat sysmon/json alert, cut at MAX_QUERY_CHARS.
 
     Explainable on purpose: query_used shows exactly what was searched, with
     the field names the alert really used. A missing field is skipped (never
     invented); an alert with none of these fields gives an empty text, so
     nothing is searched.
     """
-    if source == "normalized":
-        values = dict(normalized.present_fields(alert))
-        names = NORMALIZED_QUERY_FIELDS
-    else:
-        values = {
-            str(key).lower(): value for key, value in alert.items()
-        }  # case-insensitive, like the pipeline
-        names = QUERY_FIELDS
-
+    # case-insensitive, like the pipeline
+    values = {str(key).lower(): value for key, value in alert.items()}
     parts = []
-    for name in names:
-        value = values.get(name if source == "normalized" else name.lower())
+    for name in QUERY_FIELDS:
+        value = values.get(name.lower())
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             continue  # missing, null, list, object...: not searched
         text = str(value).strip()
