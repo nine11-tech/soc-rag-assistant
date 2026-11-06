@@ -134,6 +134,7 @@ def test_alert_with_nothing_to_search_gives_empty_results() -> None:
         "corpus_version": "fake-0",
         "attack_version": None,
         "results": [],
+        "omitted_artifacts": [],
     }
 
 
@@ -170,6 +171,30 @@ def test_keyword_spellings_count_once() -> None:
 def test_query_built_from_alert_is_cut_at_the_limit() -> None:
     query = build_query_from_alert({"CommandLine": "A" * 5000})
     assert len(query) == get_settings().max_query_chars
+
+
+@pytest.mark.parametrize("source", ["sysmon", "json"])
+def test_legacy_alert_truncation_does_not_report_whole_artifact_omissions(source: str) -> None:
+    alert = {"Image": "powershell.exe", "CommandLine": "A" * 5000}
+    data = retrieve({"source": source, "alert": alert})
+    assert data["query_used"] == build_query_from_alert(alert)
+    assert len(data["query_used"]) == get_settings().max_query_chars
+    assert data["query_used"].startswith("Image: powershell.exe | CommandLine: ")
+    assert data["omitted_artifacts"] == []  # not a report of legacy character truncation
+    assert [r["id"] for r in data["results"]] == ["T1059.001"]
+
+
+def test_omission_list_defaults_to_an_independent_empty_list() -> None:
+    original = {"query_used": "powershell.exe", "corpus_version": "fake-0", "results": []}
+    first = RetrieveResponse.model_validate(original)
+    second = RetrieveResponse.model_validate(original)
+    assert first.omitted_artifacts == second.omitted_artifacts == []
+    first.omitted_artifacts.append("image")
+    assert second.omitted_artifacts == []
+
+
+def test_text_query_has_no_whole_artifact_omissions() -> None:
+    assert retrieve({"query": QUERY})["omitted_artifacts"] == []
 
 
 # ---------------------------------------------------------------------------

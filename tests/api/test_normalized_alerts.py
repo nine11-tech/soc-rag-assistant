@@ -18,7 +18,11 @@ from fastapi.testclient import TestClient
 from api import main, normalized
 from api.pipeline import FakePipeline
 from api.retriever import FakeRetriever, build_query_from_alert
+from api.schemas import RetrieveResponse
+from api.settings import Settings, get_settings
 from api.triage_orchestrator import triage
+from ingestion.query_builder import build_retrieval_query
+from ingestion.sysmon import parse_sysmon_event
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "alerts"
@@ -145,7 +149,14 @@ def test_normalized_retrieve_goes_through_the_triage_orchestrator() -> None:
     triaged = triage(fixture("valid"), "normalized", FakeRetriever(), top_k=20)
     assert data["query_used"] == triaged.query_text
     assert data["results"] == [r.model_dump() for r in triaged.results]
-    assert set(data) == {"query_used", "corpus_version", "attack_version", "results"}
+    assert set(data) == {
+        "query_used",
+        "corpus_version",
+        "attack_version",
+        "results",
+        "omitted_artifacts",
+    }
+    assert data["omitted_artifacts"] == []
     assert data["results"][0]["score"] == pytest.approx(0.62)
 
 
@@ -156,6 +167,111 @@ def test_normalized_retrieve_respects_sources_and_top_k() -> None:
     assert sigma_only.status_code == 200 and sigma_only.json()["results"] == []
     one = retrieve(fixture("valid"), top_k=1).json()["results"]
     assert len(one) == 1
+
+
+@pytest.mark.parametrize("oversized_field", ["image", "parent_image"])
+def test_retrieve_skips_oversized_artifact_and_searches_later_command(
+    oversized_field: str,
+) -> None:
+    marker = "SECRET-OMITTED-IMAGE-41c2"
+    alert = fixture("valid")
+    alert[oversized_field] = marker * 100
+    response = retrieve(alert)
+    assert response.status_code == 200
+    data = response.json()
+    RetrieveResponse.model_validate(data)
+    assert data["omitted_artifacts"] == [oversized_field]
+    assert marker not in response.text
+    assert len(data["query_used"]) <= get_settings().max_query_chars
+    assert f"command_line={json.dumps(alert['command_line'])}" in data["query_used"]
+    assert [r["id"] for r in data["results"]] == ["T1059.001"]
+    expected = build_retrieval_query(normalized.validate_normalized(alert))
+    # Reassemble whole artifacts without splitting on separators inside untrusted values.
+    assert data["query_used"] == " | ".join(
+        f"{a.field}={json.dumps(a.value, ensure_ascii=False)}"
+        for a in expected.artifacts
+        if a.field != oversized_field
+    )
+
+
+def test_retrieve_all_artifacts_omitted_still_reports_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("api.triage_orchestrator.get_settings", lambda: Settings(max_query_chars=5))
+    alert = fixture("valid")
+    response = retrieve(alert)
+    assert response.status_code == 200
+    data = response.json()
+    RetrieveResponse.model_validate(data)
+    assert data["query_used"] == "" and data["results"] == []
+    assert data["omitted_artifacts"] == [
+        "image",
+        "parent_image",
+        "command_line",
+        "parent_command_line",
+        "event_id",
+        "user",
+        "host",
+    ]
+    assert alert["command_line"] not in response.text
+
+
+@pytest.mark.parametrize(
+    ("scenario", "fixture_name", "expected"),
+    [
+        ("SC-01", "powershell.json", [("T1059.001", 0.62)]),
+        ("SC-02", "lsass_access.json", [("T1003.001", 0.40)]),
+        ("SC-03", "scheduled_task.json", [("T1053.005", 0.43)]),
+        ("SC-04", "remote_service.json", [("T1021", 0.09)]),
+        ("SC-05", "defense_impairment.json", []),
+    ],
+    ids=["SC-01", "SC-02", "SC-03", "SC-04", "SC-05"],
+)
+@pytest.mark.parametrize(
+    ("sources", "top_k"),
+    [(["attack", "sigma"], 20), (["attack"], 20), (["attack"], 1), (["sigma"], 20)],
+)
+def test_five_scenarios_through_normalized_retrieve(
+    scenario: str,
+    fixture_name: str,
+    expected: list[tuple[str, float]],
+    sources: list[str],
+    top_k: int,
+) -> None:
+    raw = json.loads((ROOT / "tests" / "fixtures" / "sysmon" / fixture_name).read_text())
+    alert = parse_sysmon_event(raw).alert
+    payload = alert.model_dump(
+        mode="json", exclude={"missing_fields", "completeness"}, exclude_none=True
+    )
+    response = client.post(
+        "/retrieve",
+        json={"source": "normalized", "alert": payload, "sources": sources, "top_k": top_k},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    RetrieveResponse.model_validate(data)
+    assert set(data) == {
+        "query_used",
+        "corpus_version",
+        "attack_version",
+        "results",
+        "omitted_artifacts",
+    }
+    assert data["corpus_version"] == "fake-0" and data["attack_version"] is None
+    assert data["omitted_artifacts"] == []
+    assert data["query_used"] == build_retrieval_query(alert).text
+    assert data["query_used"].startswith('image="') and "event_id=" in data["query_used"]
+    assert not re.search(r"T\d{4}", data["query_used"])
+    assert "matched" not in response.text.lower() and "confirmed" not in response.text.lower()
+    expected = expected[:top_k] if "attack" in sources else []
+    results = data["results"]
+    assert [(r["rank"], r["type"], r["id"]) for r in results] == [
+        (rank, "attack", technique) for rank, (technique, _) in enumerate(expected, start=1)
+    ]
+    assert [r["score"] for r in results] == pytest.approx([score for _, score in expected])
+    assert len(results) <= top_k and all(r["type"] in sources for r in results)
+    if scenario == "SC-05":
+        assert data["query_used"] and results == []  # searched; no candidate invented
 
 
 def test_report_sources_are_found_by_retrieve_for_the_valid_fixture() -> None:

@@ -87,17 +87,19 @@ def to_normalized_alert(payload: Mapping[str, Any], source: TriageSource) -> Nor
 
 
 def fit_query(artifacts: Sequence[QueryArtifact], max_chars: int) -> tuple[str, tuple[str, ...]]:
-    """Whole artifacts, in order, while they fit; the first misfit and all after it are omitted."""
+    """Keep whole artifacts in order; skip each misfit and try later artifacts."""
     parts: list[str] = []
+    omitted: list[str] = []
     length = 0
-    for index, artifact in enumerate(artifacts):
+    for artifact in artifacts:
         rendered = render_artifact(artifact)
         added = len(rendered) + (len(QUERY_SEPARATOR) if parts else 0)
         if length + added > max_chars:
-            return QUERY_SEPARATOR.join(parts), tuple(a.field for a in artifacts[index:])
+            omitted.append(artifact.field)
+            continue
         parts.append(rendered)
         length += added
-    return QUERY_SEPARATOR.join(parts), ()
+    return QUERY_SEPARATOR.join(parts), tuple(omitted)
 
 
 def triage(

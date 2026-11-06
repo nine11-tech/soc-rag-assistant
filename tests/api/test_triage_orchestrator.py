@@ -25,7 +25,7 @@ from api.triage_orchestrator import (
     render_artifact,
     triage,
 )
-from ingestion.query_builder import build_retrieval_query
+from ingestion.query_builder import ArtifactKind, QueryArtifact, build_retrieval_query
 from ingestion.sysmon import parse_sysmon_event
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -170,11 +170,11 @@ def long_alert() -> dict[str, Any]:
 
 def test_over_length_alert_omits_whole_artifacts() -> None:
     result = triage(long_alert(), "normalized", FakeRetriever())
-    kept = [a for a in result.observed_artifacts if a.field in {"image", "parent_image"}]
+    kept = [a for a in result.observed_artifacts if a.field != "command_line"]
     assert result.query_text == QUERY_SEPARATOR.join(render_artifact(a) for a in kept)
     assert len(result.query_text) <= get_settings().max_query_chars
-    # The first misfit (command_line) and everything after it, in builder order.
-    assert result.omitted_artifacts == ("command_line", "event_id", "user", "host")
+    # Smaller artifacts after the oversized command still fit, in builder order.
+    assert result.omitted_artifacts == ("command_line",)
     assert MARKER not in result.query_text
     assert OMITTED_LIMITATION in result.limitations
     assert [c.mitre_id for c in result.candidate_techniques] == ["T1059.001"]
@@ -195,14 +195,56 @@ def test_nothing_fits_gives_an_empty_search(env_settings: Callable[..., Settings
 
 
 def test_fit_query_counts_the_separator() -> None:
-    artifacts = build_retrieval_query(parse_sysmon_event(windows_event("powershell.json")).alert)
-    first, second = (render_artifact(a) for a in artifacts.artifacts[:2])
+    artifacts = (
+        QueryArtifact("image", ArtifactKind.PROCESS, "powershell.exe"),
+        QueryArtifact("event_id", ArtifactKind.EVENT, 1),
+    )
+    first, second = (render_artifact(a) for a in artifacts)
     exact = len(first) + len(QUERY_SEPARATOR) + len(second)
-    text, omitted = fit_query(artifacts.artifacts, exact)
+    text, omitted = fit_query(artifacts, exact)
     assert text == first + QUERY_SEPARATOR + second
-    assert omitted == tuple(a.field for a in artifacts.artifacts[2:])
-    text, _ = fit_query(artifacts.artifacts, exact - 1)
+    assert omitted == ()
+    text, omitted = fit_query(artifacts, exact - 1)
     assert text == first
+    assert omitted == ("event_id",)
+
+
+def test_oversized_image_does_not_hide_later_powershell_command() -> None:
+    payload = {
+        "time": "2026-10-20T08:10:00Z",
+        "event_id": 1,
+        "image": MARKER * 100,
+        "command_line": "powershell.exe -NoProfile -File inventory.ps1",
+    }
+    result = triage(payload, "normalized", FakeRetriever())
+    assert result.query_text == (
+        'command_line="powershell.exe -NoProfile -File inventory.ps1" | event_id=1'
+    )
+    assert result.omitted_artifacts == ("image",)
+    assert MARKER not in result.query_text
+    assert OMITTED_LIMITATION in result.limitations
+    assert [c.mitre_id for c in result.candidate_techniques] == ["T1059.001"]
+
+
+def test_fit_query_preserves_escaped_literals_and_continues_after_a_misfit() -> None:
+    value = 'powershell.exe -c "synthetic | x=\\path\\file"\nnext'
+    artifacts = (
+        QueryArtifact("image", ArtifactKind.PROCESS, MARKER * 100),
+        QueryArtifact("command_line", ArtifactKind.COMMAND, value),
+        QueryArtifact("host", ArtifactKind.IDENTITY, MARKER * 100),
+        QueryArtifact("event_id", ArtifactKind.EVENT, 1),
+    )
+    command = render_artifact(artifacts[1])
+    event = render_artifact(artifacts[3])
+    exact = len(command) + len(QUERY_SEPARATOR) + len(event)
+    text, omitted = fit_query(artifacts, exact)
+    assert text == command + QUERY_SEPARATOR + event
+    assert len(text) == exact
+    assert json.loads(command.split("=", 1)[1]) == value
+    assert omitted == ("image", "host")
+    text, omitted = fit_query(artifacts, len(command) - 1)
+    assert text == event  # no fragment of the command and no leading separator
+    assert omitted == ("image", "command_line", "host")
 
 
 def test_orchestrator_does_not_depend_on_fastapi() -> None:

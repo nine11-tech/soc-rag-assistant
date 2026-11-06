@@ -627,7 +627,7 @@ Ce que l'API en fait :
 - `observed_facts` reprend **les noms de champs de l'alerte** (`command_line`, `network.destination_port`…) et leurs valeurs telles qu'envoyées (`true`/`false` pour un booléen).
 - Les règles factices lisent ces champs sous leur nom Sysmon (dernière colonne du tableau) ; le futur pipeline lira directement le modèle.
 - Si l'alerte est incomplète, `missing_evidence` contient en plus un élément « Champs absents de l'alerte normalisée : … » avec la liste `missing_fields` du modèle.
-- `/retrieve` construit `query_used` avec le constructeur de requêtes S3-04 (`src/ingestion/query_builder.py`, via `src/api/triage_orchestrator.py`) : `champ=valeur` avec les noms normalisés et la valeur en littéral JSON, séparés par ` | `. Seuls des artefacts entiers sont ajoutés tant que `MAX_QUERY_CHARS` le permet : une valeur n'est jamais coupée.
+- Avec `source: "normalized"`, `/retrieve` construit `query_used` avec le constructeur de requêtes S3-04 (`src/ingestion/query_builder.py`, via `src/api/triage_orchestrator.py`) : `champ=valeur` avec les noms normalisés et la valeur en littéral JSON, séparés par ` | `. Les artefacts sont examinés dans leur ordre d'origine : si un artefact entier dépasse le budget restant (`MAX_QUERY_CHARS`, 1000 par défaut), il est omis et les suivants sont quand même examinés. Une valeur n'est jamais coupée ; les séparateurs ne comptent qu'entre les artefacts retenus. `omitted_artifacts` liste uniquement les noms des champs omis, jamais leurs valeurs (`[]` si aucun). Une recherche partielle ou sans aucun artefact retenu reste une réponse HTTP `200` : ce statut ne garantit pas que tous les artefacts ont été recherchés.
 
 Limites connues (questions Q14 à Q19) : le modèle représente maintenant l'accès à un processus Sysmon Event ID 10 avec `target_image`, `granted_access` et `call_trace`, ainsi que `parent_command_line` pour les créations de processus. Ces quatre champs sont optionnels et leur absence n'est signalée que pour les types d'événements auxquels ils s'appliquent. Le modèle n'a pas encore de champ `hashes`. Une alerte LSASS (scénario SC-02) peut être décrite en format `normalized`, mais ces faits ne prouvent jamais à eux seuls un dump ni un vol d'identifiants.
 
@@ -1095,7 +1095,8 @@ Exemple réel — `/retrieve` en mode `alert` avec la même fixture valide :
       "verification_status": null,
       "limitations": null
     }
-  ]
+  ],
+  "omitted_artifacts": []
 }
 ```
 
@@ -1297,6 +1298,9 @@ Modèle `RetrieveResponse` :
 | `corpus_version` | chaîne | version du corpus indexé (même valeur que `pipeline_version.corpus_version`) |
 | `attack_version` | chaîne ou `null` | version ATT&CK du corpus indexé : `"20.0"` pour le corpus S2-06 (`data/manifest.yml`) ; `null` avec le retriever factice, dont le corpus n'est pas l'export S2-06 |
 | `results` | liste de `RetrieveResult` | résultats classés, **le meilleur en premier** ; liste vide si rien ne correspond |
+| `omitted_artifacts` | liste de chaînes (défaut `[]`) | uniquement avec une alerte `source: "normalized"` : noms des champs exclus par le budget de la requête, dans l'ordre d'origine, jamais leurs valeurs. Vide si aucun artefact n'est omis. Avec `query`, `sysmon` ou `json`, vaut toujours `[]` et ne décrit pas la troncature historique des requêtes à plat. |
+
+L'ajout de `omitted_artifacts` est additif dans ce contrat v0.2 **toujours en brouillon**. Les clients qui refusent les champs de réponse inconnus doivent être adaptés. Une réponse HTTP `200` peut correspondre à une recherche partielle, voire sans aucun artefact retenu ; elle ne garantit pas que tous les artefacts ont été recherchés (voir 8.3).
 
 `RetrieveResult` :
 
@@ -1368,7 +1372,8 @@ Le modèle refuse un résultat qui ne respecte pas ces règles (identifiant ATT&
       "verification_status": null,
       "limitations": null
     }
-  ]
+  ],
+  "omitted_artifacts": []
 }
 ```
 
@@ -1389,9 +1394,13 @@ Exemple réel d'erreur — `query` et `alert` envoyés ensemble :
 
 ### 8.3 Recherche à partir d'une alerte
 
-Avec `alert`, le texte recherché est construit à partir de ces champs, dans cet ordre, quand ils existent et ont une valeur simple : `Image`, `CommandLine`, `ParentImage`, `ParentCommandLine`, `SourceImage`, `TargetImage`, `GrantedAccess`, `CallTrace`, `DestinationIp`, `DestinationPort`, `DestinationHostname`. Le résultat a la forme `Champ: valeur | Champ: valeur`, coupé à `MAX_QUERY_CHARS`, et il est renvoyé dans `query_used`. C'est une version factice du constructeur de requêtes S3-04 (Khalid FAQIR, `src/ingestion/query_builder.py`), qui le remplacera.
+Avec `alert` et `source: "normalized"`, le constructeur S3-04 produit des artefacts dans cet ordre : `image`, `target_image`, `parent_image`, `command_line`, `parent_command_line`, `granted_access`, `call_trace`, `event_id`, `user`, `host`, puis les champs `network.*` présents dans l'ordre du modèle (`source_ip`, `source_port`, `destination_ip`, `destination_port`, `destination_hostname`, `protocol`, `initiated`). Seules les valeurs présentes sont utilisées. Le format est `champ=littéral JSON | champ=littéral JSON` : chaînes entre guillemets avec échappement JSON, nombres et booléens conservés comme tels. Le contenu reste une donnée non fiable, jamais une instruction.
 
-Un champ absent n'est jamais inventé. Si l'alerte ne contient aucun de ces champs, rien n'est recherché : la réponse est `200` avec `query_used: ""` et `results: []` (« rien trouvé », pas une erreur).
+L'orchestrateur retient uniquement des artefacts entiers sous `MAX_QUERY_CHARS` (1000 caractères par défaut, noms, littéraux JSON et séparateurs inclus). Un artefact trop grand pour le budget restant est omis, puis les suivants sont examinés ; l'ordre des artefacts retenus est préservé. `query_used` contient exactement le texte recherché, sans fragment de valeur. `omitted_artifacts` expose uniquement les noms des champs omis. Une recherche partielle renvoie HTTP `200`. Si aucun artefact ne tient, la réponse reste `200` avec `query_used: ""`, `results: []` et tous les noms omis dans `omitted_artifacts` ; le retriever n'est pas appelé. HTTP `200` ne garantit donc pas que tous les artefacts ont été recherchés.
+
+Avec `alert` et `source: "sysmon"` (défaut) ou `source: "json"`, le comportement historique à plat est conservé : les champs `Image`, `CommandLine`, `ParentImage`, `ParentCommandLine`, `SourceImage`, `TargetImage`, `GrantedAccess`, `CallTrace`, `DestinationIp`, `DestinationPort`, `DestinationHostname` sont examinés dans cet ordre, sans tenir compte de la casse de leurs noms. Seules les valeurs simples non vides (chaînes ou nombres, hors booléens) sont utilisées. Le résultat a la forme `Champ: valeur | Champ: valeur`, coupé à `MAX_QUERY_CHARS`, et est renvoyé dans `query_used`. Cette coupure peut interrompre une valeur ; `omitted_artifacts` reste `[]` et ne la signale pas.
+
+Un champ absent n'est jamais inventé. Si une alerte à plat ne contient aucun champ utilisable, rien n'est recherché : la réponse est `200` avec `query_used: ""`, `results: []` et `omitted_artifacts: []`. Avec `query`, le texte validé est recherché tel quel et `omitted_artifacts` vaut `[]`.
 
 ### 8.4 Le score
 
@@ -1454,7 +1463,8 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
-| v0.2 + S3-08 | `/retrieve` avec `source: "normalized"` passe par l'orchestrateur de triage : `query_used` suit le format S3-04 (`champ=valeur JSON`, tous les artefacts présents, artefacts entiers seulement sous `MAX_QUERY_CHARS`). La forme de la réponse ne change pas ; les formats `sysmon` et `json` ne changent pas. |
+| v0.2 + revue S3-08 (#95) | Le budget des requêtes normalisées omet chaque artefact trop grand et continue avec les suivants, toujours entiers et dans l'ordre d'origine. Ajout de `omitted_artifacts` (défaut `[]`, noms seuls) à la réponse `/retrieve`. HTTP `200` est conservé pour les recherches partielles et sans artefact retenu et ne garantit pas une recherche de tous les artefacts. Les requêtes à plat `sysmon` / `json` conservent leur troncature historique, non signalée par ce champ. Mise à jour des clients stricts nécessaire ; contrat toujours en brouillon v0.2, approbation des leads en attente. |
+| v0.2 + S3-08 | `/retrieve` avec `source: "normalized"` passe par l'orchestrateur de triage : `query_used` suit le format S3-04 (`champ=valeur JSON`, tous les artefacts présents, artefacts entiers seulement sous `MAX_QUERY_CHARS`). À cette étape, avant le correctif de revue de la PR #95 ajoutant `omitted_artifacts`, la forme de la réponse était inchangée ; les formats `sysmon` et `json` ne changent pas. |
 | v0.2 + champs d'investigation S2-03/S2-04 | Ajout des champs d'entrée optionnels `target_image`, `granted_access` (chaîne), `call_trace` et `parent_command_line`, avec correspondances Sysmon. `missing_fields` distingue désormais un champ absent d'un champ non applicable selon l'Event ID : processus créé (1), connexion réseau (3) ou accès processus (10). SC-02 peut être décrit en format `normalized`, sans conclure à un dump confirmé. |
 | v0.2 + revue #76 (imports) | `src/` devient la seule racine des imports (`api`, `ui`, `ingestion`, `knowledge_base`) : installation une fois avec `pip install -e .`, puis `uvicorn api.main:app --reload`. `PYTHONPATH` n'est plus nécessaire (il remplace le lancement avec `$env:PYTHONPATH = "src"` de la ligne S2-03). Le format de l'API ne change pas. |
 | v0.2 + revue #76 | Règle de verdict (§4.1) : « probablement légitime » exige en plus qu'aucune recommandation n'ait la priorité `high`. Le rapport LSASS devient une hypothèse : T1003.001 en confiance `low`, accès observé mais dump non confirmé, aucune règle Sigma citée, verdict « à investiguer ». Le format du rapport ne change pas ; contrat toujours en v0.2. |

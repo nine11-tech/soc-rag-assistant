@@ -117,6 +117,7 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     a Sigma rule found here is never a detection.
     """
     results: list[RetrieveResult]
+    omitted_artifacts: list[str] = []
     if request.query is None and request.source == "normalized":
         assert request.alert is not None  # RetrieveRequest guarantees exactly one of the two
         triaged = await run_with_timeout(
@@ -130,6 +131,7 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
             )
         )
         query_text, results = triaged.query_text, list(triaged.results)
+        omitted_artifacts = list(triaged.omitted_artifacts)
     else:
         if request.query is not None:
             query_text = request.query
@@ -147,4 +149,5 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
         corpus_version=retriever.corpus_version,
         attack_version=retriever.attack_version,
         results=results,
+        omitted_artifacts=omitted_artifacts,
     )
