@@ -1,0 +1,160 @@
+# Update the knowledge base (S3-13)
+
+This runbook covers a controlled update of the pinned MITRE ATT&CK and selected Sigma sources, their normalized records, and the local ChromaDB index. Run it from the repository root in a Python 3.12 environment with the project installed (`pip install -e .` and `pip install -r requirements-dev.txt`). The index and its `ACTIVE.json` pointer are local generated artifacts; a fresh clone has no active index.
+
+**Owner:** SecOps & Knowledge Base. **Review before publication:** a SecOps reviewer checks changed Sigma rule status, detection logic, ATT&CK mappings, licenses, and any removed IDs. A passing retrieval smoke test establishes index integrity and expected retrieval, not that a Sigma rule matched an event or that a technique occurred.
+
+## 1. Record the current state
+
+Do this before changing source manifests or normalized files. Keep the snapshot outside `data/index/` so a rebuild cannot overwrite it. Run the later commands in the same shell, or export the printed snapshot path again in a new shell.
+
+```bash
+export KB_UPDATE_SNAPSHOT="$(mktemp -d /tmp/soc-kb-update.XXXXXX)"
+echo "Snapshot: $KB_UPDATE_SNAPSHOT"
+cp data/index/ACTIVE.json "$KB_UPDATE_SNAPSHOT/ACTIVE.before.json"
+python - <<'PY'
+import json
+import os
+from pathlib import Path
+
+root = Path('data/index')
+snapshot = Path(os.environ['KB_UPDATE_SNAPSHOT'])
+pointer = json.loads((root / 'ACTIVE.json').read_text(encoding='utf-8'))
+version = pointer['index_version']
+directory = root / version
+manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+assert pointer['index_dir'] == str(directory)
+assert pointer['collection'] == manifest['vector_store']['collection']
+assert manifest['status'] == 'active_full' and manifest['smoke_tests']['passed'] is True
+assert (directory / 'chroma').is_dir()
+snapshot.joinpath('manifest.before.json').write_text(
+    json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8'
+)
+for name in ('attack', 'sigma'):
+    path = Path('data/chunks') / f'{name}_chunks.jsonl'
+    ids = {json.loads(line)['document_id'] for line in path.read_text(encoding='utf-8').splitlines()}
+    snapshot.joinpath(f'{name}-ids.before.json').write_text(
+        json.dumps(sorted(ids), indent=2) + '\n', encoding='utf-8'
+    )
+    print(f'{name}: {len(ids)} document IDs')
+print(f'active version: {version}; vectors: {manifest["vector_store"]["count"]}')
+PY
+```
+
+If this is a first build, skip the snapshot and record that no active version exists. The ID comparison below then needs an approved baseline export from the previous release.
+
+## 2. Review and pin the proposed sources
+
+Make source changes in a reviewed PR. Record exact versions, revisions, artifact URLs, SHA-256 digests, licenses, retrieval date, and selection rationale in `data/manifest.yml`, the version manifests under `data/sources/`, and `data/sigma/manifest.yml` as applicable. A Sigma revision must be a full Git commit. Check the changed rule's ID, status, logsource, detection condition, false positives, ATT&CK tags, and `attack_tags_are_evidence: false`. Do not silently replace or remove an existing ATT&CK technique or selected Sigma rule ID. Document any intentional retirement and obtain SecOps approval before treating it as an accepted exception.
+
+Review the diff, then fetch and verify the pinned artifacts:
+
+```bash
+git diff --check
+python scripts/fetch_sources.py
+python scripts/fetch_sources.py --check
+```
+
+`--check` is offline and fails on a missing file or checksum mismatch. Do not continue on failure. Raw sources and generated files under `data/` are ignored by Git; commit only the reviewed manifests, code, and documentation.
+
+## 3. Normalize and stage the candidate
+
+```bash
+python -m knowledge_base
+python -m knowledge_base.sigma
+python -m knowledge_base.indexing --dry-run
+```
+
+The dry run validates chunks and writes generated chunk files plus a `chunks_only` manifest. It does **not** build vectors or change `ACTIVE.json`. It can update the shared `data/chunks/` files, so keep the previous ID snapshot from step 1. Verify the candidate still contains all existing document IDs:
+
+```bash
+python - <<'PY'
+import json
+import os
+from pathlib import Path
+
+snapshot = Path(os.environ['KB_UPDATE_SNAPSHOT'])
+for name in ('attack', 'sigma'):
+    before = set(json.loads(snapshot.joinpath(f'{name}-ids.before.json').read_text(encoding='utf-8')))
+    path = Path('data/chunks') / f'{name}_chunks.jsonl'
+    after = {json.loads(line)['document_id'] for line in path.read_text(encoding='utf-8').splitlines()}
+    removed = sorted(before - after)
+    added = sorted(after - before)
+    print(f'{name}: {len(before)} before, {len(after)} after; added={added}; removed={removed}')
+    if removed:
+        raise SystemExit(f'STOP: {name} document IDs disappeared: {removed}')
+PY
+```
+
+The stable identity here is `document_id` (ATT&CK technique ID or Sigma rule UUID). `chunk_id` and `index_version` may change when source text or chunk boundaries change. Review added IDs and their provenance. For an intentional retirement, retain the recorded before/after diff and the explicit SecOps decision; do not bypass this check silently.
+
+## 4. Build, verify, and publish locally
+
+```bash
+python -m knowledge_base.indexing
+```
+
+Use the normal build command, with its default smoke queries. Do **not** use `--skip-smoke` for publication: that produces an `unverified` index. The builder creates a temporary index, checks vector count and retrieval smoke queries, then publishes a content-addressed version under `data/index/<version>/` and atomically updates `data/index/ACTIVE.json`. A failed smoke test leaves the old pointer in place and records a `*.failed.json` manifest. A repeat build of identical content may reuse the same version; it does not demonstrate a source change.
+
+Check the published pointer and manifest, including the pinned source versions, embedding configuration, counts, and every smoke result:
+
+```bash
+python - <<'PY'
+import json
+from pathlib import Path
+
+root = Path('data/index')
+pointer = json.loads((root / 'ACTIVE.json').read_text(encoding='utf-8'))
+directory = root / pointer['index_version']
+manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+assert pointer['index_dir'] == str(directory)
+assert pointer['collection'] == manifest['vector_store']['collection']
+assert pointer['status'] == manifest['status'] == 'active_full'
+assert manifest['smoke_tests']['passed'] is True
+assert manifest['vector_store']['count'] == manifest['chunks']['counts']['total']
+assert (directory / 'chroma').is_dir()
+print('version:', pointer['index_version'])
+print('sources:', json.dumps(manifest['sources'], indent=2, sort_keys=True))
+print('embedding:', json.dumps(manifest['embedding'], indent=2, sort_keys=True))
+print('vectors:', manifest['vector_store']['count'])
+print('smoke:', sum(q['passed'] for q in manifest['smoke_tests']['queries']),
+      '/', manifest['smoke_tests']['query_count'])
+print('previous:', manifest['previous'])
+PY
+```
+
+Compare the output with the reviewed manifest diff and ID report. Confirm the old index directory still exists and that `previous.index_version` points to the expected old version. Run `pytest -q tests/test_knowledge_index.py tests/test_sources.py tests/test_sigma_normalize.py` and the normal repository quality checks before approving the update. Record the command outputs, old/new version, source revisions and checksums, ID differences, smoke result, reviewer, and date in the update PR.
+
+## 5. Roll back if validation or use fails
+
+Stop use of the candidate index. Verify the saved pointer refers to a retained, healthy old directory and matching collection, then restore it with an atomic replacement:
+
+```bash
+python - <<'PY'
+import json
+import os
+from pathlib import Path
+
+root = Path('data/index')
+saved = Path(os.environ['KB_UPDATE_SNAPSHOT']) / 'ACTIVE.before.json'
+pointer = json.loads(saved.read_text(encoding='utf-8'))
+directory = root / pointer['index_version']
+manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+assert pointer['index_dir'] == str(directory)
+assert pointer['collection'] == manifest['vector_store']['collection']
+assert manifest['status'] == 'active_full' and manifest['smoke_tests']['passed'] is True
+assert (directory / 'chroma').is_dir()
+temporary = root / '.ACTIVE.rollback.json'
+temporary.write_bytes(saved.read_bytes())
+os.replace(temporary, root / 'ACTIVE.json')
+print('restored:', pointer['index_version'])
+PY
+```
+
+Verify the restored pointer and a representative retrieval before resuming use. Retain both index directories and the failure evidence. If the old source/normalized/chunk files are needed for further work, restore them from the pinned previous revision; changing `ACTIVE.json` alone does not restore those generated files. A process that already opened Chroma may need to reopen its index after the pointer changes.
+
+## Simulation evidence
+
+`tests/test_knowledge_index.py::test_simulated_update_preserves_document_ids_and_previous_index` performs an offline update with synthetic ATT&CK data and a deterministic embedder. It changes one description while keeping the technique ID, builds a second content-addressed index, checks that all old document IDs remain, verifies smoke tests and the new pointer, and opens the old index by its retained chunk ID. This tests the update and rollback prerequisites without downloading the MiniLM model or publishing an external corpus.
+
+Related design: [knowledge index](../architecture/knowledge-index.md), [source layout](../architecture/dataset-layout-migration.md), and [Sigma linker](../../src/knowledge_base/README.md#sigma-metadata-links).

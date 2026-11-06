@@ -120,12 +120,13 @@ def write_smoke_config(tmp_path: Path) -> Path:
 def build_test_index(
     tmp_path: Path,
     *,
-    index_version: str = "idx-test-1",
-    collection: str = "test_collection_1",
+    index_version: str | None = "idx-test-1",
+    collection: str | None = "test_collection_1",
     dry_run: bool = False,
+    attack_input: Path | None = None,
 ) -> dict[str, Any]:
     return build_index(
-        attack_input=write_attack_input(tmp_path),
+        attack_input=attack_input or write_attack_input(tmp_path),
         sigma_input=write_sigma_input(tmp_path),
         source_manifest_path=SOURCE_MANIFEST,
         sigma_manifest_path=SIGMA_MANIFEST,
@@ -200,6 +201,63 @@ def test_rebuild_records_the_previous_active_pointer(tmp_path: Path) -> None:
     assert previous["collection"] == "collection_a"
     assert previous["status"] == "active_full"
     assert previous["index_dir"].endswith("index/idx-a")
+
+
+def test_simulated_update_preserves_document_ids_and_previous_index(tmp_path: Path) -> None:
+    attack_input = write_attack_input(tmp_path)
+    first = build_test_index(
+        tmp_path, index_version=None, collection=None, attack_input=attack_input
+    )
+    old_chunks = [
+        json.loads(line)
+        for line in (tmp_path / "attack_chunks.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    old_ids = {chunk["document_id"] for chunk in old_chunks}
+    old_sigma_ids = {
+        json.loads(line)["document_id"]
+        for line in (tmp_path / "sigma_chunks.jsonl").read_text(encoding="utf-8").splitlines()
+    }
+
+    records = [json.loads(line) for line in attack_input.read_text(encoding="utf-8").splitlines()]
+    technique = next(record for record in records if record["attack_id"] == "T1059")
+    technique["description"] += " Simulated source update for the reindexing check."
+    attack_input.write_text(
+        "".join(json.dumps(record, sort_keys=True) + "\n" for record in records),
+        encoding="utf-8",
+    )
+
+    second = build_test_index(
+        tmp_path, index_version=None, collection=None, attack_input=attack_input
+    )
+    new_chunks = [
+        json.loads(line)
+        for line in (tmp_path / "attack_chunks.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    new_ids = {chunk["document_id"] for chunk in new_chunks}
+    new_sigma_ids = {
+        json.loads(line)["document_id"]
+        for line in (tmp_path / "sigma_chunks.jsonl").read_text(encoding="utf-8").splitlines()
+    }
+    active = json.loads((tmp_path / "index" / "ACTIVE.json").read_text(encoding="utf-8"))
+
+    assert first["index_version"] != second["index_version"]
+    assert second["status"] == "active_full"
+    assert second["smoke_tests"]["passed"] is True
+    assert old_ids <= new_ids
+    assert old_sigma_ids <= new_sigma_ids
+    assert second["previous"]["index_version"] == first["index_version"]
+    assert active["index_version"] == second["index_version"]
+    assert (tmp_path / "index" / first["index_version"] / "manifest.json").is_file()
+
+    previous_index = ChromaIndex(
+        tmp_path / "index" / first["index_version"] / "chroma",
+        first["vector_store"]["collection"],
+        index_version=first["index_version"],
+        embedding_model="test-hashing-embedder",
+        chunk_schema_version="2",
+        embedding_dimension=64,
+    )
+    assert previous_index.get(old_chunks[0]["chunk_id"]) is not None
 
 
 def test_dry_run_leaves_the_active_manifest_untouched(tmp_path: Path) -> None:
