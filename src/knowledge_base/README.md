@@ -28,6 +28,8 @@ python -m pip install -r requirements.txt
 
 The source manifests pin MITRE ATT&CK Enterprise v20.0 and the Sigma commit. Fetch and verify the artifacts, then normalize ATT&CK:
 
+For a controlled source or index update, follow the [knowledge-base update runbook](../../docs/runbooks/update-knowledge.md) before changing the active index.
+
 ```bash
 python scripts/fetch_sources.py          # downloads missing files, verifies SHA-256
 python scripts/fetch_sources.py --check  # offline verification
