@@ -1,6 +1,6 @@
 # Update the knowledge base (S3-13)
 
-This runbook covers a controlled update of the pinned MITRE ATT&CK and selected Sigma sources, their normalized records, and the local ChromaDB index. Run it from the repository root in a Python 3.12 environment with the project installed (`pip install -e .` and `pip install -r requirements-dev.txt`). The index and its `ACTIVE.json` pointer are local generated artifacts; a fresh clone has no active index.
+This runbook covers a controlled update of the pinned MITRE ATT&CK and selected Sigma sources, their normalized records, and the local ChromaDB index. Run it from the repository root in a Python 3.12 environment with the project installed (`pip install -e .` and `pip install -r requirements-dev.txt`). It requires an existing active index. On a fresh clone, first follow the [initial build procedure](../../src/knowledge_base/README.md); there is no previous version to compare or roll back to.
 
 **Owner:** SecOps & Knowledge Base. **Review before publication:** a SecOps reviewer checks changed Sigma rule status, detection logic, ATT&CK mappings, licenses, and any removed IDs. A passing retrieval smoke test establishes index integrity and expected retrieval, not that a Sigma rule matched an event or that a technique occurred.
 
@@ -17,6 +17,8 @@ import json
 import os
 from pathlib import Path
 
+from knowledge_base.indexing.store import ChromaIndex
+
 root = Path('data/index')
 snapshot = Path(os.environ['KB_UPDATE_SNAPSHOT'])
 pointer = json.loads((root / 'ACTIVE.json').read_text(encoding='utf-8'))
@@ -32,16 +34,35 @@ snapshot.joinpath('manifest.before.json').write_text(
 )
 for name in ('attack', 'sigma'):
     path = Path('data/chunks') / f'{name}_chunks.jsonl'
-    ids = {json.loads(line)['document_id'] for line in path.read_text(encoding='utf-8').splitlines()}
+    chunks = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
+    ids = {chunk['document_id'] for chunk in chunks}
     snapshot.joinpath(f'{name}-ids.before.json').write_text(
         json.dumps(sorted(ids), indent=2) + '\n', encoding='utf-8'
     )
+    if name == 'attack':
+        assert chunks, 'No retained ATT&CK chunk available for rollback validation'
+        snapshot.joinpath('known-chunk.before.json').write_text(
+            json.dumps(chunks[0], indent=2, sort_keys=True) + '\n', encoding='utf-8'
+        )
     print(f'{name}: {len(ids)} document IDs')
+known = json.loads(snapshot.joinpath('known-chunk.before.json').read_text(encoding='utf-8'))
+index = ChromaIndex(
+    directory / 'chroma',
+    pointer['collection'],
+    index_version=version,
+    embedding_model=manifest['embedding']['model_id'],
+    chunk_schema_version=manifest['chunk_schema_version'],
+    embedding_dimension=manifest['embedding']['dimension'],
+)
+assert index.count() == manifest['vector_store']['count'] > 0
+hit = index.get(known['chunk_id'])
+assert hit is not None and hit.document_id == known['document_id']
+assert hit.document == known['content']
 print(f'active version: {version}; vectors: {manifest["vector_store"]["count"]}')
 PY
 ```
 
-If this is a first build, skip the snapshot and record that no active version exists. The ID comparison below then needs an approved baseline export from the previous release.
+Stop if `ACTIVE.json` or the retained chunk files are missing. Establish a healthy initial build before using this update procedure.
 
 ## 2. Review and pin the proposed sources
 
@@ -127,7 +148,7 @@ Compare the output with the reviewed manifest diff and ID report. Confirm the ol
 
 ## 5. Roll back if validation or use fails
 
-Stop use of the candidate index. Verify the saved pointer refers to a retained, healthy old directory and matching collection, then restore it with an atomic replacement:
+Stop use of the candidate index. Verify the saved pointer refers to a retained, healthy old directory and matching collection. Open that Chroma collection and check its vector count and a saved chunk **before** replacing the pointer:
 
 ```bash
 python - <<'PY'
@@ -135,8 +156,11 @@ import json
 import os
 from pathlib import Path
 
+from knowledge_base.indexing.store import ChromaIndex
+
 root = Path('data/index')
-saved = Path(os.environ['KB_UPDATE_SNAPSHOT']) / 'ACTIVE.before.json'
+snapshot = Path(os.environ['KB_UPDATE_SNAPSHOT'])
+saved = snapshot / 'ACTIVE.before.json'
 pointer = json.loads(saved.read_text(encoding='utf-8'))
 directory = root / pointer['index_version']
 manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
@@ -144,6 +168,19 @@ assert pointer['index_dir'] == str(directory)
 assert pointer['collection'] == manifest['vector_store']['collection']
 assert manifest['status'] == 'active_full' and manifest['smoke_tests']['passed'] is True
 assert (directory / 'chroma').is_dir()
+known = json.loads(snapshot.joinpath('known-chunk.before.json').read_text(encoding='utf-8'))
+old_index = ChromaIndex(
+    directory / 'chroma',
+    pointer['collection'],
+    index_version=pointer['index_version'],
+    embedding_model=manifest['embedding']['model_id'],
+    chunk_schema_version=manifest['chunk_schema_version'],
+    embedding_dimension=manifest['embedding']['dimension'],
+)
+assert old_index.count() == manifest['vector_store']['count'] > 0
+hit = old_index.get(known['chunk_id'])
+assert hit is not None and hit.document_id == known['document_id']
+assert hit.document == known['content']
 temporary = root / '.ACTIVE.rollback.json'
 temporary.write_bytes(saved.read_bytes())
 os.replace(temporary, root / 'ACTIVE.json')
@@ -155,6 +192,6 @@ Verify the restored pointer and a representative retrieval before resuming use. 
 
 ## Simulation evidence
 
-`tests/test_knowledge_index.py::test_simulated_update_preserves_document_ids_and_previous_index` performs an offline update with synthetic ATT&CK data and a deterministic embedder. It changes one description while keeping the technique ID, builds a second content-addressed index, checks that all old document IDs remain, verifies smoke tests and the new pointer, and opens the old index by its retained chunk ID. This tests the update and rollback prerequisites without downloading the MiniLM model or publishing an external corpus.
+`tests/test_knowledge_index.py::test_simulated_update_preserves_document_ids_and_previous_index` performs an offline update with synthetic ATT&CK data and a deterministic embedder. It changes one description while keeping the technique ID, builds a second content-addressed index, checks that all old document IDs remain, verifies smoke tests and the new pointer, then restores the old pointer and reads the old content from the retained collection. This tests the update and rollback without downloading the MiniLM model or publishing an external corpus.
 
 Related design: [knowledge index](../architecture/knowledge-index.md), [source layout](../architecture/dataset-layout-migration.md), and [Sigma linker](../../src/knowledge_base/README.md#sigma-metadata-links).

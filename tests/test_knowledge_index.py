@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -208,6 +209,9 @@ def test_simulated_update_preserves_document_ids_and_previous_index(tmp_path: Pa
     first = build_test_index(
         tmp_path, index_version=None, collection=None, attack_input=attack_input
     )
+    index_root = tmp_path / "index"
+    active_path = index_root / "ACTIVE.json"
+    saved_pointer = active_path.read_bytes()
     old_chunks = [
         json.loads(line)
         for line in (tmp_path / "attack_chunks.jsonl").read_text(encoding="utf-8").splitlines()
@@ -238,7 +242,7 @@ def test_simulated_update_preserves_document_ids_and_previous_index(tmp_path: Pa
         json.loads(line)["document_id"]
         for line in (tmp_path / "sigma_chunks.jsonl").read_text(encoding="utf-8").splitlines()
     }
-    active = json.loads((tmp_path / "index" / "ACTIVE.json").read_text(encoding="utf-8"))
+    active = json.loads(active_path.read_text(encoding="utf-8"))
 
     assert first["index_version"] != second["index_version"]
     assert second["status"] == "active_full"
@@ -249,15 +253,42 @@ def test_simulated_update_preserves_document_ids_and_previous_index(tmp_path: Pa
     assert active["index_version"] == second["index_version"]
     assert (tmp_path / "index" / first["index_version"] / "manifest.json").is_file()
 
+    known = next(chunk for chunk in old_chunks if chunk["document_id"] == "T1059")
+    updated = next(chunk for chunk in new_chunks if chunk["document_id"] == "T1059")
+    assert known["content"] != updated["content"]
+
     previous_index = ChromaIndex(
-        tmp_path / "index" / first["index_version"] / "chroma",
+        index_root / first["index_version"] / "chroma",
         first["vector_store"]["collection"],
         index_version=first["index_version"],
         embedding_model="test-hashing-embedder",
         chunk_schema_version="2",
         embedding_dimension=64,
     )
-    assert previous_index.get(old_chunks[0]["chunk_id"]) is not None
+    assert previous_index.count() == first["vector_store"]["count"]
+    retained_hit = previous_index.get(known["chunk_id"])
+    assert retained_hit is not None
+    assert retained_hit.document_id == known["document_id"]
+    assert retained_hit.document == known["content"]
+
+    rollback_pointer = index_root / ".ACTIVE.rollback.json"
+    rollback_pointer.write_bytes(saved_pointer)
+    os.replace(rollback_pointer, active_path)
+    restored = json.loads(active_path.read_text(encoding="utf-8"))
+    assert restored["index_version"] == first["index_version"]
+
+    active_index = ChromaIndex(
+        index_root / restored["index_version"] / "chroma",
+        restored["collection"],
+        index_version=restored["index_version"],
+        embedding_model=first["embedding"]["model_id"],
+        chunk_schema_version=first["chunk_schema_version"],
+        embedding_dimension=first["embedding"]["dimension"],
+    )
+    assert active_index.count() == first["vector_store"]["count"]
+    restored_hit = active_index.get(known["chunk_id"])
+    assert restored_hit is not None
+    assert restored_hit.document == known["content"]
 
 
 def test_dry_run_leaves_the_active_manifest_untouched(tmp_path: Path) -> None:
