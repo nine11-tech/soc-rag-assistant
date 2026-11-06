@@ -37,7 +37,7 @@ CHECK_COMMANDS = [
     "pip install --no-deps -e .",
     "pip check",
     "pytest -q",
-    "ruff check src tests",
+    "ruff check src tests scripts",
     "ruff format --check",
     "mypy src tests",
 ]

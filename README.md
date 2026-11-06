@@ -38,7 +38,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
 
 # 5. Lancer les tests et les contrôles qualité (versions épinglées dans pyproject.toml)
 pytest -v
-ruff check src tests
+ruff check src tests scripts
 ruff format --check
 mypy src tests
 ```

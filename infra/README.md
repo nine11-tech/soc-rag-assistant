@@ -78,7 +78,7 @@ dépôt (montage en lecture seule, copie dans le conteneur sans `.venv`, `.git` 
 depuis la racine du dépôt (PowerShell ou bash) :
 
 ```powershell
-docker run --rm -v "${PWD}:/src:ro" python:3.12.16-slim-trixie@sha256:8523d6abeb48ceae0b7240d30c5808fc26cb79c1a635bacdf19cf3baecfbec07 bash -c "mkdir /work && tar -C /src --exclude=./.venv --exclude=./.git --exclude=__pycache__ --exclude=.pytest_cache --exclude=.mypy_cache --exclude=.ruff_cache -cf - . | tar -C /work -xf - && cd /work && pip install -r requirements.txt -r requirements-dev.txt && pip install --no-deps -e . && pip check && pytest -q && ruff check src tests && ruff format --check && mypy src tests"
+docker run --rm -v "${PWD}:/src:ro" python:3.12.16-slim-trixie@sha256:8523d6abeb48ceae0b7240d30c5808fc26cb79c1a635bacdf19cf3baecfbec07 bash -c "mkdir /work && tar -C /src --exclude=./.venv --exclude=./.git --exclude=__pycache__ --exclude=.pytest_cache --exclude=.mypy_cache --exclude=.ruff_cache -cf - . | tar -C /work -xf - && cd /work && pip install -r requirements.txt -r requirements-dev.txt && pip install --no-deps -e . && pip check && pytest -q && ruff check src tests scripts && ruff format --check && mypy src tests"
 ```
 
 Résultat attendu : tout passe, avec 1 test ignoré (`test_sigma_normalize` est sauté tant que les sources

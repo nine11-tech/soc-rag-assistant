@@ -34,7 +34,7 @@ la commande Docker équivalente, avec l'image épinglée, est dans `infra/README
 ```bash
 pip check
 pytest -q
-ruff check src tests
+ruff check src tests scripts
 ruff format --check
 mypy src tests
 ```

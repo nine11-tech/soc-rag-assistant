@@ -81,7 +81,7 @@ streamlit run src/ui/app.py
 
 # Tests and quality checks (ruff 0.16.8 and mypy 2.4.0, pinned in pyproject.toml)
 pytest -v
-ruff check src tests
+ruff check src tests scripts
 ruff format --check
 mypy src tests
 
