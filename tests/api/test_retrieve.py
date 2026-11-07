@@ -250,13 +250,15 @@ def test_slow_retriever_gives_504(
 def test_broken_retriever_gives_500_without_details(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level("INFO", logger="soc_assistant.trace")
     monkeypatch.setattr(main, "retriever", BrokenRetriever())
     response = TestClient(main.app, raise_server_exceptions=False).post(
         "/retrieve", json={"query": QUERY}
     )
     assert_error(response, 500, "internal_error")
     assert "password" not in response.text
-    assert MARKER in caplog.text  # details in the server log only
+    assert MARKER not in caplog.text
+    assert '"error_code": "execution_error"' in caplog.text
 
 
 def test_errors_never_echo_the_input() -> None:

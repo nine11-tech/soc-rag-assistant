@@ -378,14 +378,16 @@ class BrokenPipeline:
 def test_unexpected_error_gives_500_without_details(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level("INFO", logger="soc_assistant.trace")
     monkeypatch.setattr(main, "pipeline", BrokenPipeline())
     safe_client = TestClient(main.app, raise_server_exceptions=False)
     response = safe_client.post("/analyze", json=load_sample())
     assert_error(response, 500, "internal_error")
     assert MARKER not in response.text and "hunter2" not in response.text
     assert "RuntimeError" not in response.text
-    # The details are in the server log only.
-    assert MARKER in caplog.text
+    # S3-12: error category remains visible, sensitive backend details do not.
+    assert MARKER not in caplog.text and "hunter2" not in caplog.text
+    assert '"error_code": "execution_error"' in caplog.text
 
 
 # ---------------------------------------------------------------------------

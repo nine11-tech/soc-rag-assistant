@@ -3,8 +3,8 @@
     {"error": {"code": "...", "message": {"fr": "...", "en": "..."}}}
 
 The messages are fixed texts. They never contain anything from the request
-(no echo of the input) and never a Python traceback: details of unexpected
-errors are written only to the server log.
+(no echo of the input) and never a Python traceback. Unexpected errors use
+a fixed server-log message without exception contents.
 """
 
 import logging
@@ -71,6 +71,13 @@ class ApiError(Exception):
         self.code = code
 
 
+class ApiTimeoutError(ApiError, TimeoutError):
+    """Recognizable timeout for traces, with the unchanged public API error."""
+
+    def __init__(self) -> None:
+        super().__init__("timeout")
+
+
 def error_body(code: str) -> dict[str, Any]:
     _, fr, en = ERRORS[code]
     return {"error": {"code": code, "message": {"fr": fr, "en": en}}}
@@ -104,8 +111,8 @@ async def _on_http_error(request: Request, exc: Exception) -> JSONResponse:
 
 
 async def _on_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-    # The traceback goes to the server log only, never to the client.
-    logger.exception("Unexpected error on %s %s", request.method, request.url.path)
+    # Exception messages, tracebacks and paths can contain untrusted sensitive data.
+    logger.error("Unexpected API error (internal_error)")
     return error_response("internal_error")
 
 
