@@ -33,4 +33,12 @@ See `arbitration-register.md`. Khalid's recorded guidance resolves label semanti
 
 ## Verification status
 
+The colleague's review reports the following checks; these results are attributed to that review and were not executed by the author of this documentation correction:
+
+- The generator was rerun in an isolated container and produced output identical to the committed gold.
+- Targeted tests: **103 passed**.
+- Suite after a test merge with `dev`: **673 passed, 1 skipped**, with `ruff` and `mypy` reporting no errors under Linux/Python 3.12.
+
+The paragraph below records the earlier local verification workflow and its environment limitations; its inability to run the generator does not describe the colleague's isolated-container run.
+
 The user reports **103 passed in 3.32s** in their local environment; the command was not supplied, so this is user-provided evidence and is not represented as a test run here. The user also reports `git diff --check` passed; it passed again in this environment. A PowerShell comparison against `HEAD` confirmed that all 20 `secops_review` objects are strictly identical by `case_id`; all 20 remain approved by Khalid, dated 2026-10-28. A source-parity check confirmed all 20 gold status, allowed-MITRE, and recommendation fields match the manifest, including BM-001. Relative to `HEAD`, only the BM-001 manifest/reference recommendation inputs changed, and the corresponding gold recommendation changed to match; no other gold record changed. The generator itself could not be executed here because `py` reports `No installed Python found`, so this is a diff- and source-based parity check, not a fresh generator run. The pilot second review remains unrecorded. Pinned Sigma YAML files are absent, so the real-rule normalization test is skipped by its guard and no Sigma rule match is asserted. This review does not establish protocol approval.
