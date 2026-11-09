@@ -39,6 +39,23 @@ credentials*.json
 **/*.p12
 **/*.pfx
 **/credentials*.json
+**/id_rsa*
+**/id_ed25519*
+**/.netrc
+**/.pypirc
+**/gitleaks-report*.json
+**/*.sarif
+
+# Models, local vector stores and caches (S2-13): never part of the build context.
+**/*.onnx
+**/onnx.tar.gz
+**/*.safetensors
+**/*.pt
+**/*.bin
+**/*.sqlite3
+models
+.cache
+.claude
 
 # Not needed at run time
 tests

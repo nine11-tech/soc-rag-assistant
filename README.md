@@ -38,7 +38,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
 
 # 5. Lancer les tests et les contrôles qualité (versions épinglées dans pyproject.toml)
 pytest -v
-ruff check src tests
+ruff check src tests scripts
 ruff format --check
 mypy src tests
 ```
@@ -114,7 +114,7 @@ Invoke-RestMethod http://127.0.0.1:8501/_stcore/health  # ok
 docker compose down -v
 ```
 
-Dans Compose, l'interface appelle l'API par `API_URL=http://api:8000` ; les ports ne sont publiés que sur `127.0.0.1`. L'index vectoriel est ChromaDB **embarqué** dans le processus Python ([ADR-002](docs/decisions/ADR-002-vector-store.md)) : pas de service séparé dans `compose.yaml`. L'API ne l'utilise pas encore (`RETRIEVER=fake`) ; le montage de `data/index` viendra avec le vrai retriever (S3-08). Le workflow GitHub Actions `.github/workflows/docker-compose.yml` refait ces étapes à chaque PR vers `dev`.
+Dans Compose, l'interface appelle l'API par `API_URL=http://api:8000` ; les ports ne sont publiés que sur `127.0.0.1`. L'index vectoriel est ChromaDB **embarqué** dans le processus Python ([ADR-002](docs/decisions/ADR-002-vector-store.md)) : pas de service séparé dans `compose.yaml`. L'API ne l'utilise pas encore (`RETRIEVER=fake`) ; le montage de `data/index` viendra avec le vrai retriever (S3-08). Le workflow GitHub Actions `.github/workflows/docker-compose.yml` refait ces étapes à chaque PR vers `dev`, puis envoie une alerte d'exemple à `POST /analyze` (test de fumée). Les tests, le lint, le format, les types et la recherche de secrets tournent dans `.github/workflows/checks.yml` ; la même commande Docker, avec la même image, est dans [`infra/README.md`](infra/README.md) (« Lancer les contrôles dans Linux »).
 
 **Windows sans virtualisation.** Si la virtualisation est désactivée dans le BIOS, ni Docker Desktop ni WSL2 ne peuvent fonctionner. Utiliser alors la méthode avec l'environnement virtuel ci-dessus (même code, mêmes ports) ; la preuve que l'image démarre est donnée par le workflow GitHub Actions. Les tests `tests/test_docker_files.py` vérifient les fichiers Docker sans Docker.
 
@@ -180,7 +180,10 @@ La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/
 ## Conventions de développement futures
 
 - Environnement cible : Ubuntu 24.04 ou WSL2 ARM64. Épingler les versions et documenter les commandes reproductibles avant toute installation.
-- Travailler sur une branche `feature/<sujet>` ; ouvrir une Pull Request vers `main` ; demander une revue par un pair avant fusion.
+- Travailler sur une branche créée depuis `dev` et nommée d'après le ticket (`feat/S2-13-ci`, `fix/…`, `test/…`, `docs/…`) ; ouvrir une Pull Request vers `dev` (jamais vers `main`, sauf la PR de livraison `dev` → `main`), avec tous les identifiants de ticket dans le titre et la liste de contrôle de [`.github/pull_request_template.md`](.github/pull_request_template.md) ; demander une revue par un pair avant fusion.
+- Les contrôles `quality`, `secret-scan` et `compose-health` doivent être verts avant la fusion (détails : [`infra/README.md`](infra/README.md), section « Intégration continue »).
+- « Closes #… » ne ferme une issue qu'à la fusion dans `main` (branche par défaut) : fermer les issues à la main après la fusion dans `dev`.
+- Aucune ligne `Co-Authored-By` ni « Generated with » dans les commits, les PR ou les fichiers.
 - Préférer de petits commits cohérents et descriptifs ; ne jamais réécrire l'historique partagé sans accord explicite.
 - Ne jamais versionner secrets, fichiers `.env`, jetons, identifiants, télémétrie sensible ou jeux de données privés.
 - Les alertes d'exemple doivent être publiques, synthétiques et assainies.

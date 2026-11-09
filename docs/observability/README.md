@@ -1,6 +1,6 @@
 # Pipeline trace logging (S3-12)
 
-Status: **implemented on the existing API; S3-08 pipeline integration pending**.
+Status: **implemented on the existing API; S3-08 no-LLM triage integrated; real Chroma retrieval pending**.
 This does not mark the ticket Done. See the
 [delivery assessment](../../reports/retrieval-eval-v1.md#actual-s3-12-instrumentation)
 for the exact stage inventory and pending integration boundaries.
@@ -53,17 +53,27 @@ disables access logging, whose URLs are outside this allowlist.
 ## Integration boundary
 
 `/analyze` traces the existing pipeline invocation and report references (these
-are **fake report citations**, not retrieval evidence). `/retrieve` traces query
-construction and retrieval separately, and retains an empty source list on no
-match. Each operation owns its trace, so concurrent requests do not share state.
-No new backend or orchestrator has been introduced.
+are **fake report citations**, not retrieval evidence). `/retrieve` emits
+`query_build` and `retrieval` with shared IDs for text, Sysmon, JSON and normalized
+requests. For text/Sysmon/JSON, query construction and retrieval are timed separately.
+For normalized alerts, `query_build` selects the triage path; `retrieval` times
+`triage()` as a whole, including S3-04 query construction, whole-artifact fitting
+and the backend call. It is not an isolated search latency measurement.
+The response preserves `omitted_artifacts`; neither artifact values nor query text
+are logged. Empty results retain an empty reference list.
 
-S3-08 is absent at the inspected commit. Once available, its real normalization,
-embedding and retrieval stages need explicit integration and tests; those stages
-are not claimed to be traced today. Python cannot stop an executor worker at API
-timeout: the trace describes the caller's timeout, not cancellation of backend
-work. The worker produces no late success event through this endpoint wrapper.
+S3-08 and `src/api/triage_orchestrator.py` are present from dev (PR #95).
+The current backend remains `FakeRetriever`. Real Chroma retriever/index integration,
+embedding/search stage instrumentation and multi-event benchmark aggregation remain
+pending. Real retrieval evaluation also requires adjudicated document relevance
+labels. Each operation owns its trace, so concurrent requests do not share state.
+Python cannot stop an executor worker at API timeout: the trace describes the
+caller's timeout, not cancellation of backend work. The worker produces no late
+success event through this endpoint wrapper.
 
 Tests: `tests/test_observability.py` covers allowlists, hostile values, success,
 failure, timeout and ID isolation; `tests/api/test_trace_logging.py` covers the
 actual API success and failure paths, including the sanitized error handler.
+
+`tests/api/test_retrieve.py` additionally checks normalized traces with and without
+omitted artifacts, source filters, one backend call, and sanitized failures/timeouts.

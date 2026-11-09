@@ -4,6 +4,7 @@ Acceptance: schema-compliant responses; explicit 4xx errors for invalid inputs.
 """
 
 import json
+import logging
 import re
 import time
 from collections.abc import Callable, Iterator
@@ -134,6 +135,7 @@ def test_alert_with_nothing_to_search_gives_empty_results() -> None:
         "corpus_version": "fake-0",
         "attack_version": None,
         "results": [],
+        "omitted_artifacts": [],
     }
 
 
@@ -150,9 +152,116 @@ def test_query_built_from_alert_skips_missing_and_non_plain_values() -> None:
     assert build_query_from_alert(alert) == "Image: C:\\x\\a.exe | DestinationPort: 443"
 
 
+@pytest.mark.parametrize("port", [80, 443, 445, 3389])
+def test_both_query_delimiter_styles_give_the_same_port_score(port: int) -> None:
+    """Flat Sysmon query ("Field: value") and S3-04 query ("field=value") score the same."""
+    retriever = FakeRetriever()
+    flat = retriever.retrieve(f"DestinationPort: {port}", 20, ["attack"])
+    s3_04 = retriever.retrieve(f"network.destination_port={port}", 20, ["attack"])
+    assert flat and [(r.id, r.score) for r in flat] == [(r.id, r.score) for r in s3_04]
+
+
+def test_keyword_spellings_count_once() -> None:
+    both = FakeRetriever().retrieve(
+        "DestinationPort: 445 | network.destination_port=445", 20, ["attack"]
+    )
+    one = FakeRetriever().retrieve("network.destination_port=445", 20, ["attack"])
+    assert [(r.id, r.score) for r in both] == [(r.id, r.score) for r in one]
+
+
 def test_query_built_from_alert_is_cut_at_the_limit() -> None:
     query = build_query_from_alert({"CommandLine": "A" * 5000})
     assert len(query) == get_settings().max_query_chars
+
+
+@pytest.mark.parametrize("source", ["sysmon", "json"])
+def test_legacy_alert_truncation_does_not_report_whole_artifact_omissions(source: str) -> None:
+    alert = {"Image": "powershell.exe", "CommandLine": "A" * 5000}
+    data = retrieve({"source": source, "alert": alert})
+    assert data["query_used"] == build_query_from_alert(alert)
+    assert len(data["query_used"]) == get_settings().max_query_chars
+    assert data["query_used"].startswith("Image: powershell.exe | CommandLine: ")
+    assert data["omitted_artifacts"] == []  # not a report of legacy character truncation
+    assert [r["id"] for r in data["results"]] == ["T1059.001"]
+
+
+def test_omission_list_defaults_to_an_independent_empty_list() -> None:
+    original = {"query_used": "powershell.exe", "corpus_version": "fake-0", "results": []}
+    first = RetrieveResponse.model_validate(original)
+    second = RetrieveResponse.model_validate(original)
+    assert first.omitted_artifacts == second.omitted_artifacts == []
+    first.omitted_artifacts.append("image")
+    assert second.omitted_artifacts == []
+
+
+def test_text_query_has_no_whole_artifact_omissions() -> None:
+    assert retrieve({"query": QUERY})["omitted_artifacts"] == []
+
+
+@pytest.mark.parametrize("omit", [False, True])
+@pytest.mark.parametrize("sources", [["attack"], ["sigma"]])
+def test_normalized_triage_response_and_traces(
+    omit: bool,
+    sources: list[str],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alert = json.loads((ROOT / "tests/fixtures/alerts/valid.json").read_text())
+    alert["command_line"] = MARKER * (100 if omit else 1)
+    calls: list[tuple[str, int, list[str]]] = []
+    backend = FakeRetriever()
+
+    class RecordingRetriever(FakeRetriever):
+        def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
+            calls.append((query_text, top_k, sources))
+            return backend.retrieve(query_text, top_k, sources)
+
+    monkeypatch.setattr(main, "retriever", RecordingRetriever())
+    caplog.set_level(logging.INFO, logger="soc_assistant.trace")
+    data = retrieve({"source": "normalized", "alert": alert, "top_k": 1, "sources": sources})
+    assert data["omitted_artifacts"] == (["command_line"] if omit else [])
+    assert 'image="C:' in data["query_used"]
+    assert (f'command_line="{MARKER}"' in data["query_used"]) is (not omit)
+    assert len(data["query_used"]) <= get_settings().max_query_chars
+    assert calls == [(data["query_used"], 1, sources)]
+    assert [r["id"] for r in data["results"]] == (["T1059.001"] if sources == ["attack"] else [])
+    events = [
+        json.loads(row.message) for row in caplog.records if row.name == "soc_assistant.trace"
+    ]
+    assert [event["stage"] for event in events] == ["query_build", "retrieval"]
+    assert all(event["status"] == "ok" for event in events)
+    assert events[0]["correlation_id"] == events[1]["correlation_id"]
+    assert events[0]["alert_id"] == events[1]["alert_id"]
+    assert [r["id"] for r in events[1]["references"]] == [r["id"] for r in data["results"]]
+    assert MARKER not in caplog.text and alert["host"] not in caplog.text
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_normalized_triage_failure_trace(
+    timeout: bool,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from api.errors import ApiTimeoutError
+
+    class FailingRetriever(FakeRetriever):
+        def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> Never:
+            if timeout:
+                raise ApiTimeoutError()
+            raise RuntimeError(MARKER)
+
+    monkeypatch.setattr(main, "retriever", FailingRetriever())
+    caplog.set_level(logging.INFO, logger="soc_assistant.trace")
+    alert = json.loads((ROOT / "tests/fixtures/alerts/valid.json").read_text())
+    response = client.post("/retrieve", json={"source": "normalized", "alert": alert})
+    assert_error(response, 504 if timeout else 500, "timeout" if timeout else "internal_error")
+    events = [
+        json.loads(row.message) for row in caplog.records if row.name == "soc_assistant.trace"
+    ]
+    assert [event["stage"] for event in events] == ["query_build", "retrieval"]
+    assert events[-1]["status"] == "error" and events[-1]["references"] == []
+    assert events[-1]["error_code"] == ("timeout" if timeout else "execution_error")
+    assert MARKER not in caplog.text
 
 
 # ---------------------------------------------------------------------------

@@ -9,18 +9,24 @@ measurement harness, not a successful S3-08 evaluation campaign.
 Delivery statuses: **S3-11 blocked**; **S3-12 implemented on the existing API,
 real-pipeline integration pending**. Neither ticket is marked Done.
 
-Inspected branch: `hamza/sprint3-retrieval-observability`. Initial working tree
-was clean. HEAD and the remotely checked `dev` reference both resolve to
-`fa1e87f4fbbb38e3a71f9f7afb2e49ff40b4d2fe`. Changes in this delivery are uncommitted;
-the preflight manifest fingerprints the source files as well as HEAD. GitHub's
-connector returned HTTP 422 (repository not accessible) for issue searches.
-Dependency conclusions below come from files and executable checks, not issue
-closure states. The supplied sprint-plan HTML was used as context only.
+Combined branch: `hamza/sprint3-retrieval-observability`, merging dev
+`f0a942198ec3b89d2e6516fb4c75c9c21dc738fe` into HEAD `f42dbd4`.
+S3-08's no-LLM orchestrator is now present and the normalized API path uses it.
+Real measurements remain blocked by real Chroma retriever/index integration and
+adjudicated document relevance labels (plus a multi-event benchmark adapter).
+
+**Historical snapshot:** `retrieval-eval-v1-preflight/manifest.json` and `cases.jsonl`
+were produced before this merge, against starting commit
+`fa1e87f4fbbb38e3a71f9f7afb2e49ff40b4d2fe` plus uncommitted tracing work.
+Their `orchestrator_file_present: false` and `s3_08_not_integrated` blocker describe
+that historical checkout only. They are retained unchanged for provenance and
+are not a current assessment. The current script names the remaining blocker
+`real_chroma_retriever_not_integrated`; it still refuses to claim real measurements.
 
 | Dependency | Evidence in this checkout | Consequence |
 | --- | --- | --- |
-| S3-08 | No `src/api/triage_orchestrator.py`; `get_pipeline()` supports only `FakePipeline`; `get_retriever()` supports only `FakeRetriever`; `src/retrieval/` contains a placeholder | No real alert-to-retrieval pipeline to measure |
-| Normalization/query | `ingestion.sysmon.parse_sysmon_event`, `NormalizedAlert`, `build_retrieval_query` exist; API has its own mock query builder | Reuse these when S3-08 supplies event aggregation and retrieval; do not silently flatten multi-event benchmark cases |
+| S3-08 | `src/api/triage_orchestrator.py` present (PR #95); normalized `/retrieve` uses `triage()`; selectors still support only fake backends | No real alert-to-retrieval pipeline to measure |
+| Normalization/query | `ingestion.sysmon.parse_sysmon_event`, `NormalizedAlert`, `build_retrieval_query` exist; normalized API uses S3-04 through triage; Sysmon/JSON retain the flat builder | Multi-event benchmark aggregation and real retrieval still need integration; do not silently flatten cases |
 | Indexing | Chroma vector store, chunking, embedding/build code and smoke queries exist | Index smoke tests are not benchmark relevance judgments |
 | S2-09 | 20 manifest cases, 20 gold records, alert/context/reference files present | Annotation data available; documentary relevance labels still missing |
 | ATT&CK | Manifest pins Enterprise v20.0 and SHA-256 `81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352` | Raw STIX artifact absent locally; manifest's prior verification is not a verification repeated here |
@@ -29,13 +35,11 @@ closure states. The supplied sprint-plan HTML was used as context only.
 
 ### Three distinct blockers, after checking repository procedures
 
-1. **Pipeline implementation/integration absent:** this checkout has normalization,
-   a query builder and indexing components, but no real implementation wired into
-   the API's `Pipeline`/`Retriever` selectors. Both selectors only accept `fake`.
-   The missing orchestrator filename alone is not the basis for this conclusion.
-   [The root README](../README.md) confirms that the API does not yet consume the
-   index and the real retriever/mount awaits S3-08. Downloading data does not connect
-   those components or define how multiple benchmark events form one query.
+1. **Real Chroma retriever/index integration absent:** S3-08 normalization, S3-04
+   query construction and no-LLM orchestration are implemented. The API selectors
+   still only accept `fake`; the Chroma index is not consumed by `/retrieve`.
+   Downloading data does not connect those components or define how multiple
+   benchmark events form one query.
 2. **Corpus/index not installed locally, not absent from the project:** the
    [initial build procedure](../src/knowledge_base/README.md),
    [fetch script documentation](../scripts/README.md), canonical paths in
@@ -86,8 +90,8 @@ so its snapshot/rollback steps do not apply before the first successful build.
 | API route | Emitted stage | What is actually timed and recorded |
 | --- | --- | --- |
 | `POST /analyze` | `analyze` | Await of `pipeline.analyze` and reference projection; current backend is `FakePipeline`. Report references are mock citations, not proof of real retrieval. |
-| `POST /retrieve` | `query_build` | Selection of a supplied query or the existing API `build_query_from_alert`; query contents are not logged. This is not a call to the separate S3-04 query builder. |
-| `POST /retrieve` | `retrieval` | Await of the selected retriever, currently `FakeRetriever`, or an empty-query short circuit; reference projection and empty results are included. |
+| `POST /retrieve` | `query_build` | Selection of text, flat Sysmon/JSON query construction, or selection of the normalized triage path. Query contents are not logged. |
+| `POST /retrieve` | `retrieval` | Normalized: await of all of `triage()`, including S3-04 construction, artifact fitting and retrieval. Other paths: await of `FakeRetriever` or empty-query short circuit. Includes reference projection; not isolated normalized search latency. |
 
 All three emit terminal status, monotonic duration, UTC timestamp, correlation/
 ingestion IDs, version fingerprints and sanitized error codes. The two `/retrieve`
@@ -95,9 +99,9 @@ stages share IDs. `/analyze` and `/retrieve` are separate requests, not a traced
 end-to-end pipeline. The explicit logging configuration is required to display
 INFO events; see [trace setup](../docs/observability/README.md).
 
-Pending S3-08 integration: separate real Sysmon normalization and multi-event
-aggregation stages, S3-04 query construction inside the pipeline, query embedding,
-Chroma search and any subsequent source selection/linking implemented by S3-08,
+Pending real-backend instrumentation: separate normalization and multi-event
+aggregation stages, query embedding, Chroma search and subsequent source
+selection/linking,
 plus one correlation context spanning the real orchestration. No real report
 generation/internal pipeline stage or total end-to-end timing is claimed.
 HTTP middleware/input validation, response serialization, `/health`, `/version`
@@ -192,12 +196,53 @@ docker compose down
 
 Preflight deliberately refuses to overwrite an existing run directory. It is a
 snapshot for this blocked integration, not automatic detection that a future
-S3-08 implementation is production-ready. After S3-08 lands, implement and review
-its adapter/event aggregation, freeze a real index manifest and adjudicated
+S3-08 implementation is production-ready. With no-LLM S3-08 now present, implement and review
+the real Chroma adapter/event aggregation, freeze a real index manifest and adjudicated
 reference sets, then run the measurement harness. No new retrieval architecture
 or corpus download is introduced by this work.
 
-## Executed checks
+## Combined-branch verification (2026-11-09)
+
+Verified with the merge of dev `f0a9421` into `f42dbd4` still awaiting the user's
+merge commit. No new merge command, commit, push, PR or ticket update was made.
+All original test functions/classes from both parents of `tests/api/test_retrieve.py`
+are retained. The two intentional reconciliations preserve dev's empty
+`omitted_artifacts` response and the branch's sanitized backend-error assertions.
+Six added parameterized cases exercise normalized traces, omissions, source filters,
+a single backend call and sanitized failures/timeouts.
+
+| Local command | Result |
+| --- | --- |
+| `python -m pytest -q --tb=short` | **813 passed, 5 failed, 1 skipped, 6 subtests passed**, 24.74 s; exit 1 |
+| `python -m ruff check src tests scripts` | Passed; exit 0 |
+| `python -m ruff format --check` | Passed; 135 files already formatted; exit 0 |
+| `python -m mypy src tests` | Passed; 74 source files; exit 0 |
+| `python -m pip check` | No broken requirements; exit 0 |
+| `git diff --check` and `git diff --cached --check` | Passed |
+| `docker compose config --quiet` | Exit 0, with sandbox warning about unreadable user Docker configuration |
+| `docker info` outside sandbox | Exit 1; Docker Desktop Linux engine pipe absent; no engine available |
+| Current preflight, output under ignored `.venv/retrieval-preflight-merge-review-confirm` | Expected exit 2: blocked; orchestrator present; 20 manifest/gold cases, 0 attempts, 0 judged document references |
+
+The five full-suite failures are exactly the Windows failures listed below:
+four `WinError 5` failures at index directory publication and one manifest path
+separator assertion. They were not suppressed or fixed in this merge. The Sigma
+test remains skipped because pinned sources are not fetched. No real retrieval
+measurement or Compose runtime check was executed.
+
+After the user commits and pushes to the existing PR targeting `dev`, check the
+new commit's runs, not an earlier green run:
+
+- `checks.yml` / `quality`: pinned Linux image, dependency check, full tests,
+  Ruff, formatting and mypy. Local Windows failures do not establish a CI pass.
+- `checks.yml` / `secret-scan`: pinned gitleaks scan of all Git history with redaction.
+- `docker-compose.yml` / `compose-health`: configuration, build/start, both health
+  endpoints and `POST /analyze` smoke test with analyst approval assertions.
+
+These workflows were inspected locally (their static tests pass in the full
+suite); execution on the combined commit is **pending the user's push**. No CI
+success or secret-scan result is claimed locally.
+
+## Historical executed checks (before the dev merge)
 
 Environment: Windows AMD64, Python 3.12.10, local `.venv`; project installed in
 editable mode with the repository's pinned development requirements. The full
@@ -309,8 +354,8 @@ Also executed during this follow-up: **2 passed**, exit 0.
 
 The skipped test is `tests/test_sigma_normalize.py:342`: pinned Sigma sources
 have not been fetched. Index tests use synthetic fixtures; they do not measure
-the real ATT&CK/Sigma corpus. The CI file only defines the Docker Compose health
-workflow; the local quality commands above come from the repository guidance.
+the real ATT&CK/Sigma corpus. At that historical checkout the CI file only defined Docker Compose health.
+The combined branch now also defines `quality` and `secret-scan` in `checks.yml`.
 
 Two existing API tests formerly required secrets to appear in server logs. Their
 expectations now require sanitized error codes and absence of those secrets,
@@ -323,7 +368,7 @@ Input availability is 20/20; documentary judgment coverage is 0/20; real executi
 coverage is 0/20. No claims about retrieval quality or acceptance follow from
 those availability counts.
 
-Remaining work requires a usable S3-08 backend, an agreed multi-event case
+Remaining work requires a real Chroma retrieval backend, an agreed multi-event case
 adapter, downloaded/verified corpus and index, and reviewed documentary relevance
 sets. Internal real-pipeline stage tracing must then be connected. No commits,
 pushes, merges, PRs or issue state changes were made.

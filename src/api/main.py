@@ -30,8 +30,10 @@ from .schemas import (
     PipelineVersion,
     RetrieveRequest,
     RetrieveResponse,
+    RetrieveResult,
 )
 from .settings import get_settings
+from .triage_orchestrator import triage
 
 app = FastAPI(
     title="SOC Assistant API",
@@ -122,21 +124,43 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     """Search the knowledge base (ATT&CK + Sigma) for a text or an alert.
 
     Same checks as /analyze (size, depth, content type, timeout, one error
-    format). With an alert, the search text is built from a few of its fields
-    and returned as query_used. Results are related documents, not proof:
+    format). With an alert, the search text is built from its fields and
+    returned as query_used: a normalized alert goes through the triage
+    orchestrator (S3-04 query, whole artifacts only), a sysmon/json alert
+    through the flat query builder. Results are related documents, not proof:
     a Sigma rule found here is never a detection.
     """
     trace = Trace(
         {"corpus_version": retriever.corpus_version, "attack_version": retriever.attack_version}
     )
+    results: list[RetrieveResult]
+    omitted_artifacts: list[str] = []
     with trace.stage("query_build"):
+        use_triage = request.query is None and request.source == "normalized"
         if request.query is not None:
             query_text = request.query
+        elif use_triage:
+            # triage owns normalized query construction and retrieval together.
+            query_text = ""
         else:
             assert request.alert is not None  # validated by RetrieveRequest
-            query_text = build_query_from_alert(request.alert, request.source)
+            query_text = build_query_from_alert(request.alert)
     with trace.stage("retrieval"):
-        if not query_text.strip():
+        if use_triage:
+            assert request.alert is not None
+            triaged = await run_with_timeout(
+                functools.partial(
+                    triage,
+                    request.alert,
+                    "normalized",
+                    retriever,
+                    top_k=request.top_k,
+                    sources=request.sources,
+                )
+            )
+            query_text, results = triaged.query_text, list(triaged.results)
+            omitted_artifacts = list(triaged.omitted_artifacts)
+        elif not query_text.strip():
             results = []
         else:
             results = await run_with_timeout(
@@ -148,4 +172,5 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
         corpus_version=retriever.corpus_version,
         attack_version=retriever.attack_version,
         results=results,
+        omitted_artifacts=omitted_artifacts,
     )

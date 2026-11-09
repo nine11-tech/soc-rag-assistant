@@ -62,7 +62,7 @@ def inspect(root: Path) -> dict[str, Any]:
             errors.append("missing_gold")
         elif hashes.get(case["alert_file"]) != record.get("alert_sha256"):
             errors.append("alert_hash_mismatch")
-        blockers = ["s3_08_not_integrated", "document_relevance_judgments_missing"]
+        blockers = ["real_chroma_retriever_not_integrated", "document_relevance_judgments_missing"]
         if not (root / "data/index").is_dir():
             blockers.append("local_index_missing")
         if errors:
@@ -175,7 +175,10 @@ def main() -> int:
     (args.output / "cases.jsonl").write_text(
         "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows), encoding="utf-8"
     )
-    print("Blocked: real S3-08 adapter and adjudicated document references are required.")
+    print(
+        "Blocked: real Chroma retriever/index integration and adjudicated "
+        "document relevance labels are required."
+    )
     return 2
 
 

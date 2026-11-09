@@ -1,0 +1,92 @@
+# Quality checks and secret scan for every PR (S2-13, issue #13).
+#
+# "quality" runs the same commands, in the same pinned image, as the local
+# Docker command in infra/README.md, so a green local run means a green CI run.
+# "secret-scan" runs the pinned gitleaks container on the full Git history.
+# tests/test_ci_workflow.py checks the pins and the permissions of this file.
+name: checks
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+# Read-only token: no job writes to the repository, the PR or the issues.
+permissions:
+  contents: read
+
+# A new push to a PR cancels the older run of the same PR.
+# Pushes to dev are never cancelled: every commit on dev keeps its own result.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      # Must stay identical to the FROM line of the Dockerfile (checked by
+      # tests/test_ci_workflow.py). Bump both together, see infra/README.md.
+      image: python:3.12.16-slim-trixie@sha256:8523d6abeb48ceae0b7240d30c5808fc26cb79c1a635bacdf19cf3baecfbec07
+    env:
+      PIP_CACHE_DIR: /github/home/.cache/pip
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_ROOT_USER_ACTION: ignore
+    steps:
+      # The slim image has no git: checkout downloads the code through the
+      # GitHub API. No check needs the .git folder (the local command excludes it too).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Downloaded wheels only (pip cache). The key changes with any pinned
+      # version or with the base image. Exact key only (no partial restore):
+      # old wheels are never carried into a new cache.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /github/home/.cache/pip
+          key: pip-py3.12.16-8523d6ab-${{ hashFiles('requirements.txt', 'requirements-dev.txt', 'constraints.txt', 'pyproject.toml') }}
+
+      - name: Install pinned dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Install the project (src/ import root)
+        run: pip install --no-deps -e .
+
+      - name: Check installed dependencies
+        run: pip check
+
+      # Expected: 0 failed, 1 skipped (Sigma sources are not fetched in CI).
+      - name: Tests
+        run: pytest -q
+
+      - name: Lint
+        run: ruff check src tests scripts
+
+      - name: Format
+        run: ruff format --check
+
+      - name: Types
+        run: mypy src tests
+
+  secret-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Full history of every branch, so old commits are scanned too.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Pinned container instead of gitleaks-action: same command as on a
+      # developer PC (infra/README.md), no license, no PR comment permission.
+      # --redact: a finding shows the file, line and rule, never the value.
+      - name: Scan the full Git history with gitleaks
+        run: >-
+          docker run --rm --network none -v "${PWD}:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --log-opts="--all --full-history -m" --redact --no-banner -v
