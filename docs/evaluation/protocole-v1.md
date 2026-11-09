@@ -7,7 +7,7 @@
 
 ## 1. Purpose and status
 
-This protocol defines proposed scoring units, denominators, and reporting rules before evaluating the assistant. The project brief requires a hallucination rate strictly below 5% on a 20-alert benchmark. The claim-level metric and the rules below operationalize that requirement, but remain subject to team approval and the open S2-08 annotation decisions.
+This protocol defines proposed scoring units, denominators, and reporting rules before evaluating the assistant. The project brief requires a hallucination rate strictly below 5% on a 20-alert benchmark. The claim-level metric and the rules below operationalize that requirement, but remain subject to team approval and completion of the independent S2-08 pilot double review. Khalid's approved BM-001 gold review confirms `T1059.001` as a behavior mapping supported by the PowerShell image/command; it does not establish malicious intent.
 
 A baseline is the first evaluation run with a frozen configuration. This document describes how to run and report one; it contains no model results and does not establish that the system meets any target.
 
@@ -136,7 +136,7 @@ Publish per-alert scores, mean score, and coverage. Do not remove rubric items s
 | ATT&CK mapping adequacy | `behavior_supported` mappings / mappings reviewed | Report `candidate`, `insufficient_evidence`, `incorrect`, and `invalid_id` separately. Existence of an ID is not evidence that its behavior occurred. |
 | Citation traceability | Resolvable citations / citations emitted | An accessible source is not necessarily relevant. |
 | Citation support | Claim-source links that actually support the claim / links reviewed | Report fabricated references and the associated claim error; avoid double-counting the same claim in `H_claim`. |
-| False positives on benign cases | Gold-benign cases called confirmed malicious / reviewed gold-benign cases | A cautious request to verify is not automatically a false positive. Report benign-case coverage. Gold status semantics for BM-001 remain under S2-08 arbitration. |
+| False positives on benign cases | Gold-benign cases called confirmed malicious / reviewed gold-benign cases | A cautious request to verify is not automatically a false positive. Report benign-case coverage. For BM-001, keep the synthetic scenario label separate from the evidence-bounded conclusion, as recorded in the approved gold review. |
 | Retrieval recall | Relevant reference sources retrieved / relevant reference sources defined for the case | Calculate only if reference sources and maximum rank k are fixed; otherwise not calculable. |
 | Latency | Per-attempt durations and successful-run aggregates | Report n, median, p95, quantile method, timeout, and failures separately. No latency target is invented here. |
 
@@ -172,7 +172,7 @@ Retain raw responses, source snapshots/retrieval results, and sufficient input/c
 ## 10. Proposed run and decision procedure
 
 1. Obtain approval for this protocol and annotation guide, especially the primary metric, D handling, and acceptance thresholds.
-2. Resolve S2-08 pilot issues; review the 20 gold annotations; freeze dataset and configuration.
+2. Complete independent double review of the S2-08 pilot annotations; preserve the 20 approved gold review records; freeze dataset and configuration.
 3. Execute every case in each language, preserving outputs, retrievals, statuses, and attempts.
 4. Segment and score claims; complete real independent review and adjudicate disagreements.
 5. Calculate metrics only from final reviewed judgments. Publish missing outputs, technical failures, exclusions, and limitations.
@@ -190,14 +190,14 @@ This pass status would attest only to the stated metric on this benchmark. It wo
 
 ## 11. Alignment and open decisions
 
-This protocol follows the claim verdicts and distinctions in `annotation-guide.md` v0.1 and the proposed metrics and strict threshold in `protocole-evaluation.md`. The benchmark README defines the 20-case dataset and status vocabulary; `gold-v1.jsonl` provides per-case expected conclusions, evidence, context, limitations, and pending SecOps review fields. Pilot annotations and their report/register are in `docs/evaluation/pilots/`.
+This protocol follows the claim verdicts and distinctions in `annotation-guide.md` v0.1 and the proposed metrics and strict threshold in `protocole-evaluation.md`. The benchmark README defines the 20-case dataset and status vocabulary; `gold-v1.jsonl` provides per-case expected conclusions, evidence, context, limitations, and recorded SecOps approval metadata. Pilot annotations and their report/register are in `docs/evaluation/pilots/`, with independent double review still pending.
 
-Khalid's SecOps guidance for the S2-08 pilot decisions is recorded in `pilots/arbitration-register.md`. It separates synthetic scenario labels from evidence-bounded conclusions and permits behavior-supported MITRE mappings independently of malicious intent. Pilot double review and gold approvals remain pending. The following protocol decisions are **not approved**:
+Khalid's SecOps guidance for the S2-08 pilot decisions is recorded in `pilots/arbitration-register.md`. His approved BM-001 gold review explicitly confirms `T1059.001` as a behavior mapping supported by the PowerShell image/command, independently of malicious intent. All 20 gold review records are approved; independent pilot double review remains pending. The following protocol decisions are **not approved**:
 
 - The final treatment of unresolved D claims for acceptance. The current ATT&CK/Sigma provenance pins are declared in `data/manifest.yml` and `data/sigma/manifest.yml`; do not imply that checks recorded there were rerun for a future evaluation unless they were.
 - Approval of the claim-level operational definition, strict threshold interpretation, and any additional target such as completeness.
 
-Until real pilot double review, individual gold review, and protocol approval, these materials remain drafts. No model evaluation result or compliance claim is made in this document.
+Until pilot double review and protocol approval, these materials remain drafts. No model evaluation result or compliance claim is made in this document.
 
 ## 12. S2-14 checklist
 
@@ -206,7 +206,7 @@ Until real pilot double review, individual gold review, and protocol approval, t
 - [x] Specify null-denominator handling, technical failures, incomplete responses, abstentions, and empty outputs.
 - [x] Specify the records and version metadata required for auditability.
 - [x] Include clearly labeled fictional arithmetic examples.
-- [ ] Resolve S2-08 pilot decisions and complete independent human review.
+- [ ] Complete independent double review of the pilot annotations.
 - [ ] Obtain team/supervisor approval for the method and D handling.
 - [ ] Freeze the approved protocol before baseline execution.
 
@@ -216,7 +216,7 @@ Approval: pending. Record actual approvers and date only after approval.
 
 - `docs/evaluation/annotation-guide.md` — S2-08 claim annotation and evidence rules; human review pending.
 - `docs/evaluation/protocole-evaluation.md` — evaluation requirements and proposed acceptance criteria.
-- `docs/evaluation/pilots/` — BM-001/BM-002 draft annotations, review report, and open arbitration register.
+- `docs/evaluation/pilots/` — BM-001/BM-002 draft annotations awaiting independent double review, review report, and arbitration register of recorded guidance.
 - `data/benchmark/README.md` and `data/benchmark/gold-v1.jsonl` — benchmark structure and generated case records.
 - `data/manifest.yml` and `data/sigma/manifest.yml` — declared ATT&CK/Sigma source provenance, checksums, and tag-validation status.
 - `SOC_RAG_assistant_Plan_Sprints_2_to_6.html` — S2-14 and evaluation milestones.
