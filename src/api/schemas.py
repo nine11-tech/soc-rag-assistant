@@ -302,6 +302,13 @@ class RetrieveResponse(BaseModel):
     # ATT&CK version of the indexed corpus ("20.0" for the S2-06 export); None for the fake corpus.
     attack_version: str | None = None
     results: list[RetrieveResult]
+    omitted_artifacts: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Normalized alert fields omitted by whole-artifact query fitting (names only). "
+            "Empty for text queries and sysmon/json alerts; does not report their truncation."
+        ),
+    )
 
     @model_validator(mode="after")
     def ranked_best_first(self) -> "RetrieveResponse":

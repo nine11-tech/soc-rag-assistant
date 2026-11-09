@@ -134,6 +134,7 @@ def test_alert_with_nothing_to_search_gives_empty_results() -> None:
         "corpus_version": "fake-0",
         "attack_version": None,
         "results": [],
+        "omitted_artifacts": [],
     }
 
 
@@ -150,9 +151,50 @@ def test_query_built_from_alert_skips_missing_and_non_plain_values() -> None:
     assert build_query_from_alert(alert) == "Image: C:\\x\\a.exe | DestinationPort: 443"
 
 
+@pytest.mark.parametrize("port", [80, 443, 445, 3389])
+def test_both_query_delimiter_styles_give_the_same_port_score(port: int) -> None:
+    """Flat Sysmon query ("Field: value") and S3-04 query ("field=value") score the same."""
+    retriever = FakeRetriever()
+    flat = retriever.retrieve(f"DestinationPort: {port}", 20, ["attack"])
+    s3_04 = retriever.retrieve(f"network.destination_port={port}", 20, ["attack"])
+    assert flat and [(r.id, r.score) for r in flat] == [(r.id, r.score) for r in s3_04]
+
+
+def test_keyword_spellings_count_once() -> None:
+    both = FakeRetriever().retrieve(
+        "DestinationPort: 445 | network.destination_port=445", 20, ["attack"]
+    )
+    one = FakeRetriever().retrieve("network.destination_port=445", 20, ["attack"])
+    assert [(r.id, r.score) for r in both] == [(r.id, r.score) for r in one]
+
+
 def test_query_built_from_alert_is_cut_at_the_limit() -> None:
     query = build_query_from_alert({"CommandLine": "A" * 5000})
     assert len(query) == get_settings().max_query_chars
+
+
+@pytest.mark.parametrize("source", ["sysmon", "json"])
+def test_legacy_alert_truncation_does_not_report_whole_artifact_omissions(source: str) -> None:
+    alert = {"Image": "powershell.exe", "CommandLine": "A" * 5000}
+    data = retrieve({"source": source, "alert": alert})
+    assert data["query_used"] == build_query_from_alert(alert)
+    assert len(data["query_used"]) == get_settings().max_query_chars
+    assert data["query_used"].startswith("Image: powershell.exe | CommandLine: ")
+    assert data["omitted_artifacts"] == []  # not a report of legacy character truncation
+    assert [r["id"] for r in data["results"]] == ["T1059.001"]
+
+
+def test_omission_list_defaults_to_an_independent_empty_list() -> None:
+    original = {"query_used": "powershell.exe", "corpus_version": "fake-0", "results": []}
+    first = RetrieveResponse.model_validate(original)
+    second = RetrieveResponse.model_validate(original)
+    assert first.omitted_artifacts == second.omitted_artifacts == []
+    first.omitted_artifacts.append("image")
+    assert second.omitted_artifacts == []
+
+
+def test_text_query_has_no_whole_artifact_omissions() -> None:
+    assert retrieve({"query": QUERY})["omitted_artifacts"] == []
 
 
 # ---------------------------------------------------------------------------

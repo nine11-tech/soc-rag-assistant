@@ -15,14 +15,19 @@ Rules (checked by tests/api/test_retrieve.py):
   A Sigma tag or match is never a detection (S3-03).
 - `keywords` (lowercase text -> weight) are used only by the fake scoring.
   They cover our 4 samples and the 5 scenarios of docs/scenarios/catalogue-scenarios.md.
-  Port keywords are written "port: 443" so they match both the Sysmon label
-  ("DestinationPort: 443") and the normalized one ("network.destination_port: 443").
+  A keyword can be a tuple of spellings of the same signal: it counts once if
+  any spelling is found. Port keywords use ("port: 443", "port=443") so they
+  match the flat Sysmon query ("DestinationPort: 443") and the S3-04 query
+  built from a normalized alert ("network.destination_port=443").
 
 The version matches what FakePipeline cites in its reports ("fake-0"),
 so every report citation can be found here.
 """
 
 from typing import Any
+
+# One keyword, or several spellings of the same keyword (counted once).
+Keyword = str | tuple[str, ...]
 
 CORPUS_VERSION = "fake-0"
 # None: this corpus is not the S2-06 export, so it does not claim the frozen v20.0.
@@ -104,8 +109,8 @@ ATTACK_TECHNIQUES: list[dict[str, Any]] = [
             "winrm": 2,
             "mstsc.exe": 2,
             "admin$": 2,
-            "port: 445": 1,
-            "port: 3389": 1,
+            ("port: 445", "port=445"): 1,
+            ("port: 3389", "port=3389"): 1,
         },
     },
     {
@@ -113,7 +118,7 @@ ATTACK_TECHNIQUES: list[dict[str, Any]] = [
         "title": "Application Layer Protocol: Web Protocols",
         "tags": ["command-and-control"],
         "snippet": "Command and control traffic hidden in normal web protocols (HTTP/HTTPS).",
-        "keywords": {"port: 443": 2, "port: 80": 2, "http": 1},
+        "keywords": {("port: 443", "port=443"): 2, ("port: 80", "port=80"): 2, "http": 1},
     },
     {
         "id": "T1562.001",
