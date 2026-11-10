@@ -4,6 +4,7 @@ Acceptance: schema-compliant responses; explicit 4xx errors for invalid inputs.
 """
 
 import json
+import logging
 import re
 import time
 from collections.abc import Callable, Iterator
@@ -197,6 +198,72 @@ def test_text_query_has_no_whole_artifact_omissions() -> None:
     assert retrieve({"query": QUERY})["omitted_artifacts"] == []
 
 
+@pytest.mark.parametrize("omit", [False, True])
+@pytest.mark.parametrize("sources", [["attack"], ["sigma"]])
+def test_normalized_triage_response_and_traces(
+    omit: bool,
+    sources: list[str],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alert = json.loads((ROOT / "tests/fixtures/alerts/valid.json").read_text())
+    alert["command_line"] = MARKER * (100 if omit else 1)
+    calls: list[tuple[str, int, list[str]]] = []
+    backend = FakeRetriever()
+
+    class RecordingRetriever(FakeRetriever):
+        def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
+            calls.append((query_text, top_k, sources))
+            return backend.retrieve(query_text, top_k, sources)
+
+    monkeypatch.setattr(main, "retriever", RecordingRetriever())
+    caplog.set_level(logging.INFO, logger="soc_assistant.trace")
+    data = retrieve({"source": "normalized", "alert": alert, "top_k": 1, "sources": sources})
+    assert data["omitted_artifacts"] == (["command_line"] if omit else [])
+    assert 'image="C:' in data["query_used"]
+    assert (f'command_line="{MARKER}"' in data["query_used"]) is (not omit)
+    assert len(data["query_used"]) <= get_settings().max_query_chars
+    assert calls == [(data["query_used"], 1, sources)]
+    assert [r["id"] for r in data["results"]] == (["T1059.001"] if sources == ["attack"] else [])
+    events = [
+        json.loads(row.message) for row in caplog.records if row.name == "soc_assistant.trace"
+    ]
+    assert [event["stage"] for event in events] == ["query_build", "retrieval"]
+    assert all(event["status"] == "ok" for event in events)
+    assert events[0]["correlation_id"] == events[1]["correlation_id"]
+    assert events[0]["alert_id"] == events[1]["alert_id"]
+    assert [r["id"] for r in events[1]["references"]] == [r["id"] for r in data["results"]]
+    assert MARKER not in caplog.text and alert["host"] not in caplog.text
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_normalized_triage_failure_trace(
+    timeout: bool,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from api.errors import ApiTimeoutError
+
+    class FailingRetriever(FakeRetriever):
+        def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> Never:
+            if timeout:
+                raise ApiTimeoutError()
+            raise RuntimeError(MARKER)
+
+    monkeypatch.setattr(main, "retriever", FailingRetriever())
+    caplog.set_level(logging.INFO, logger="soc_assistant.trace")
+    alert = json.loads((ROOT / "tests/fixtures/alerts/valid.json").read_text())
+    response = client.post("/retrieve", json={"source": "normalized", "alert": alert})
+    assert_error(response, 504 if timeout else 500, "timeout" if timeout else "internal_error")
+    events = [
+        json.loads(row.message) for row in caplog.records if row.name == "soc_assistant.trace"
+    ]
+    assert [event["stage"] for event in events] == ["query_build", "retrieval"]
+    assert events[-1]["status"] == "error" and events[-1]["references"] == []
+    assert events[-1]["error_code"] == ("timeout" if timeout else "execution_error")
+    assert MARKER not in caplog.text
+
+
 # ---------------------------------------------------------------------------
 # Explicit 4xx for invalid inputs (all 422 invalid_alert)
 # ---------------------------------------------------------------------------
@@ -292,13 +359,15 @@ def test_slow_retriever_gives_504(
 def test_broken_retriever_gives_500_without_details(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level("INFO", logger="soc_assistant.trace")
     monkeypatch.setattr(main, "retriever", BrokenRetriever())
     response = TestClient(main.app, raise_server_exceptions=False).post(
         "/retrieve", json={"query": QUERY}
     )
     assert_error(response, 500, "internal_error")
     assert "password" not in response.text
-    assert MARKER in caplog.text  # details in the server log only
+    assert MARKER not in caplog.text
+    assert '"error_code": "execution_error"' in caplog.text
 
 
 def test_errors_never_echo_the_input() -> None:
