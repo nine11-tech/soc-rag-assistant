@@ -1,0 +1,65 @@
+Baseline commit: fa1e87f4fbbb38e3a71f9f7afb2e49ff40b4d2fe
+All 211 archived tracked files match Git blob contents after CRLF-to-LF normalization.
+Files differing in raw bytes only by line endings: 197.
+Python: 3.12.10
+Platform: Windows AMD64
+Working directory: <workspace>/.venv/sprint3-baseline
+PYTHONPATH: <workspace>/.venv/sprint3-baseline/src
+Imported baseline modules:
+<workspace>\.venv\sprint3-baseline\src\knowledge_base\indexing\build.py
+<workspace>\.venv\sprint3-baseline\src\knowledge_base\paths.py
+Command: <workspace>/.venv/Scripts/python.exe -m pytest -q tests/test_knowledge_index.py tests/test_sources.py --tb=short
+Exit code: 1
+
+FFFF...................F                                                 [100%]
+================================== FAILURES ===================================
+___________ test_build_index_writes_chunks_manifest_and_provenance ____________
+tests\test_knowledge_index.py:147: in test_build_index_writes_chunks_manifest_and_provenance
+    manifest = build_test_index(tmp_path)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_knowledge_index.py:129: in build_test_index
+    return build_index(
+src\knowledge_base\indexing\build.py:460: in build_index
+    os.replace(temp_dir, final_dir)
+E   PermissionError: [WinError 5] Accès refusé: '<temp>\\pytest-of-hamza\\pytest-4\\test_build_index_writes_chunks0\\index\\.tmp-idx-test-1-6oims9hx' -> '<temp>\\pytest-of-hamza\\pytest-4\\test_build_index_writes_chunks0\\index\\idx-test-1'
+______________ test_rebuild_records_the_previous_active_pointer _______________
+tests\test_knowledge_index.py:196: in test_rebuild_records_the_previous_active_pointer
+    first = build_test_index(tmp_path, index_version="idx-a", collection="collection_a")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_knowledge_index.py:129: in build_test_index
+    return build_index(
+src\knowledge_base\indexing\build.py:460: in build_index
+    os.replace(temp_dir, final_dir)
+E   PermissionError: [WinError 5] Accès refusé: '<temp>\\pytest-of-hamza\\pytest-4\\test_rebuild_records_the_previ0\\index\\.tmp-idx-a-ms8vbume' -> '<temp>\\pytest-of-hamza\\pytest-4\\test_rebuild_records_the_previ0\\index\\idx-a'
+_______ test_simulated_update_preserves_document_ids_and_previous_index _______
+tests\test_knowledge_index.py:209: in test_simulated_update_preserves_document_ids_and_previous_index
+    first = build_test_index(
+tests\test_knowledge_index.py:129: in build_test_index
+    return build_index(
+src\knowledge_base\indexing\build.py:460: in build_index
+    os.replace(temp_dir, final_dir)
+E   PermissionError: [WinError 5] Accès refusé: '<temp>\\pytest-of-hamza\\pytest-4\\test_simulated_update_preserve0\\index\\.tmp-idx-0de7381141d2dc49-mewg7ivf' -> '<temp>\\pytest-of-hamza\\pytest-4\\test_simulated_update_preserve0\\index\\idx-0de7381141d2dc49'
+______________ test_dry_run_leaves_the_active_manifest_untouched ______________
+tests\test_knowledge_index.py:295: in test_dry_run_leaves_the_active_manifest_untouched
+    build_test_index(tmp_path, index_version="idx-a", collection="collection_a")
+tests\test_knowledge_index.py:129: in build_test_index
+    return build_index(
+src\knowledge_base\indexing\build.py:460: in build_index
+    os.replace(temp_dir, final_dir)
+E   PermissionError: [WinError 5] Accès refusé: '<temp>\\pytest-of-hamza\\pytest-4\\test_dry_run_leaves_the_active0\\index\\.tmp-idx-a-78yh1o6u' -> '<temp>\\pytest-of-hamza\\pytest-4\\test_dry_run_leaves_the_active0\\index\\idx-a'
+__________________ test_catalog_points_to_version_manifests ___________________
+tests\test_sources.py:235: in test_catalog_points_to_version_manifests
+    assert mitre["version_manifest"] == str(paths.MITRE_SOURCE_MANIFEST.relative_to(paths.ROOT))
+E   AssertionError: assert 'data/sources.../manifest.yml' == 'data\\source...\manifest.yml'
+E
+E     - data\sources\mitre_attack\v20.0\manifest.yml
+E     ?     ^       ^            ^     ^
+E     + data/sources/mitre_attack/v20.0/manifest.yml
+E     ?     ^       ^            ^     ^
+=========================== short test summary info ===========================
+FAILED tests/test_knowledge_index.py::test_build_index_writes_chunks_manifest_and_provenance
+FAILED tests/test_knowledge_index.py::test_rebuild_records_the_previous_active_pointer
+FAILED tests/test_knowledge_index.py::test_simulated_update_preserves_document_ids_and_previous_index
+FAILED tests/test_knowledge_index.py::test_dry_run_leaves_the_active_manifest_untouched
+FAILED tests/test_sources.py::test_catalog_points_to_version_manifests - Asse...
+5 failed, 19 passed in 3.91s

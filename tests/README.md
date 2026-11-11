@@ -30,12 +30,23 @@ pointeur actif, rollback, smoke tests avec embedder déterministe) et
 `test_paths.py` (chemins et règles Git). Les fixtures Sigma synthétiques sont
 dans `tests/sigma_fixtures.py` ; aucun test ne télécharge de modèle ni de données.
 
+Mêmes contrôles que la CI (job `quality` de `.github/workflows/checks.yml`) ;
+la commande Docker équivalente, avec l'image épinglée, est dans `infra/README.md` :
+
 ```bash
-pytest -ra -q
+pip check
+pytest -q
 ruff check src tests scripts
-ruff format --check src tests scripts
+ruff format --check
 mypy src tests
 ```
+
+CI et processus de PR (S2-13) : `test_ci_workflow.py` lit les workflows sans
+rien lancer et vérifie que chaque action est épinglée par SHA de commit (version
+en commentaire), que le jeton est en lecture seule, que chaque job a un délai,
+que le job `quality` utilise l'image du `Dockerfile` et lance exactement la
+commande locale de `infra/README.md`, que les commandes documentées donnent les
+digests complets, et que `compose-health` fait le test de fumée `POST /analyze`.
 
 Le benchmark de 20 alertes et son protocole sont décrits dans
 `docs/evaluation/` ; aucune exécution ni résultat officiel n'est encore

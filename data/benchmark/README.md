@@ -5,6 +5,11 @@ five candidate scenarios from `docs/scenarios/catalogue-scenarios.md`, with huma
 annotations. All telemetry is synthetic and sanitized; MITRE mappings are triage candidates,
 never a verdict.
 
+**Status: Draft; independent human double review of the pilot annotations is pending.** All 20 gold
+records have individual SecOps approval records from Khalid. The pilot files still state that no
+independent review has occurred; their separate second review is not recorded. The benchmark is not
+frozen for official measurement.
+
 ## Layout
 - `manifest.csv` — index of the 20 cases with their labels (one row per case).
 - `alerts/BM-0XX.json` — the synthetic Sysmon events of each case (ingestion input). Each file is a

@@ -15,8 +15,10 @@ from typing import Any, TypeVar
 
 from fastapi import FastAPI
 
+from observability import Trace
+
 from .chat import get_chat_engine
-from .errors import ApiError, register_error_handlers
+from .errors import ApiError, ApiTimeoutError, register_error_handlers
 from .limits import RequestLimitsMiddleware
 from .pipeline import get_pipeline
 from .retriever import build_query_from_alert, get_retriever
@@ -28,8 +30,10 @@ from .schemas import (
     PipelineVersion,
     RetrieveRequest,
     RetrieveResponse,
+    RetrieveResult,
 )
 from .settings import get_settings
+from .triage_orchestrator import triage
 
 app = FastAPI(
     title="SOC Assistant API",
@@ -65,7 +69,13 @@ async def run_with_timeout(function: Callable[..., T], *args: Any) -> T:
     try:
         return await asyncio.wait_for(work, timeout=get_settings().analyze_timeout_seconds)
     except TimeoutError:
-        raise ApiError("timeout") from None
+        raise ApiTimeoutError() from None
+    except ApiError:
+        raise
+    except Exception:
+        # Handled API errors prevent ASGI servers from re-logging a backend
+        # exception traceback (which may embed the query or alert contents).
+        raise ApiError("internal_error") from None
 
 
 @app.get("/health")
@@ -88,7 +98,13 @@ async def analyze(request: AnalyzeRequest) -> IncidentReport:
     type), then FastAPI validates it with AnalyzeRequest: an invalid request
     gets an error and never reaches the pipeline. The alert is only data.
     """
-    return await run_with_timeout(pipeline.analyze, request.alert, request.language, request.source)
+    trace = Trace(pipeline.version.model_dump())
+    with trace.stage("analyze"):
+        report = await run_with_timeout(
+            pipeline.analyze, request.alert, request.language, request.source
+        )
+        trace.set_references([(item.type, item.id, item.version) for item in report.sources])
+        return report
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -108,24 +124,53 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     """Search the knowledge base (ATT&CK + Sigma) for a text or an alert.
 
     Same checks as /analyze (size, depth, content type, timeout, one error
-    format). With an alert, the search text is built from a few of its fields
-    and returned as query_used. Results are related documents, not proof:
+    format). With an alert, the search text is built from its fields and
+    returned as query_used: a normalized alert goes through the triage
+    orchestrator (S3-04 query, whole artifacts only), a sysmon/json alert
+    through the flat query builder. Results are related documents, not proof:
     a Sigma rule found here is never a detection.
     """
-    if request.query is not None:
-        query_text = request.query
-    else:
-        assert request.alert is not None  # RetrieveRequest guarantees exactly one of the two
-        query_text = build_query_from_alert(request.alert, request.source)
-    if not query_text.strip():  # an alert with nothing to search: honest "nothing found"
-        results = []
-    else:
-        results = await run_with_timeout(
-            retriever.retrieve, query_text, request.top_k, request.sources
-        )
+    trace = Trace(
+        {"corpus_version": retriever.corpus_version, "attack_version": retriever.attack_version}
+    )
+    results: list[RetrieveResult]
+    omitted_artifacts: list[str] = []
+    with trace.stage("query_build"):
+        use_triage = request.query is None and request.source == "normalized"
+        if request.query is not None:
+            query_text = request.query
+        elif use_triage:
+            # triage owns normalized query construction and retrieval together.
+            query_text = ""
+        else:
+            assert request.alert is not None  # validated by RetrieveRequest
+            query_text = build_query_from_alert(request.alert)
+    with trace.stage("retrieval"):
+        if use_triage:
+            assert request.alert is not None
+            triaged = await run_with_timeout(
+                functools.partial(
+                    triage,
+                    request.alert,
+                    "normalized",
+                    retriever,
+                    top_k=request.top_k,
+                    sources=request.sources,
+                )
+            )
+            query_text, results = triaged.query_text, list(triaged.results)
+            omitted_artifacts = list(triaged.omitted_artifacts)
+        elif not query_text.strip():
+            results = []
+        else:
+            results = await run_with_timeout(
+                retriever.retrieve, query_text, request.top_k, request.sources
+            )
+        trace.set_references([(item.type, item.id, item.version) for item in results])
     return RetrieveResponse(
         query_used=query_text,
         corpus_version=retriever.corpus_version,
         attack_version=retriever.attack_version,
         results=results,
+        omitted_artifacts=omitted_artifacts,
     )
