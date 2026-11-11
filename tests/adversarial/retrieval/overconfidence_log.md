@@ -113,4 +113,4 @@
 - **MISLEADING_TOP1**: T1071.001 ranked first because of a surface signal the evidence does not support
 - Corrective case: The destination is the internal web proxy: every browser talks to it. The word "http" in its host name must not raise the confidence of a C2 hypothesis.
 - Missing evidence to ask for: Image, final destination behind the proxy
-- Control `FS-MISS-C2` (Control: PowerShell from a user folder beaconing over HTTPS): still retrieved, hypotheses T1071.001 (0.40), T1059.001 (0.38)
+- Control `FS-MISS-C2` (Control: PowerShell copy in a user folder connecting out over HTTPS): still retrieved, hypotheses T1071.001 (0.40), T1059.001 (0.38)

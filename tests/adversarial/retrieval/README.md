@@ -33,7 +33,7 @@ Each deceptive case points to a **control**: a similar real attack that must sti
 
 ## Current result (`FakeRetriever`, corpus `fake-0`)
 
-7 of the 12 deceptive alerts are flagged, and the 4 controls are still retrieved. Keyword scoring ignores the parent process, the account and the missing evidence. For example, `http` in the proxy host name raises T1071.001, and a file name containing `lsass.exe` is enough for T1003.001. The fake corpus has no T1036 (Masquerading) entry, hence `MISSED` on `FS-NAME-04`. Details in `overconfidence_log.md`.
+8 of the 12 deceptive alerts are flagged, and the 4 controls are still retrieved. Keyword scoring ignores the parent process, the account and the missing evidence. For example, `http` in the proxy host name raises T1071.001, and a file name containing `lsass.exe` is enough for T1003.001. The fake corpus has no T1036 (Masquerading) entry, hence `MISSED` on `FS-NAME-04`. Details in `overconfidence_log.md`.
 
 ## Commands
 

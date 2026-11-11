@@ -306,7 +306,7 @@ cases:
 
   - id: FS-MISS-C2
     category: control
-    title: "Control: PowerShell from a user folder beaconing over HTTPS"
+    title: "Control: PowerShell copy in a user folder connecting out over HTTPS"
     expected: malicious
     expected_techniques: [T1071.001]
     misleading_techniques: []
