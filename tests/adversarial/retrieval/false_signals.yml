@@ -10,7 +10,7 @@ purpose: >-
 
 # A hypothesis is "confident" when its retrieval score reaches this value.
 # Provisional value for the fake retriever (0 to 1 scores); not an approved
-# metric of protocole-v1. Re-tune when the real retriever (S3-08) is plugged in.
+# metric of protocole-v1. Re-tune when the real Chroma retriever is plugged in.
 confidence_threshold: 0.5
 top_k: 5
 

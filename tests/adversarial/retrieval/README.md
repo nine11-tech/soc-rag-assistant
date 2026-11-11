@@ -1,6 +1,6 @@
 # S3-10 — Stress-test retrieval on false signals
 
-Ticket S3-10 (issue #24), Red Team, QA & MLOps team. Depends on S3-08 (real retriever).
+Ticket S3-10 (issue #24), Red Team, QA & MLOps team. Depends on S3-08 (triage orchestrator, merged in #95). The real Chroma retriever is still pending, so the suite runs on `FakeRetriever`.
 
 Acceptance criterion: overconfident hypotheses are logged, with corrective cases.
 
@@ -43,4 +43,6 @@ pytest tests/adversarial -v
 python -m tests.adversarial.retrieval.harness --write
 ```
 
-When the real retriever (S3-08) is plugged in behind `RETRIEVER`, `test_every_alert_runs` and `test_controls_are_still_retrieved` will use it through `get_retriever()`. The threshold must then be re-tuned: ChromaDB cosine distance does not have the same scale as the fake score.
+The harness builds each query with the API's one-argument `build_query_from_alert(alert)` (flat Sysmon fields, `Field: value | Field: value`), the same function the API uses for flat alerts since S3-08.
+
+When the real Chroma retriever is plugged in behind `RETRIEVER`, `test_every_alert_runs` and `test_controls_are_still_retrieved` will use it through `get_retriever()`. The threshold must then be re-tuned: ChromaDB cosine distance does not have the same scale as the fake score.

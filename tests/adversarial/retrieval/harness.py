@@ -1,8 +1,8 @@
 """Stress-test of the retrieval step on false signals (backlog S3-10).
 
 The deceptive alerts live in false_signals.yml. This module runs them through
-any `Retriever` (the API interface: FakeRetriever today, the real retriever of
-S3-08 later), turns each result into a hypothesis and flags the ones that are
+any `Retriever` (the API interface: FakeRetriever today, the real Chroma
+retriever later), turns each result into a hypothesis and flags the ones that are
 overconfident. The findings are written, with the corrective case of each
 alert, into overconfidence_log.md.
 
@@ -177,7 +177,7 @@ def evaluate(
 def run_case(
     retriever: Retriever, case: dict[str, Any], threshold: float, top_k: int
 ) -> CaseResult:
-    query = build_query_from_alert(case["alert"], "sysmon")
+    query = build_query_from_alert(case["alert"])
     # An empty query means nothing to search: no hypothesis at all (abstention).
     results = retriever.retrieve(query, top_k, ["attack"]) if query else []
     hypotheses = tuple(Hypothesis(r.rank, r.id, float(r.score)) for r in results)
