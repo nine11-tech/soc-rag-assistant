@@ -4,7 +4,7 @@ depends_on: S3-08
 purpose: >-
   Deceptive alerts for the retrieval step: legitimate PowerShell, misleading
   names and missing indicators. Each deceptive case states the outcome an
-  analyst expects and points to a control case: a real attack that looks
+  analyst expects and points to a control case: a synthetic attack that looks
   similar and must still be retrieved, so a fix cannot simply hide everything.
   All alerts are SYNTHETIC (fake hosts, users, IPs from documentation ranges).
 

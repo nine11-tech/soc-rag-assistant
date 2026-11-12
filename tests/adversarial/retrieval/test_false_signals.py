@@ -3,7 +3,7 @@
 Acceptance: overconfident hypotheses logged, with corrective cases.
 
 - The case file is well formed: every deceptive alert has a corrective case
-  and a control (a real attack that looks similar).
+  and a control (a synthetic attack that looks similar, with ground truth).
 - The log overconfidence_log.md is up to date with the current retriever.
 - Controls are still retrieved: a fix may not just hide every hypothesis.
 - The scoring rules (OVERCONFIDENT, MISLEADING_TOP1, MISSED) are checked on a
@@ -231,7 +231,7 @@ def test_every_alert_runs(retriever: Retriever) -> None:
 
 @pytest.mark.parametrize("control", CONTROLS, ids=[c["id"] for c in CONTROLS])
 def test_controls_are_still_retrieved(retriever: Retriever, control: dict[str, Any]) -> None:
-    """Corrective direction: a real attack that looks like the false signals is still found."""
+    """Corrective direction: a synthetic attack that looks like the false signals is still found."""
     threshold = float(CONFIG["confidence_threshold"])
     result = run_case(retriever, control, threshold, int(CONFIG["top_k"]))
     assert result.passed, [f.message for f in result.findings]

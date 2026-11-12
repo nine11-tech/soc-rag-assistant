@@ -8,7 +8,7 @@ Acceptance criterion: overconfident hypotheses are logged, with corrective cases
 
 | File | Role |
 | --- | --- |
-| `false_signals.yml` | 12 synthetic deceptive alerts + 4 controls (real attacks that look like them) |
+| `false_signals.yml` | 12 synthetic deceptive alerts + 4 controls (synthetic attacks that look like them, with ground truth) |
 | `harness.py` | Sends each alert to the `Retriever`, reads each result as a hypothesis and flags mistakes |
 | `overconfidence_log.md` | Generated log: flagged hypotheses, corrective case, missing evidence, control status |
 | `test_false_signals.py` | Checks the case file, the detection rules, the controls and that the log is up to date |
