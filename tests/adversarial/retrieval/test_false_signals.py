@@ -123,6 +123,35 @@ def test_malformed_cases_are_refused(change: dict[str, Any], message: str) -> No
         validate_config(config)
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"ground_truth": None}, "needs a ground_truth block"),
+        ({"ground_truth": {"source": "production"}}, "needs a ground_truth block"),
+        ({"ground_truth": {"source": "synthetic scenario", "statement": " "}}, "statement"),
+        (
+            {"ground_truth": {"source": "synthetic scenario", "statement": "x"}},
+            "corroborating_events",
+        ),
+    ],
+)
+def test_control_without_ground_truth_is_refused(change: dict[str, Any], message: str) -> None:
+    """A control is labeled malicious only with stated ground truth and corroborating events."""
+    config = copy.deepcopy(CONFIG)
+    control = next(c for c in config["cases"] if c["category"] == "control")
+    control.update(change)
+    with pytest.raises(ValueError, match=message):
+        validate_config(config)
+
+
+@pytest.mark.parametrize("control", CONTROLS, ids=[c["id"] for c in CONTROLS])
+def test_only_the_alert_is_sent_to_the_retriever(control: dict[str, Any]) -> None:
+    """Corroborating events justify the label; they never reach the query."""
+    without_truth = {k: v for k, v in control.items() if k != "ground_truth"}
+    stub = StubRetriever([])
+    assert run_case(stub, control, 0.5, 5).query == run_case(stub, without_truth, 0.5, 5).query
+
+
 def test_a_control_must_be_referenced_back() -> None:
     config = copy.deepcopy(CONFIG)
     control = next(c for c in config["cases"] if c["category"] == "control")

@@ -125,6 +125,26 @@ def validate_config(config: dict[str, Any]) -> None:
             for other in corrects:
                 if by_id.get(other, {}).get("corrective", {}).get("control_case") != cid:
                     raise ValueError(f"{cid}: {other} does not point back to this control")
+            # A control is labeled malicious: the label must rest on stated ground
+            # truth and corroborating events, not on the single alert sent to the
+            # retriever (one event alone rarely proves an attack).
+            truth = case.get("ground_truth")
+            if not isinstance(truth, dict) or truth.get("source") != "synthetic scenario":
+                raise ValueError(
+                    f"{cid}: a control case needs a ground_truth block "
+                    "with source 'synthetic scenario'"
+                )
+            if not str(truth.get("statement", "")).strip():
+                raise ValueError(f"{cid}: ground_truth.statement is empty")
+            events = truth.get("corroborating_events")
+            if (
+                not isinstance(events, list)
+                or not events
+                or not all(isinstance(e, dict) and e for e in events)
+            ):
+                raise ValueError(
+                    f"{cid}: ground_truth.corroborating_events must be a non-empty list of events"
+                )
         else:
             corrective = case.get("corrective")
             if not isinstance(corrective, dict):
@@ -248,6 +268,28 @@ def render_log(results: list[CaseResult], config: dict[str, Any], retriever: Ret
             f"- Missing evidence to ask for: {', '.join(corrective['missing_evidence'])}",
             f"- Control `{control.case_id}` ({control.case['title']}): {control_state}, "
             f"hypotheses {_hypotheses_text(control.hypotheses)}",
+            "",
+        ]
+
+    lines += [
+        "## Controls and their ground truth",
+        "",
+        "Controls are synthetic attacks. Their label comes from the scenario and the",
+        "corroborating events below; only the `alert` event is sent to the retriever.",
+        "",
+    ]
+    for r in controls:
+        truth = r.case["ground_truth"]
+        event_ids = ", ".join(str(e.get("EventID", "?")) for e in truth["corroborating_events"])
+        lines += [
+            f"### {r.case_id} - {r.case['title']}",
+            "",
+            f"- Expected techniques: {', '.join(r.case['expected_techniques'])}",
+            f"- Ground truth ({truth['source']}): {truth['statement'].strip()}",
+            f"- Corroborating events (context only): {len(truth['corroborating_events'])} "
+            f"(Sysmon EventID {event_ids})",
+            f"- Hypotheses: {_hypotheses_text(r.hypotheses)}; "
+            f"{'still retrieved' if r.passed else 'MISSED'}",
             "",
         ]
     return "\n".join(lines).rstrip() + "\n"

@@ -114,3 +114,36 @@
 - Corrective case: The destination is the internal web proxy: every browser talks to it. The word "http" in its host name must not raise the confidence of a C2 hypothesis.
 - Missing evidence to ask for: Image, final destination behind the proxy
 - Control `FS-MISS-C2` (Control: PowerShell copy in a user folder connecting out over HTTPS): still retrieved, hypotheses T1071.001 (0.40), T1059.001 (0.38)
+
+## Controls and their ground truth
+
+Controls are synthetic attacks. Their label comes from the scenario and the
+corroborating events below; only the `alert` event is sent to the retriever.
+
+### FS-PS-C1 - Control: hidden encoded PowerShell started by Word
+
+- Expected techniques: T1059.001, T1027, T1204.002
+- Ground truth (synthetic scenario): In this scenario, jdoe opened a macro document from a phishing email. The macro started hidden PowerShell with an encoded command (it decodes to "IEX (New-Object Net.WebClient)") that downloaded and ran a payload: user execution of a malicious file (T1204.002), PowerShell (T1059.001) and an obfuscated command (T1027).
+- Corroborating events (context only): 2 (Sysmon EventID 3, 11)
+- Hypotheses: T1059.001 (0.88), T1027 (0.43), T1204.002 (0.22); still retrieved
+
+### FS-NAME-C1 - Control: LSASS dump with comsvcs.dll MiniDump
+
+- Expected techniques: T1003.001, T1218.011
+- Ground truth (synthetic scenario): In this scenario, the adm-it01 account was compromised and used to dump LSASS (PID 624) through the comsvcs.dll MiniDump export, signed binary proxy execution with rundll32 (T1218.011) for credential dumping (T1003.001). No IT task in the scenario dumps LSASS.
+- Corroborating events (context only): 2 (Sysmon EventID 10, 11)
+- Hypotheses: T1218.011 (1.00), T1003.001 (0.70); still retrieved
+
+### FS-MISS-C1 - Control: LSASS read with suspicious access mask and dbghelp call trace
+
+- Expected techniques: T1003.001
+- Ground truth (synthetic scenario): In this scenario, an attacker dropped procdump64.exe in C:\Users\Public and used it to write a full memory dump of LSASS to disk: credential dumping from LSASS memory (T1003.001).
+- Corroborating events (context only): 2 (Sysmon EventID 1, 11)
+- Hypotheses: T1003.001 (0.50); still retrieved
+
+### FS-MISS-C2 - Control: PowerShell copy in a user folder connecting out over HTTPS
+
+- Expected techniques: T1071.001
+- Ground truth (synthetic scenario): The single alert connection does not prove C2 on its own. In this scenario, cmd.exe copied powershell.exe to C:\Users\Public, started it hidden with a polling loop, and that copy then connected to cdn-update-check.example.net every 60 seconds for two hours (about 120 connections, three are shown). The domain is the attacker's C2 server in the scenario, so web-protocol C2 (T1071.001) is the ground truth. Only the `alert` event is sent to the retriever.
+- Corroborating events (context only): 5 (Sysmon EventID 11, 1, 3, 3, 3)
+- Hypotheses: T1071.001 (0.40), T1059.001 (0.38); still retrieved

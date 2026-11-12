@@ -29,7 +29,9 @@ A hypothesis is one ATT&CK result in the top-k. It is "confident" when its score
 | `MISLEADING_TOP1` | The first-ranked technique is the one a surface signal (name, keyword) suggests, while the evidence contradicts it |
 | `MISSED` | Malicious alert with none of the expected techniques in the top-k |
 
-Each deceptive case points to a **control**: a similar real attack that must still be retrieved. A fix that hides everything would make `test_controls_are_still_retrieved` fail.
+Each deceptive case points to a **control**: a similar synthetic attack that must still be retrieved. A fix that hides everything would make `test_controls_are_still_retrieved` fail.
+
+A single event rarely proves an attack, so a control is not labeled `malicious` on its `alert` alone. Each control has a `ground_truth` block: `source: synthetic scenario`, a `statement` of what happened in the scenario, and `corroborating_events` (for example, `FS-MISS-C2` lists the hidden PowerShell copy and its connections every 60 seconds to the scenario's C2 domain). The validator refuses a control without it. The corroborating events justify the label only: the retriever still receives the `alert` event alone (`test_only_the_alert_is_sent_to_the_retriever`).
 
 ## Current result (`FakeRetriever`, corpus `fake-0`)
 
