@@ -1,0 +1,286 @@
+"""S3-06: controlled response when retrieval has no sufficient source.
+
+Threshold tests are deterministic. Integration tests use the locally built
+index and are skipped on a fresh clone/CI, like the S3-01 tests.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from api import main
+from api.retriever import FakeRetriever
+from api.schemas import RetrieveResponse, RetrieveResult
+from api.triage_orchestrator import EVIDENCE_LIMITATION, triage
+from retrieval.dense import DenseRetriever
+from retrieval.no_evidence import (
+    DEFAULT_CITATION_SCORE,
+    DEFAULT_SUPPORTED_SCORE,
+    DEFAULT_WEAK_SCORE,
+    LOW_SCORE_REASON,
+    NO_SOURCE_REASON,
+    WEAK_RESULTS_REASON,
+    EvidenceStatus,
+    apply_evidence_gate,
+    assess_evidence,
+    select_citations,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+ACTIVE_INDEX = ROOT / "data" / "index" / "ACTIVE.json"
+requires_index = pytest.mark.skipif(
+    not ACTIVE_INDEX.is_file(),
+    reason="data/index/ACTIVE.json is generated locally and not committed",
+)
+
+LSASS_ALERT: dict[str, Any] = {
+    "time": "2026-10-20T08:20:00+00:00",
+    "event_id": 10,
+    "target_image": "C:\\Windows\\System32\\lsass.exe",
+    "granted_access": "0x1010",
+}
+SC05_ALERT: dict[str, Any] = {
+    "time": "2026-10-20T08:10:00+00:00",
+    "event_id": 1,
+    "host": "SOC-LAB-01",
+    "user": "LAB\\analyst",
+    "image": "C:\\Windows\\System32\\sc.exe",
+    "parent_image": "C:\\Windows\\System32\\cmd.exe",
+    "command_line": "sc.exe query SyntheticLabService",
+}
+
+
+def attack_result(rank: int, document_id: str, score: float) -> RetrieveResult:
+    return RetrieveResult(
+        rank=rank,
+        type="attack",
+        id=document_id,
+        version="20.0",
+        title=f"Technique {document_id}",
+        score=score,
+        snippet="indexed source text",
+        tags=[],
+        link=None,
+    )
+
+
+def results(*scores: float) -> list[RetrieveResult]:
+    return [
+        attack_result(rank, f"T{1000 + rank:04d}", score)
+        for rank, score in enumerate(scores, start=1)
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Thresholds and statuses
+# ---------------------------------------------------------------------------
+
+
+def test_empty_retrieval_is_none_with_a_bilingual_reason() -> None:
+    decision = assess_evidence([])
+
+    assert decision.status is EvidenceStatus.NONE
+    assert decision.sufficient is False
+    assert decision.top_score is None
+    assert decision.reason == NO_SOURCE_REASON
+    assert decision.reason.fr.strip() and decision.reason.en.strip()
+    assert select_citations([], decision) == []
+
+
+def test_below_the_weak_floor_is_none() -> None:
+    decision = assess_evidence(results(0.29))
+
+    assert decision.status is EvidenceStatus.NONE
+    assert decision.reason == LOW_SCORE_REASON
+    assert select_citations(results(0.29), decision) == []
+
+
+def test_weak_band_returns_no_citation() -> None:
+    found = results(0.49)
+    decision = assess_evidence(found)
+
+    assert decision.status is EvidenceStatus.WEAK
+    assert decision.sufficient is False
+    assert decision.reason == WEAK_RESULTS_REASON
+    assert select_citations(found, decision) == []
+
+
+def test_boundaries_are_inclusive() -> None:
+    assert assess_evidence(results(DEFAULT_WEAK_SCORE)).status is EvidenceStatus.WEAK
+    assert assess_evidence(results(DEFAULT_SUPPORTED_SCORE)).status is EvidenceStatus.SUPPORTED
+
+
+def test_supported_answer_drops_the_weak_tail() -> None:
+    found = results(0.60, 0.40, 0.34, DEFAULT_CITATION_SCORE)
+    decision = assess_evidence(found)
+    cited = select_citations(found, decision)
+
+    assert decision.status is EvidenceStatus.SUPPORTED
+    assert decision.sufficient is True and decision.reason is None
+    assert [item.score for item in cited] == [0.60, 0.40, DEFAULT_CITATION_SCORE]
+    assert [item.rank for item in cited] == [1, 2, 4]  # order is preserved, not re-ranked
+
+
+def test_fake_keyword_scores_are_not_gated() -> None:
+    found = results(0.09)
+    gated, decision = apply_evidence_gate(found, "keyword_fraction")
+
+    assert gated == found and decision is None
+
+
+def test_calibrated_scores_are_gated() -> None:
+    gated, decision = apply_evidence_gate(results(0.49), "cosine_similarity")
+
+    assert gated == [] and decision is not None
+    assert decision.status is EvidenceStatus.WEAK
+
+
+def test_invalid_thresholds_are_refused() -> None:
+    with pytest.raises(ValueError):
+        assess_evidence(results(0.5), weak_score=0.6, supported_score=0.5)
+    with pytest.raises(ValueError):
+        assess_evidence(results(0.5), supported_score=1.5)
+    with pytest.raises(ValueError):
+        assess_evidence(results(0.5), citation_score=0.9)
+
+
+# ---------------------------------------------------------------------------
+# Contract-level guarantee: no citation without support
+# ---------------------------------------------------------------------------
+
+
+def test_response_refuses_citations_on_weak_evidence() -> None:
+    with pytest.raises(ValidationError):
+        RetrieveResponse(
+            query_used="q",
+            corpus_version="idx",
+            results=[attack_result(1, "T1059.001", 0.4)],
+            evidence_status="weak",
+            abstention_reason=WEAK_RESULTS_REASON,
+        )
+
+
+def test_response_refuses_weak_evidence_without_a_reason() -> None:
+    with pytest.raises(ValidationError):
+        RetrieveResponse(
+            query_used="q",
+            corpus_version="idx",
+            results=[],
+            evidence_status="none",
+        )
+
+
+def test_response_refuses_supported_evidence_without_a_citation() -> None:
+    with pytest.raises(ValidationError):
+        RetrieveResponse(
+            query_used="q",
+            corpus_version="idx",
+            results=[],
+            evidence_status="supported",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Integration through triage and HTTP (needs the local index)
+# ---------------------------------------------------------------------------
+
+
+@requires_index
+def test_ambiguous_alert_gets_a_controlled_response() -> None:
+    retriever = DenseRetriever.from_active_index()
+
+    result = triage(SC05_ALERT, "normalized", retriever)
+
+    assert result.evidence is not None
+    assert result.evidence.status is EvidenceStatus.WEAK
+    assert result.evidence.sufficient is False
+    assert result.results == () and result.candidate_techniques == ()
+    assert EVIDENCE_LIMITATION in result.limitations
+    assert result.evidence.reason is not None and result.evidence.reason.en
+
+
+@requires_index
+def test_supported_alert_still_returns_grounded_sources() -> None:
+    retriever = DenseRetriever.from_active_index()
+
+    result = triage(LSASS_ALERT, "normalized", retriever)
+
+    assert result.evidence is not None
+    assert result.evidence.status is EvidenceStatus.SUPPORTED
+    assert result.results
+    assert all(item.score >= DEFAULT_CITATION_SCORE for item in result.results)
+    cited = {item.id for item in result.results}
+    assert cited & {"T1003.001", "a18dd26b-6450-46de-8c91-9659150cf088"}
+    # Every citation is a document the same retriever really returned.
+    raw = {item.result.id for item in retriever.search(result.query_text, 20, ["attack", "sigma"])}
+    assert cited <= raw
+    assert EVIDENCE_LIMITATION not in result.limitations
+
+
+@requires_index
+def test_off_domain_query_is_none_and_cites_nothing() -> None:
+    retriever = DenseRetriever.from_active_index()
+
+    found = retriever.retrieve("weather forecast for tomorrow in Paris", 5, ["attack", "sigma"])
+    gated, decision = apply_evidence_gate(found, retriever.score_semantics)
+
+    assert decision is not None and decision.status is EvidenceStatus.NONE
+    assert gated == []
+
+
+@requires_index
+def test_http_none_and_weak_have_no_citations(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "retriever", DenseRetriever.from_active_index())
+    client = TestClient(main.app)
+
+    none = client.post("/retrieve", json={"query": "weather forecast for tomorrow in Paris"})
+    assert none.status_code == 200
+    body = none.json()
+    assert body["evidence_status"] == "none"
+    assert body["results"] == []
+    assert body["abstention_reason"]["fr"] and body["abstention_reason"]["en"]
+
+    ambiguous = client.post(
+        "/retrieve",
+        json={"source": "normalized", "alert": SC05_ALERT, "top_k": 5},
+    )
+    assert ambiguous.status_code == 200
+    weak = ambiguous.json()
+    assert weak["evidence_status"] == "weak"
+    assert weak["results"] == []
+    assert weak["abstention_reason"]["en"]
+
+
+@requires_index
+def test_http_supported_alert_returns_valid_citations(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "retriever", DenseRetriever.from_active_index())
+    client = TestClient(main.app)
+
+    response = client.post(
+        "/retrieve",
+        json={"source": "normalized", "alert": LSASS_ALERT, "top_k": 5},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["evidence_status"] == "supported"
+    assert "abstention_reason" not in body
+    assert body["results"]
+    assert all(item["score"] >= DEFAULT_CITATION_SCORE for item in body["results"])
+    assert [item["rank"] for item in body["results"]] == list(range(1, len(body["results"]) + 1))
+    assert all(item["type"] in {"attack", "sigma"} for item in body["results"])
+
+
+def test_fake_retriever_response_keeps_its_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "retriever", FakeRetriever())
+    client = TestClient(main.app)
+
+    body = client.post("/retrieve", json={"query": "powershell"}).json()
+
+    assert "evidence_status" not in body and "abstention_reason" not in body
+    assert body["results"]

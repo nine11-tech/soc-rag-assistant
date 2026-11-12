@@ -16,6 +16,7 @@ from typing import Any, TypeVar
 from fastapi import FastAPI
 
 from observability import Trace
+from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
 from .chat import get_chat_engine
 from .errors import ApiError, ApiTimeoutError, register_error_handlers
@@ -119,7 +120,11 @@ async def chat(request: ChatRequest) -> ChatResponse:
     )
 
 
-@app.post("/retrieve", response_model=RetrieveResponse)
+@app.post(
+    "/retrieve",
+    response_model=RetrieveResponse,
+    response_model_exclude_unset=True,
+)
 async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     """Search the knowledge base (ATT&CK + Sigma) for a text or an alert.
 
@@ -135,6 +140,7 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     )
     results: list[RetrieveResult]
     omitted_artifacts: list[str] = []
+    evidence: EvidenceDecision | None = None
     with trace.stage("query_build"):
         use_triage = request.query is None and request.source == "normalized"
         if request.query is not None:
@@ -160,17 +166,24 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
             )
             query_text, results = triaged.query_text, list(triaged.results)
             omitted_artifacts = list(triaged.omitted_artifacts)
+            evidence = triaged.evidence
         elif not query_text.strip():
-            results = []
+            results, evidence = apply_evidence_gate([], retriever.score_semantics)
         else:
-            results = await run_with_timeout(
+            retrieved = await run_with_timeout(
                 retriever.retrieve, query_text, request.top_k, request.sources
             )
+            results, evidence = apply_evidence_gate(retrieved, retriever.score_semantics)
         trace.set_references([(item.type, item.id, item.version) for item in results])
-    return RetrieveResponse(
-        query_used=query_text,
-        corpus_version=retriever.corpus_version,
-        attack_version=retriever.attack_version,
-        results=results,
-        omitted_artifacts=omitted_artifacts,
-    )
+    response: dict[str, Any] = {
+        "query_used": query_text,
+        "corpus_version": retriever.corpus_version,
+        "attack_version": retriever.attack_version,
+        "results": results,
+        "omitted_artifacts": omitted_artifacts,
+    }
+    if evidence is not None:
+        response["evidence_status"] = evidence.status.value
+        if evidence.reason is not None:
+            response["abstention_reason"] = evidence.reason
+    return RetrieveResponse(**response)

@@ -215,7 +215,10 @@ def test_every_route_is_documented() -> None:
 def test_retrieve_is_implemented_and_documented_as_such() -> None:
     paths = {getattr(route, "path", "") for route in app.routes}
     assert "/retrieve" in paths
-    assert "**IMPLÉMENTÉ avec un retriever factice — approbation du contrat en attente.**" in DOC
+    assert (
+        "**IMPLÉMENTÉ avec un retriever factice et un retriever dense local — "
+        "approbation du contrat en attente.**" in DOC
+    )
     assert "PROPOSITION" not in DOC
 
 
