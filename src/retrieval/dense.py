@@ -27,6 +27,7 @@ from typing import Any, Literal
 from api.retriever import Retriever
 from api.schemas import RetrieveResult, attack_link
 from knowledge_base import paths
+from knowledge_base.indexing.build import ACTIVE_STATUSES
 from knowledge_base.indexing.embeddings import Embedder, MiniLmEmbedder
 from knowledge_base.indexing.store import ChromaIndex, SearchHit, StoreError, VectorIndex
 
@@ -41,10 +42,10 @@ CHUNK_TYPE_SOURCES: dict[str, Literal["attack", "sigma"]] = {
 }
 
 SNIPPET_CHARS = 320
-# A document can have many parts (Sigma rules go up to 15). Ask for several
-# candidates per requested document so deduplication still fills top_k.
+# A document can have many parts (Sigma rules go up to 15). Start with several
+# candidates per requested document, then double the window until enough
+# distinct documents are visible or the index is exhausted.
 CANDIDATES_PER_RESULT = 8
-MAX_CANDIDATES = 256
 SCORE_DECIMALS = 4
 
 
@@ -63,6 +64,7 @@ class ActiveIndex:
     embedding_model: str
     embedding_dimension: int
     vector_count: int
+    distance: str
     attack_version: str | None
 
     @property
@@ -131,6 +133,18 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
             f"Index manifest version {manifest.get('index_version')!r} does not match "
             f"the active pointer {index_version!r}"
         )
+    status = manifest.get("status")
+    if status not in ACTIVE_STATUSES:
+        raise DenseRetrievalError(
+            f"Index manifest status {status!r} is not an allowed active status "
+            f"({', '.join(sorted(ACTIVE_STATUSES))})"
+        )
+    pointer_status = pointer.get("status")
+    if pointer_status is not None and pointer_status != status:
+        raise DenseRetrievalError(
+            f"Active pointer status {pointer_status!r} does not match the index "
+            f"manifest status {status!r}"
+        )
     chunk_schema_version = _require_text(manifest, "chunk_schema_version", "index manifest")
     embedding = manifest.get("embedding")
     if not isinstance(embedding, dict):
@@ -155,6 +169,21 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
         raise DenseRetrievalError(
             "Index manifest vector_store.count must be a non-negative integer"
         )
+    distance = _require_text(vector_store, "distance", "index manifest vector_store")
+    if distance != "cosine":
+        raise DenseRetrievalError(
+            f"Active index distance {distance!r} is unsupported; retrieval expects cosine"
+        )
+    embedding_distance = embedding.get("distance")
+    if (
+        isinstance(embedding_distance, str)
+        and embedding_distance
+        and embedding_distance != distance
+    ):
+        raise DenseRetrievalError(
+            f"Index manifest embedding.distance {embedding_distance!r} does not match "
+            f"vector_store.distance {distance!r}"
+        )
 
     sources = manifest.get("sources")
     attack_version: str | None = None
@@ -171,6 +200,7 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
         embedding_model=embedding_model,
         embedding_dimension=dimension,
         vector_count=vector_count,
+        distance=distance,
         attack_version=attack_version,
     )
 
@@ -300,6 +330,34 @@ def _dense_result(
     )
 
 
+def _verify_collection(index: ChromaIndex, active: ActiveIndex) -> None:
+    """Reject a collection whose metadata or distance space drifted from the manifest."""
+    metadata = index.metadata
+    expected = {
+        "index_version": active.index_version,
+        "embedding_model": active.embedding_model,
+        "chunk_schema_version": active.chunk_schema_version,
+        "embedding_dimension": active.embedding_dimension,
+        "distance": active.distance,
+    }
+    mismatches = [
+        f"{key}: manifest {value!r}, collection {metadata.get(key)!r}"
+        for key, value in expected.items()
+        if metadata.get(key) != value
+    ]
+    if mismatches:
+        raise DenseRetrievalError(
+            "Active collection metadata does not match the index manifest: " + "; ".join(mismatches)
+        )
+    hnsw = index.configuration.get("hnsw")
+    space = hnsw.get("space") if isinstance(hnsw, dict) else None
+    if space != active.distance:
+        raise DenseRetrievalError(
+            f"Active collection distance space {space!r} does not match the index "
+            f"manifest distance {active.distance!r}"
+        )
+
+
 class DenseRetriever(Retriever):
     """Ranked document retrieval backed by the active ChromaDB index."""
 
@@ -359,6 +417,7 @@ class DenseRetriever(Retriever):
                 f"Active collection {active.collection!r} has {actual_count} vectors, "
                 f"but the index manifest records {active.vector_count}"
             )
+        _verify_collection(index, active)
         return cls(
             index,
             model,
@@ -390,19 +449,27 @@ class DenseRetriever(Retriever):
         count = self._index.count()
         if count == 0:
             return []
-        limit = min(max(top_k * CANDIDATES_PER_RESULT, top_k), MAX_CANDIDATES, count)
-        hits = self._index.query(self._embedder.embed([query_text])[0], limit=limit, where=where)
+        embedding = self._embedder.embed([query_text])[0]
+        limit = min(max(top_k * CANDIDATES_PER_RESULT, top_k), count)
 
-        # hits are nearest first; keep the best part of each document.
+        # hits are nearest first; keep the best part of each document. Expand
+        # the window until enough distinct, positively-scored documents are
+        # visible or the index (or the source filter) is exhausted.
         best: dict[tuple[Literal["attack", "sigma"], str], SearchHit] = {}
-        for hit in hits:
-            metadata = hit.metadata
-            chunk_type = str(metadata.get("chunk_type", ""))
-            source = _source_for_chunk_type(chunk_type)
-            document_id = str(metadata.get("document_id", "")).strip()
-            if not document_id:
-                raise DenseRetrievalError(f"Indexed chunk {hit.chunk_id!r} has no document_id")
-            best.setdefault((source, document_id), hit)
+        while True:
+            hits = self._index.query(embedding, limit=limit, where=where)
+            for hit in hits:
+                metadata = hit.metadata
+                chunk_type = str(metadata.get("chunk_type", ""))
+                source = _source_for_chunk_type(chunk_type)
+                document_id = str(metadata.get("document_id", "")).strip()
+                if not document_id:
+                    raise DenseRetrievalError(f"Indexed chunk {hit.chunk_id!r} has no document_id")
+                best.setdefault((source, document_id), hit)
+            usable = sum(1 for hit in best.values() if hit.distance < 1.0)
+            if usable >= top_k or limit >= count or len(hits) < limit:
+                break
+            limit = min(limit * 2, count)
 
         candidates: list[tuple[float, Literal["attack", "sigma"], str, SearchHit]] = []
         for (source, document_id), hit in best.items():

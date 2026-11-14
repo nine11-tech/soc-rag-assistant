@@ -203,6 +203,17 @@ class ChromaIndex:
     def collection_name(self) -> str:
         return self._collection_name
 
+    @property
+    def metadata(self) -> dict[str, Any]:
+        """Collection metadata written by the build (read-only view)."""
+        return dict(self._collection.metadata or {})
+
+    @property
+    def configuration(self) -> dict[str, Any]:
+        """Collection configuration (HNSW distance space and options)."""
+        value = self._collection.configuration
+        return dict(value) if isinstance(value, dict) else {}
+
     def count(self) -> int:
         return int(self._collection.count())
 

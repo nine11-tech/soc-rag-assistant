@@ -15,7 +15,7 @@ import pytest
 
 from api.retriever import FakeRetriever, get_retriever
 from knowledge_base import paths
-from knowledge_base.indexing.store import ChromaIndex, SearchHit
+from knowledge_base.indexing.store import SearchHit
 from retrieval.dense import (
     DenseRetrievalError,
     DenseRetriever,
@@ -360,54 +360,90 @@ def test_fake_retriever_declares_its_score_scale() -> None:
 # ---------------------------------------------------------------------------
 
 
+DEFAULT_CHUNKS: list[tuple[str, list[float], str]] = [
+    ("T1059.001", [1.0, 0.0, 0.0], ""),
+    ("T1003.001", [0.0, 1.0, 0.0], ""),
+]
+
+
 def write_test_index(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     create: bool = True,
     manifest_collection: str | None = None,
-    manifest_count: int = 2,
+    manifest_count: int | None = None,
+    manifest_distance: str = "cosine",
+    status: str = "active_full",
+    space: str = "cosine",
+    collection_metadata: dict[str, Any] | None = None,
+    chunk_specs: list[tuple[str, list[float], str]] | None = None,
 ) -> Path:
     """Create a tiny real Chroma index plus its pointer and manifest."""
-    pytest.importorskip("chromadb")
+    chromadb = pytest.importorskip("chromadb")
+    from chromadb.config import Settings
+
     monkeypatch.setattr(paths, "INDEX", tmp_path)
     index_version = "idx-test"
     collection = "soc_knowledge_test"
     index_dir = tmp_path / index_version
     chroma_dir = index_dir / "chroma"
     chroma_dir.mkdir(parents=True)
+    specs = DEFAULT_CHUNKS if chunk_specs is None else chunk_specs
     if create:
-        index = ChromaIndex(
-            chroma_dir,
-            collection,
-            index_version=index_version,
-            embedding_model="test-embedder",
-            chunk_schema_version="2",
-            embedding_dimension=3,
+        client = chromadb.PersistentClient(
+            path=str(chroma_dir),
+            settings=Settings(anonymized_telemetry=False),
         )
-        chunks = [
-            {
-                "chunk_id": f"attack:20.0:{document_id}",
-                "chunk_type": "mitre_technique",
-                "document_id": document_id,
-                "source_version": "20.0",
-                "title": f"Technique {document_id}",
-                "content": f"[MITRE ATT&CK] {document_id} — Technique {document_id}",
-            }
-            for document_id in ("T1059.001", "T1003.001")
-        ]
-        index.add(chunks, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        metadata = collection_metadata or {
+            "index_version": index_version,
+            "embedding_model": "test-embedder",
+            "chunk_schema_version": "2",
+            "embedding_dimension": 3,
+            "distance": manifest_distance,
+        }
+        created = client.get_or_create_collection(
+            name=collection,
+            embedding_function=None,
+            configuration={"hnsw": {"space": space}},
+            metadata=metadata,
+        )
+        ids = [f"attack:20.0:{document_id}{suffix}" for document_id, _, suffix in specs]
+        created.add(
+            ids=ids,
+            embeddings=[embedding for _, embedding, _ in specs],
+            documents=[
+                f"[MITRE ATT&CK] {document_id} — Technique {document_id}{suffix}"
+                for document_id, _, suffix in specs
+            ],
+            metadatas=[
+                {
+                    "chunk_id": chunk_id,
+                    "chunk_type": "mitre_technique",
+                    "document_id": document_id,
+                    "source_version": "20.0",
+                    "title": f"Technique {document_id}",
+                }
+                for chunk_id, (document_id, _, _) in zip(ids, specs, strict=True)
+            ],
+        )
     (index_dir / "manifest.json").write_text(
         json.dumps(
             {
                 "index_version": index_version,
+                "status": status,
                 "chunk_schema_version": "2",
-                "embedding": {"model_id": "test-embedder", "dimension": 3},
+                "embedding": {
+                    "model_id": "test-embedder",
+                    "dimension": 3,
+                    "distance": manifest_distance,
+                },
                 "sources": {},
                 "vector_store": {
                     "backend": "chromadb",
                     "collection": manifest_collection or collection,
-                    "count": manifest_count,
+                    "count": len(specs) if manifest_count is None else manifest_count,
+                    "distance": manifest_distance,
                 },
             }
         ),
@@ -415,7 +451,13 @@ def write_test_index(
     )
     active = tmp_path / "ACTIVE.json"
     active.write_text(
-        json.dumps({"index_version": index_version, "collection": collection}),
+        json.dumps(
+            {
+                "index_version": index_version,
+                "collection": collection,
+                "status": status,
+            }
+        ),
         encoding="utf-8",
     )
     return active
@@ -466,6 +508,91 @@ def test_vector_count_must_match_the_manifest(
 
     with pytest.raises(DenseRetrievalError, match="has 2 vectors"):
         DenseRetriever.from_active_index(active, embedder=StubEmbedder())
+
+
+def test_failed_build_status_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    active = write_test_index(tmp_path, monkeypatch, status="failed_smoke")
+
+    with pytest.raises(DenseRetrievalError, match="not an allowed active status"):
+        DenseRetriever.from_active_index(active, embedder=StubEmbedder())
+
+
+def test_collection_distance_space_must_match_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Metadata claims cosine, but the actual HNSW index is L2.
+    active = write_test_index(tmp_path, monkeypatch, space="l2")
+
+    with pytest.raises(DenseRetrievalError, match="distance space"):
+        DenseRetriever.from_active_index(active, embedder=StubEmbedder())
+
+
+def test_collection_metadata_must_match_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active = write_test_index(
+        tmp_path,
+        monkeypatch,
+        collection_metadata={
+            "index_version": "idx-test",
+            "embedding_model": "other-model",
+            "chunk_schema_version": "2",
+            "embedding_dimension": 3,
+            "distance": "cosine",
+        },
+    )
+
+    with pytest.raises(DenseRetrievalError, match="metadata does not match"):
+        DenseRetriever.from_active_index(active, embedder=StubEmbedder())
+
+
+def many_part_hits() -> list[SearchHit]:
+    """Three documents: 15 + 15 + 1 chunks, in nearest-first order."""
+    hits: list[SearchHit] = []
+    for index, document_id in enumerate(("T1059.001", "T1003.001"), start=1):
+        for part in range(15):
+            hits.append(
+                hit(
+                    attack_metadata(document_id),
+                    0.10 * index + part * 0.001,
+                    chunk_id=f"attack:20.0:{document_id}:part-{part}",
+                )
+            )
+    hits.append(
+        hit(
+            attack_metadata("T1053.005", title="Scheduled Task"),
+            0.50,
+            chunk_id="attack:20.0:T1053.005",
+        )
+    )
+    return hits
+
+
+def test_search_expands_until_enough_distinct_documents() -> None:
+    retriever, index, _ = make_retriever(many_part_hits())
+
+    found = retriever.search("query", 3, ["attack"])
+
+    assert [item.result.id for item in found] == ["T1059.001", "T1003.001", "T1053.005"]
+    # 24 chunks show only two documents (15 + 9); the next window reaches all 31.
+    assert [call["limit"] for call in index.calls] == [24, 31]
+
+
+def test_real_collection_expands_to_distinct_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    specs: list[tuple[str, list[float], str]] = []
+    for part in range(15):
+        specs.append(("T1059.001", [1.0, part * 0.001, 0.0], f":a{part}"))
+    for part in range(15):
+        specs.append(("T1003.001", [0.8, 0.6 + part * 0.001, 0.0], f":b{part}"))
+    specs.append(("T1053.005", [0.5, 0.866, 0.0], ":c"))
+    active = write_test_index(tmp_path, monkeypatch, chunk_specs=specs)
+
+    retriever = DenseRetriever.from_active_index(active, embedder=StubEmbedder())
+    found = retriever.search("query", 3, ["attack"])
+
+    assert [item.result.id for item in found] == ["T1059.001", "T1003.001", "T1053.005"]
 
 
 # ---------------------------------------------------------------------------
