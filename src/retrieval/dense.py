@@ -28,7 +28,7 @@ from api.retriever import Retriever
 from api.schemas import RetrieveResult, attack_link
 from knowledge_base import paths
 from knowledge_base.indexing.embeddings import Embedder, MiniLmEmbedder
-from knowledge_base.indexing.store import ChromaIndex, SearchHit, VectorIndex
+from knowledge_base.indexing.store import ChromaIndex, SearchHit, StoreError, VectorIndex
 
 # API source names -> chunk types stored in the index (S2-10 metadata contract).
 SOURCE_CHUNK_TYPES: dict[str, str] = {
@@ -62,6 +62,7 @@ class ActiveIndex:
     chunk_schema_version: str
     embedding_model: str
     embedding_dimension: int
+    vector_count: int
     attack_version: str | None
 
     @property
@@ -139,6 +140,22 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
     dimension = embedding.get("dimension")
     if not isinstance(dimension, int) or dimension < 1:
         raise DenseRetrievalError("Index manifest embedding.dimension must be a positive integer")
+
+    vector_store = manifest.get("vector_store")
+    if not isinstance(vector_store, dict):
+        raise DenseRetrievalError("Index manifest has no vector_store configuration")
+    manifest_collection = _require_text(vector_store, "collection", "index manifest vector_store")
+    if manifest_collection != collection:
+        raise DenseRetrievalError(
+            f"Active pointer collection {collection!r} does not match the index "
+            f"manifest collection {manifest_collection!r}"
+        )
+    vector_count = vector_store.get("count")
+    if not isinstance(vector_count, int) or isinstance(vector_count, bool) or vector_count < 0:
+        raise DenseRetrievalError(
+            "Index manifest vector_store.count must be a non-negative integer"
+        )
+
     sources = manifest.get("sources")
     attack_version: str | None = None
     if isinstance(sources, dict):
@@ -153,6 +170,7 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
         chunk_schema_version=chunk_schema_version,
         embedding_model=embedding_model,
         embedding_dimension=dimension,
+        vector_count=vector_count,
         attack_version=attack_version,
     )
 
@@ -319,14 +337,28 @@ class DenseRetriever(Retriever):
                 f"Active index expects {active.embedding_dimension} dimensions, "
                 f"not {model.dimension}"
             )
-        index = ChromaIndex(
-            active.chroma_dir,
-            active.collection,
-            index_version=active.index_version,
-            embedding_model=active.embedding_model,
-            chunk_schema_version=active.chunk_schema_version,
-            embedding_dimension=active.embedding_dimension,
-        )
+        try:
+            index = ChromaIndex(
+                active.chroma_dir,
+                active.collection,
+                index_version=active.index_version,
+                embedding_model=active.embedding_model,
+                chunk_schema_version=active.chunk_schema_version,
+                embedding_dimension=active.embedding_dimension,
+                # Retrieval must never create the collection it is supposed to
+                # read: a missing collection is a broken active index.
+                must_exist=True,
+            )
+        except StoreError as exc:
+            raise DenseRetrievalError(
+                f"Cannot open active collection {active.collection!r}: {exc}"
+            ) from exc
+        actual_count = index.count()
+        if actual_count != active.vector_count:
+            raise DenseRetrievalError(
+                f"Active collection {active.collection!r} has {actual_count} vectors, "
+                f"but the index manifest records {active.vector_count}"
+            )
         return cls(
             index,
             model,

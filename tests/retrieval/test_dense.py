@@ -14,7 +14,8 @@ from typing import Any
 import pytest
 
 from api.retriever import FakeRetriever, get_retriever
-from knowledge_base.indexing.store import SearchHit
+from knowledge_base import paths
+from knowledge_base.indexing.store import ChromaIndex, SearchHit
 from retrieval.dense import (
     DenseRetrievalError,
     DenseRetriever,
@@ -352,6 +353,119 @@ def test_get_retriever_selects_dense(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_fake_retriever_declares_its_score_scale() -> None:
     assert FakeRetriever().score_semantics == "keyword_fraction"
+
+
+# ---------------------------------------------------------------------------
+# Read path: an existing, complete collection is required
+# ---------------------------------------------------------------------------
+
+
+def write_test_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    create: bool = True,
+    manifest_collection: str | None = None,
+    manifest_count: int = 2,
+) -> Path:
+    """Create a tiny real Chroma index plus its pointer and manifest."""
+    pytest.importorskip("chromadb")
+    monkeypatch.setattr(paths, "INDEX", tmp_path)
+    index_version = "idx-test"
+    collection = "soc_knowledge_test"
+    index_dir = tmp_path / index_version
+    chroma_dir = index_dir / "chroma"
+    chroma_dir.mkdir(parents=True)
+    if create:
+        index = ChromaIndex(
+            chroma_dir,
+            collection,
+            index_version=index_version,
+            embedding_model="test-embedder",
+            chunk_schema_version="2",
+            embedding_dimension=3,
+        )
+        chunks = [
+            {
+                "chunk_id": f"attack:20.0:{document_id}",
+                "chunk_type": "mitre_technique",
+                "document_id": document_id,
+                "source_version": "20.0",
+                "title": f"Technique {document_id}",
+                "content": f"[MITRE ATT&CK] {document_id} — Technique {document_id}",
+            }
+            for document_id in ("T1059.001", "T1003.001")
+        ]
+        index.add(chunks, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    (index_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "index_version": index_version,
+                "chunk_schema_version": "2",
+                "embedding": {"model_id": "test-embedder", "dimension": 3},
+                "sources": {},
+                "vector_store": {
+                    "backend": "chromadb",
+                    "collection": manifest_collection or collection,
+                    "count": manifest_count,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    active = tmp_path / "ACTIVE.json"
+    active.write_text(
+        json.dumps({"index_version": index_version, "collection": collection}),
+        encoding="utf-8",
+    )
+    return active
+
+
+def test_read_path_opens_an_existing_collection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active = write_test_index(tmp_path, monkeypatch)
+
+    retriever = DenseRetriever.from_active_index(active, embedder=StubEmbedder())
+
+    assert retriever.corpus_version == "idx-test"
+    assert [item.result.id for item in retriever.search("query", 5, ["attack"])] == ["T1059.001"]
+
+
+def test_missing_collection_is_refused_and_not_created(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chromadb = pytest.importorskip("chromadb")
+    active = write_test_index(tmp_path, monkeypatch, create=False)
+
+    with pytest.raises(DenseRetrievalError, match="Cannot open active collection"):
+        DenseRetriever.from_active_index(active, embedder=StubEmbedder())
+
+    from chromadb.config import Settings
+
+    client = chromadb.PersistentClient(
+        path=str(tmp_path / "idx-test" / "chroma"),
+        settings=Settings(anonymized_telemetry=False),
+    )
+    assert [collection.name for collection in client.list_collections()] == []
+
+
+def test_pointer_collection_must_match_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active = write_test_index(tmp_path, monkeypatch, manifest_collection="other_collection")
+
+    with pytest.raises(DenseRetrievalError, match="does not match the index manifest"):
+        DenseRetriever.from_active_index(active, embedder=StubEmbedder())
+
+
+def test_vector_count_must_match_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active = write_test_index(tmp_path, monkeypatch, manifest_count=3)
+
+    with pytest.raises(DenseRetrievalError, match="has 2 vectors"):
+        DenseRetriever.from_active_index(active, embedder=StubEmbedder())
 
 
 # ---------------------------------------------------------------------------
