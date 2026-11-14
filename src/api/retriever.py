@@ -1,9 +1,10 @@
 """Knowledge search engines for POST /retrieve (S3-07).
 
-The API only talks to the `Retriever` interface. Today we use FakeRetriever:
-keyword matching on the small fixed corpus of fake_corpus.py, no vector DB.
-Later, the real retriever of the data team (S3-01, src/retrieval/dense.py)
-will implement the same `retrieve()` method and the API will not change.
+The API only talks to the `Retriever` interface. The default FakeRetriever
+does keyword matching on the small fixed corpus of fake_corpus.py, with no
+vector DB. The real dense retriever of the data team (S3-01,
+src/retrieval/dense.py) implements the same `retrieve()` method and is selected
+with `RETRIEVER=dense`; the API does not change.
 
 Safety: the query (or the alert) is untrusted data. It is only lowercased
 and searched for keywords; it is never executed or followed as instructions.
@@ -65,6 +66,9 @@ class Retriever:
 
     corpus_version: str
     attack_version: str | None
+    # Name of the scoring scale, used by S3-06 to choose a relevance threshold.
+    # "unknown" means the scores have no documented/calibrated scale yet.
+    score_semantics: str = "unknown"
 
     def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
         """The best `top_k` documents of the given `sources`, best first (rank 1)."""
@@ -83,6 +87,7 @@ class FakeRetriever(Retriever):
 
     corpus_version = fake_corpus.CORPUS_VERSION
     attack_version = fake_corpus.ATTACK_VERSION
+    score_semantics = "keyword_fraction"
 
     def __init__(self) -> None:
         # ATT&CK only: the fake corpus has no Sigma rule, so a "sigma" search finds nothing.
@@ -140,8 +145,16 @@ class FakeRetriever(Retriever):
 
 
 def get_retriever() -> Retriever:
-    """Pick the retriever from the RETRIEVER environment variable (default: fake)."""
+    """Pick the retriever from the RETRIEVER environment variable (default: fake).
+
+    "dense" opens the local index pointed to by data/index/ACTIVE.json. It is
+    imported lazily so the fake engine does not load ChromaDB or the model.
+    """
     name = os.getenv("RETRIEVER", "fake").strip().lower()
     if name == "fake":
         return FakeRetriever()
-    raise ValueError(f"Unknown RETRIEVER value: {name!r} (only 'fake' is available)")
+    if name == "dense":
+        from retrieval.dense import DenseRetriever
+
+        return DenseRetriever.from_active_index()
+    raise ValueError(f"Unknown RETRIEVER value: {name!r} (available: 'fake', 'dense')")
