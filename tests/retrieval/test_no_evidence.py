@@ -24,6 +24,7 @@ from retrieval.no_evidence import (
     DEFAULT_WEAK_SCORE,
     LOW_SCORE_REASON,
     NO_SOURCE_REASON,
+    UNSUPPORTED_RESULTS_REASON,
     WEAK_RESULTS_REASON,
     EvidenceStatus,
     apply_evidence_gate,
@@ -53,19 +54,48 @@ SC05_ALERT: dict[str, Any] = {
     "parent_image": "C:\\Windows\\System32\\cmd.exe",
     "command_line": "sc.exe query SyntheticLabService",
 }
+ENCODED_PS_ALERT: dict[str, Any] = {
+    "time": "2026-10-20T08:10:00+00:00",
+    "event_id": 1,
+    "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "command_line": "powershell.exe -NoProfile -EncodedCommand SQBFAFgA",
+}
 
 
-def attack_result(rank: int, document_id: str, score: float) -> RetrieveResult:
+def attack_result(
+    rank: int,
+    document_id: str,
+    score: float,
+    *,
+    title: str | None = None,
+    snippet: str = "indexed source text",
+) -> RetrieveResult:
     return RetrieveResult(
         rank=rank,
         type="attack",
         id=document_id,
         version="20.0",
-        title=f"Technique {document_id}",
+        title=title or f"Technique {document_id}",
         score=score,
-        snippet="indexed source text",
+        snippet=snippet,
         tags=[],
         link=None,
+    )
+
+
+def sigma_result(rank: int, rule_id: str, score: float, title: str) -> RetrieveResult:
+    return RetrieveResult(
+        rank=rank,
+        type="sigma",
+        id=rule_id,
+        version="commit:f083329893e4f44869bf7d283c7aa001ad86a0cd",
+        title=title,
+        score=score,
+        snippet="rule detection text",
+        tags=["attack.execution"],
+        link=None,
+        verification_status="verified",
+        limitations="Status is test, not stable.",
     )
 
 
@@ -87,6 +117,7 @@ def test_empty_retrieval_is_none_with_a_bilingual_reason() -> None:
     assert decision.status is EvidenceStatus.NONE
     assert decision.sufficient is False
     assert decision.top_score is None
+    assert decision.reason is not None
     assert decision.reason == NO_SOURCE_REASON
     assert decision.reason.fr.strip() and decision.reason.en.strip()
     assert select_citations([], decision) == []
@@ -112,18 +143,59 @@ def test_weak_band_returns_no_citation() -> None:
 
 def test_boundaries_are_inclusive() -> None:
     assert assess_evidence(results(DEFAULT_WEAK_SCORE)).status is EvidenceStatus.WEAK
-    assert assess_evidence(results(DEFAULT_SUPPORTED_SCORE)).status is EvidenceStatus.SUPPORTED
+    supported = assess_evidence(results(DEFAULT_SUPPORTED_SCORE), evidence_text="T1001")
+    assert supported.status is EvidenceStatus.SUPPORTED
 
 
 def test_supported_answer_drops_the_weak_tail() -> None:
     found = results(0.60, 0.40, 0.34, DEFAULT_CITATION_SCORE)
-    decision = assess_evidence(found)
-    cited = select_citations(found, decision)
+    evidence = "T1001 T1002 T1004"
+    decision = assess_evidence(found, evidence_text=evidence)
+    cited = select_citations(found, decision, evidence_text=evidence)
 
     assert decision.status is EvidenceStatus.SUPPORTED
     assert decision.sufficient is True and decision.reason is None
     assert [item.score for item in cited] == [0.60, 0.40, DEFAULT_CITATION_SCORE]
-    assert [item.rank for item in cited] == [1, 2, 4]  # order is preserved, not re-ranked
+    assert [item.rank for item in cited] == [1, 2, 3]  # filtered citations are re-ranked
+
+
+def test_high_score_without_a_relevant_attack_document_is_weak() -> None:
+    """A high-scoring but unrelated ATT&CK hit is a candidate, never a citation."""
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Adversaries may execute malicious content through debuggers.",
+    )
+    evidence = 'target_image="C:\\Windows\\System32\\lsass.exe" | granted_access="0x1010"'
+
+    decision = assess_evidence([unrelated], evidence_text=evidence)
+
+    assert decision.status is EvidenceStatus.WEAK
+    assert decision.sufficient is False
+    assert decision.top_score == 0.60
+    assert decision.reason == UNSUPPORTED_RESULTS_REASON
+    assert select_citations([unrelated], decision, evidence_text=evidence) == []
+
+
+def test_sigma_never_supports_a_decision_or_gets_cited() -> None:
+    sigma = sigma_result(
+        1, "ca2092a1-c273-4878-9b4b-0d60115bf5ea", 0.90, "Suspicious Encoded PowerShell"
+    )
+    attack = attack_result(2, "T1059.001", 0.60, title="PowerShell")
+    evidence = "powershell encoded command"
+
+    sigma_only = assess_evidence([sigma], evidence_text=evidence)
+    assert sigma_only.status is EvidenceStatus.WEAK
+    assert sigma_only.reason == UNSUPPORTED_RESULTS_REASON
+    assert select_citations([sigma], sigma_only, evidence_text=evidence) == []
+
+    mixed = assess_evidence([sigma, attack], evidence_text=evidence)
+    assert mixed.status is EvidenceStatus.SUPPORTED
+    cited = select_citations([sigma, attack], mixed, evidence_text=evidence)
+    assert [item.id for item in cited] == ["T1059.001"]
+    assert [item.rank for item in cited] == [1]
 
 
 def test_fake_keyword_scores_are_not_gated() -> None:
@@ -205,29 +277,59 @@ def test_ambiguous_alert_gets_a_controlled_response() -> None:
 
 
 @requires_index
-def test_supported_alert_still_returns_grounded_sources() -> None:
+def test_supported_query_still_returns_grounded_sources() -> None:
+    retriever = DenseRetriever.from_active_index()
+    query = "LSASS process memory access for credential dumping"
+
+    found = retriever.retrieve(query, 5, ["attack", "sigma"])
+    gated, decision = apply_evidence_gate(found, retriever.score_semantics, evidence_text=query)
+
+    assert decision is not None
+    assert decision.status is EvidenceStatus.SUPPORTED
+    assert gated
+    assert all(item.type == "attack" for item in gated)
+    assert all(item.score >= DEFAULT_CITATION_SCORE for item in gated)
+    assert "T1003.001" in {item.id for item in gated}
+    assert {item.id for item in gated} <= {item.id for item in found}
+
+
+@requires_index
+def test_high_scoring_but_irrelevant_attack_abstains() -> None:
+    """The LSASS alert's top hit is a high-scoring unrelated ATT&CK technique."""
     retriever = DenseRetriever.from_active_index()
 
     result = triage(LSASS_ALERT, "normalized", retriever)
 
     assert result.evidence is not None
-    assert result.evidence.status is EvidenceStatus.SUPPORTED
-    assert result.results
-    assert all(item.score >= DEFAULT_CITATION_SCORE for item in result.results)
-    cited = {item.id for item in result.results}
-    assert cited & {"T1003.001", "a18dd26b-6450-46de-8c91-9659150cf088"}
-    # Every citation is a document the same retriever really returned.
-    raw = {item.result.id for item in retriever.search(result.query_text, 20, ["attack", "sigma"])}
-    assert cited <= raw
-    assert EVIDENCE_LIMITATION not in result.limitations
+    assert result.evidence.top_score is not None
+    assert result.evidence.top_score >= DEFAULT_SUPPORTED_SCORE
+    assert result.evidence.status is EvidenceStatus.WEAK
+    assert result.evidence.reason == UNSUPPORTED_RESULTS_REASON
+    assert result.results == () and result.candidate_techniques == ()
+
+
+@requires_index
+def test_high_scoring_sigma_alert_abstains() -> None:
+    """An encoded-PowerShell alert raises a Sigma rule above 0.50, not evidence."""
+    retriever = DenseRetriever.from_active_index()
+
+    result = triage(ENCODED_PS_ALERT, "normalized", retriever)
+
+    assert result.evidence is not None
+    assert result.evidence.top_score is not None
+    assert result.evidence.top_score >= DEFAULT_SUPPORTED_SCORE
+    assert result.evidence.status is EvidenceStatus.WEAK
+    assert result.evidence.reason == UNSUPPORTED_RESULTS_REASON
+    assert result.results == () and result.candidate_techniques == ()
 
 
 @requires_index
 def test_off_domain_query_is_none_and_cites_nothing() -> None:
     retriever = DenseRetriever.from_active_index()
+    query = "weather forecast for tomorrow in Paris"
 
-    found = retriever.retrieve("weather forecast for tomorrow in Paris", 5, ["attack", "sigma"])
-    gated, decision = apply_evidence_gate(found, retriever.score_semantics)
+    found = retriever.retrieve(query, 5, ["attack", "sigma"])
+    gated, decision = apply_evidence_gate(found, retriever.score_semantics, evidence_text=query)
 
     assert decision is not None and decision.status is EvidenceStatus.NONE
     assert gated == []
@@ -257,13 +359,34 @@ def test_http_none_and_weak_have_no_citations(monkeypatch: pytest.MonkeyPatch) -
 
 
 @requires_index
-def test_http_supported_alert_returns_valid_citations(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_http_high_scoring_unsupported_alerts_abstain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(main, "retriever", DenseRetriever.from_active_index())
+    client = TestClient(main.app)
+
+    for alert in (LSASS_ALERT, ENCODED_PS_ALERT):
+        response = client.post(
+            "/retrieve",
+            json={"source": "normalized", "alert": alert, "top_k": 5},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["evidence_status"] == "weak"
+        assert body["results"] == []
+        assert body["abstention_reason"]["en"]
+
+
+@requires_index
+def test_http_supported_query_returns_valid_citations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(main, "retriever", DenseRetriever.from_active_index())
     client = TestClient(main.app)
 
     response = client.post(
         "/retrieve",
-        json={"source": "normalized", "alert": LSASS_ALERT, "top_k": 5},
+        json={"query": "LSASS process memory access for credential dumping", "top_k": 5},
     )
 
     assert response.status_code == 200
@@ -271,9 +394,9 @@ def test_http_supported_alert_returns_valid_citations(monkeypatch: pytest.Monkey
     assert body["evidence_status"] == "supported"
     assert "abstention_reason" not in body
     assert body["results"]
+    assert all(item["type"] == "attack" for item in body["results"])
     assert all(item["score"] >= DEFAULT_CITATION_SCORE for item in body["results"])
     assert [item["rank"] for item in body["results"]] == list(range(1, len(body["results"]) + 1))
-    assert all(item["type"] in {"attack", "sigma"} for item in body["results"])
 
 
 def test_fake_retriever_response_keeps_its_contract(monkeypatch: pytest.MonkeyPatch) -> None:

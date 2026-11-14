@@ -168,12 +168,16 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
             omitted_artifacts = list(triaged.omitted_artifacts)
             evidence = triaged.evidence
         elif not query_text.strip():
-            results, evidence = apply_evidence_gate([], retriever.score_semantics)
+            results, evidence = apply_evidence_gate(
+                [], retriever.score_semantics, evidence_text=query_text
+            )
         else:
             retrieved = await run_with_timeout(
                 retriever.retrieve, query_text, request.top_k, request.sources
             )
-            results, evidence = apply_evidence_gate(retrieved, retriever.score_semantics)
+            results, evidence = apply_evidence_gate(
+                retrieved, retriever.score_semantics, evidence_text=query_text
+            )
         trace.set_references([(item.type, item.id, item.version) for item in results])
     response: dict[str, Any] = {
         "query_used": query_text,

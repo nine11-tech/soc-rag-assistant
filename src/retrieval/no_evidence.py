@@ -1,40 +1,54 @@
 """Controlled response when retrieval has no sufficient source (S3-06).
 
 S3-01 defines the dense score as ``score = 1 - cosine_distance`` (higher is
-better, in [-1, 1]). This module turns that score into an explicit decision:
+better, in [-1, 1]). A high score alone is **not** evidence: a topically
+related Sigma rule can score above the support threshold without having fired,
+and an unrelated ATT&CK technique can also rank first on a short structured
+query. This module therefore requires three things before citing:
+
+1. the best score reaches the support threshold;
+2. at least one result is an ATT&CK technique, not an unevaluated Sigma rule
+   (Sigma evaluation is not available yet, so a rule is never support);
+3. that ATT&CK document shares a distinctive token with the alert/query text
+   (title or snippet), which is the conservative replacement for a reranker.
+
+Decision statuses:
 
 - ``none``: nothing was retrieved, or the best score is below the weak floor;
-- ``weak``: the best score is between the weak floor and the support threshold;
-- ``supported``: the best score reaches the support threshold.
+- ``weak``: matches exist, but they are below the support threshold or fail
+  the relevance/Sigma checks above; they are candidates, never citations;
+- ``supported``: at least one relevant ATT&CK document reaches the support
+  threshold; only relevant ATT&CK results at or above the citation floor are
+  cited.
 
-Only ``supported`` may cite documents. ``weak`` and ``none`` return no
-citation at all, so an ambiguous alert gets a controlled response instead of
-a fabricated reference. In a supported answer, only results at or above the
-citation floor are cited; the tail of weak matches is dropped.
+``weak`` and ``none`` always return no citation, so an ambiguous alert gets a
+controlled response instead of a fabricated reference.
 
-Thresholds are calibrated on the S3-02 baseline and on representative alerts
-(2026-11-12, index ``idx-aad2587e22047acd``):
+Thresholds are calibrated on the S3-02 baseline and representative alerts
+(2026-11-14, index ``idx-aad2587e22047acd``):
 
-| Case | Dense top score |
-| --- | --- |
-| Off-domain query (`weather forecast…`) | 0.13 |
-| Benign `powershell.exe -Command Get-Process` alert | 0.45 |
-| Ambiguous SC-05 (`sc.exe query`) | 0.47 |
-| Supported SC-01 alert (encoded PowerShell) | 0.43 (weak: conservative) |
-| Supported SC-03 alert (scheduled task) | 0.51 |
-| Supported LSASS alert (`target_image` + `granted_access`) | 0.54 |
-| Supported query (`LSASS process memory access…`) | 0.76 |
+| Case | Dense top score | Gate result |
+| --- | --- | --- |
+| Off-domain query (`weather forecast…`) | 0.13 | none |
+| Benign `Get-Process` alert | 0.45 | weak |
+| Ambiguous SC-05 (`sc.exe query`) | 0.47 | weak |
+| Encoded PowerShell alert | 0.55 (Sigma) | weak: Sigma is not evaluated |
+| LSASS alert | 0.54 (unrelated ATT&CK) | weak: no relevant ATT&CK token |
+| Supported query (`LSASS process memory access…`) | 0.76 (T1003.001) | supported |
+| Supported query (`PowerShell encoded command…`) | 0.59 (Sigma) | weak: Sigma is not evaluated |
 
-``0.50`` sits between the highest ambiguous/benign alert (0.47) and the lowest
-supported alert (0.51). The margin is small, so these values are provisional
-and must be re-tuned when the 20-case benchmark has independent relevance
-judgments (the baseline's stated blocker). The gate is applied only to
-retrievers that declare a calibrated score scale; the fake retriever's
-keyword-fraction scores are not calibrated and keep their previous behaviour.
+``0.50`` sits between the highest ambiguous/benign alert (0.47) and the
+lowest supported semantic match (0.59). The margin is small and the relevance
+check is lexical, so these values are provisional and must be re-tuned when
+the 20-case benchmark has independent relevance judgments (the baseline's
+stated blocker). The gate is applied only to retrievers that declare a
+calibrated score scale; the fake retriever's keyword-fraction scores are not
+calibrated and keep their previous behaviour.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -47,6 +61,31 @@ CALIBRATED_SEMANTICS = frozenset({"cosine_similarity"})
 DEFAULT_WEAK_SCORE = 0.30
 DEFAULT_SUPPORTED_SCORE = 0.50
 DEFAULT_CITATION_SCORE = 0.35
+
+# Tokens that say nothing about whether this specific alert is supported.
+# Paths and Windows vocabulary are filtered so that only distinctive values
+# (lsass, schtasks, svcctl, powershell, 0x1010, a rule id...) can link a
+# retrieved document to the query.
+TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
+# Compact word list: one token per literal would be several hundred lines.
+_GENERIC_WORDS = (  # noqa: SIM905
+    "about above after again against all also and any are as at been before being "
+    "below between both but by can could did do does doing down during each few "
+    "for from further had has have having he her here hers herself him himself his "
+    "how i if in into is it its itself just me more most my myself no nor not now "
+    "of off on once only or other our ours ourselves out over own same she should "
+    "so some such than that the their theirs them themselves then there these they "
+    "this those through to too under until up very was we were what when where "
+    "which while who whom why will with you your yours yourself yourselves "
+    "adversaries adversary malicious content behavior behaviors behaviour "
+    "behaviours technique techniques method methods using used use case cases "
+    "include includes including associated detect detection data value key name "
+    "type path file files exe dll windows system system32 program microsoft local "
+    "host user event target image parent command line access granted call trace "
+    "network source destination port protocol initiated process processes true "
+    "false id mitre attack sigma rule rules registry"
+).split()
+GENERIC_TOKENS = frozenset(_GENERIC_WORDS)
 
 
 class EvidenceStatus(StrEnum):
@@ -71,6 +110,17 @@ WEAK_RESULTS_REASON = BilingualText(
         "aucune référence n'est renvoyée."
     ),
     en="The best matches are too weak to cite; no reference is returned.",
+)
+UNSUPPORTED_RESULTS_REASON = BilingualText(
+    fr=(
+        "Les meilleurs scores ne sont pas soutenus par une source ATT&CK pertinente "
+        "pour cette alerte (les règles Sigma ne sont pas évaluées) ; "
+        "aucune référence n'est citée."
+    ),
+    en=(
+        "The best scores are not supported by an ATT&CK source relevant to this "
+        "alert (Sigma rules are not evaluated); no reference is cited."
+    ),
 )
 
 
@@ -97,17 +147,39 @@ def _validate_thresholds(
         raise ValueError("citation_score must satisfy 0 < citation_score <= supported_score")
 
 
+def evidence_tokens(text: str) -> set[str]:
+    """Distinctive lowercase tokens; generic alert/ATT&CK vocabulary is dropped."""
+    return {token for token in TOKEN_RE.findall(text.lower()) if token not in GENERIC_TOKENS}
+
+
+def is_supporting_document(result: RetrieveResult, evidence_text: str) -> bool:
+    """Whether one ATT&CK document is tied to the alert/query by a shared token.
+
+    Sigma rules always return ``False``: a rule title or a verification status
+    does not mean the rule fired on this alert. Until rule evaluation exists,
+    Sigma results stay candidates and are never cited as support.
+    """
+    if result.type != "attack" or not evidence_text.strip():
+        return False
+    query_tokens = evidence_tokens(evidence_text)
+    if not query_tokens:
+        return False
+    document_tokens = evidence_tokens(f"{result.title} {result.snippet}")
+    return bool(query_tokens & document_tokens)
+
+
 def assess_evidence(
     results: Sequence[RetrieveResult],
     *,
+    evidence_text: str = "",
     weak_score: float = DEFAULT_WEAK_SCORE,
     supported_score: float = DEFAULT_SUPPORTED_SCORE,
     citation_score: float = DEFAULT_CITATION_SCORE,
 ) -> EvidenceDecision:
     """Classify retrieval results and decide whether citations are allowed.
 
-    The decision is based only on scores, never on the alert content: a weak
-    score can never become confident because the alert "sounds" malicious.
+    The decision never uses the alert's apparent severity: a weak or unrelated
+    match cannot become confident because the alert "sounds" malicious.
     """
     _validate_thresholds(weak_score, supported_score, citation_score)
     top_score = max((float(result.score) for result in results), default=None)
@@ -138,13 +210,27 @@ def assess_evidence(
             supported_score=supported_score,
             reason=WEAK_RESULTS_REASON,
         )
+    supporting = [
+        result
+        for result in results
+        if float(result.score) >= supported_score and is_supporting_document(result, evidence_text)
+    ]
+    if supporting:
+        return EvidenceDecision(
+            status=EvidenceStatus.SUPPORTED,
+            sufficient=True,
+            top_score=top_score,
+            weak_score=weak_score,
+            supported_score=supported_score,
+            reason=None,
+        )
     return EvidenceDecision(
-        status=EvidenceStatus.SUPPORTED,
-        sufficient=True,
+        status=EvidenceStatus.WEAK,
+        sufficient=False,
         top_score=top_score,
         weak_score=weak_score,
         supported_score=supported_score,
-        reason=None,
+        reason=UNSUPPORTED_RESULTS_REASON,
     )
 
 
@@ -152,23 +238,33 @@ def select_citations(
     results: Sequence[RetrieveResult],
     decision: EvidenceDecision,
     *,
+    evidence_text: str = "",
     citation_score: float = DEFAULT_CITATION_SCORE,
 ) -> list[RetrieveResult]:
     """The results a supported answer may cite, preserving the ranking.
 
     A non-supported decision always returns an empty list, even when some
-    low-scoring results were retrieved. This is what prevents fabricated or
-    unfounded citations on ambiguous alerts.
+    high-scoring results were retrieved. In a supported answer, Sigma results
+    and documents that fail the relevance check are still not cited; the
+    remaining citations are re-ranked 1..N so the response contract holds.
     """
     if not decision.sufficient:
         return []
-    return [result for result in results if float(result.score) >= citation_score]
+    cited = [
+        result
+        for result in results
+        if result.type == "attack"
+        and float(result.score) >= citation_score
+        and is_supporting_document(result, evidence_text)
+    ]
+    return [result.model_copy(update={"rank": rank}) for rank, result in enumerate(cited, start=1)]
 
 
 def apply_evidence_gate(
     results: Sequence[RetrieveResult],
     score_semantics: str,
     *,
+    evidence_text: str = "",
     weak_score: float = DEFAULT_WEAK_SCORE,
     supported_score: float = DEFAULT_SUPPORTED_SCORE,
     citation_score: float = DEFAULT_CITATION_SCORE,
@@ -182,11 +278,20 @@ def apply_evidence_gate(
         return list(results), None
     decision = assess_evidence(
         results,
+        evidence_text=evidence_text,
         weak_score=weak_score,
         supported_score=supported_score,
         citation_score=citation_score,
     )
-    return select_citations(results, decision, citation_score=citation_score), decision
+    return (
+        select_citations(
+            results,
+            decision,
+            evidence_text=evidence_text,
+            citation_score=citation_score,
+        ),
+        decision,
+    )
 
 
 __all__ = [
@@ -196,10 +301,13 @@ __all__ = [
     "DEFAULT_WEAK_SCORE",
     "LOW_SCORE_REASON",
     "NO_SOURCE_REASON",
+    "UNSUPPORTED_RESULTS_REASON",
     "WEAK_RESULTS_REASON",
     "EvidenceDecision",
     "EvidenceStatus",
     "apply_evidence_gate",
     "assess_evidence",
+    "evidence_tokens",
+    "is_supporting_document",
     "select_citations",
 ]

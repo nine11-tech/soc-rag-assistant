@@ -123,7 +123,9 @@ def triage(
     query_text, omitted = fit_query(query.artifacts, get_settings().max_query_chars)
 
     retrieved = list(retriever.retrieve(query_text, top_k, list(sources))) if query_text else []
-    results, evidence = apply_evidence_gate(retrieved, retriever.score_semantics)
+    results, evidence = apply_evidence_gate(
+        retrieved, retriever.score_semantics, evidence_text=query_text
+    )
     techniques = tuple(
         CandidateTechnique(mitre_id=r.id, mitre_name=r.title, score=r.score, description=r.snippet)
         for r in results

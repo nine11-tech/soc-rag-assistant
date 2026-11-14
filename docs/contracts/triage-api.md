@@ -1416,15 +1416,29 @@ Les résultats sont triés du meilleur au moins bon ; un score plus élevé sign
 
 Retriever factice : score = poids des mots-clés du document trouvés dans le texte ÷ poids de tous ses mots-clés (de 0 à 1, 2 décimales). Un document de score 0 n'est pas renvoyé. Même entrée → mêmes résultats ; à score égal, tri par `type` puis `id`. Comme cette échelle est une maquette, le seuil S3-06 ne s'y applique pas.
 
-Retriever dense (S3-01, `RETRIEVER=dense`) : `score = 1 - distance cosinus`, dans `[-1, 1]`, plus élevé = plus pertinent ; un score ≤ 0 n'est pas renvoyé. **S3-06** applique alors un seuil provisoire, calibré le 2026-11-12 sur l'index `idx-aad2587e22047acd` et les requêtes de référence S3-02 :
+Retriever dense (S3-01, `RETRIEVER=dense`) : `score = 1 - distance cosinus`, dans `[-1, 1]`, plus élevé = plus pertinent ; un score ≤ 0 n'est pas renvoyé. **S3-06** applique alors un seuil provisoire, calibré le 2026-11-14 sur l'index `idx-aad2587e22047acd` et les requêtes de référence S3-02 :
 
 | Seuil | Valeur | Effet |
 | --- | --- | --- |
 | plancher faible | `0.30` | meilleur score `< 0.30` → `evidence_status: "none"` |
-| support | `0.50` | `0.30 ≤` meilleur score `< 0.50` → `"weak"` ; `≥ 0.50` → `"supported"` |
-| citation | `0.35` | une réponse `"supported"` ne cite que les résultats `≥ 0.35` |
+| support | `0.50` | `0.30 ≤` meilleur score `< 0.50` → `"weak"` |
+| support + pertinence | `0.50` **et** document ATT&CK pertinent | `≥ 0.50` sans document ATT&CK pertinent → `"weak"` ; sinon `"supported"` |
+| citation | `0.35` | une réponse `"supported"` ne cite que les résultats ATT&CK pertinents `≥ 0.35` |
 
-Pour `"weak"` et `"none"`, `results` est **vide** et `abstention_reason` explique le refus : aucune source n'est inventée. Ces valeurs sont provisoires : la baseline S3-02 documente la marge étroite entre alertes ambiguës et alertes soutenues, et le seuil devra être réévalué quand le benchmark de 20 cas disposera de jugements de pertinence indépendants.
+Un score élevé ne suffit pas à soutenir une conclusion : une règle Sigma topique peut
+dépasser `0.50` sans avoir été évaluée sur l'alerte, et une technique ATT&CK non liée peut
+aussi remonter sur une requête structurée courte. S3-06 exige donc que le document soit de
+type ATT&CK et partage au moins un **jeton distinctif** avec le texte de l'alerte ou de la
+requête (titre ou extrait), après retrait du vocabulaire générique (noms de champs, chemins
+Windows, mots de prose ATT&CK). Les règles Sigma ne sont jamais une citation de support tant
+que leur évaluation n'existe pas ; elles restent des candidats non cités. Un score élevé qui
+échoue à ce contrôle produit `"weak"` avec une raison bilingue et `results: []`.
+
+Pour `"weak"` et `"none"`, `results` est **vide** et `abstention_reason` explique le refus :
+aucune source n'est inventée. Ces valeurs et le contrôle lexical sont provisoires : la
+baseline S3-02 documente la marge étroite entre alertes ambiguës et alertes soutenues, et
+le seuil devra être réévalué quand le benchmark de 20 cas disposera de jugements de
+pertinence indépendants (ou d'un reranker).
 
 ### 8.5 Cohérence avec les citations du rapport
 
@@ -1481,7 +1495,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
-| v0.2 + S3-06 | `/retrieve` avec le retriever dense (`RETRIEVER=dense`) ajoute `evidence_status` (`"supported"`, `"weak"`, `"none"`) et `abstention_reason` (`{fr, en}`). Une réponse `"weak"` ou `"none"` renvoie `results: []` avec une raison bilingue et ne cite donc aucune source ; `"supported"` ne cite que les résultats au-dessus du plancher de citation. Les deux champs sont omis quand le retriever n'a pas d'échelle calibrée (moteur factice), dont le format reste inchangé. Seuils provisoires `0.30` / `0.50` / `0.35` (S3-02). Contrat toujours en brouillon v0.2. |
+| v0.2 + S3-06 | `/retrieve` avec le retriever dense (`RETRIEVER=dense`) ajoute `evidence_status` (`"supported"`, `"weak"`, `"none"`) et `abstention_reason` (`{fr, en}`). Une réponse `"weak"` ou `"none"` renvoie `results: []` avec une raison bilingue et ne cite donc aucune source ; `"supported"` exige un document **ATT&CK pertinent** (jeton distinctif partagé avec l'alerte/requête) au-dessus du seuil de support, et ne cite que de tels résultats au-dessus du plancher de citation. Les règles Sigma ne sont jamais citées comme support tant qu'elles ne sont pas évaluées. Les deux champs sont omis quand le retriever n'a pas d'échelle calibrée (moteur factice), dont le format reste inchangé. Seuils provisoires `0.30` / `0.50` / `0.35` (S3-02). Contrat toujours en brouillon v0.2. |
 | v0.2 + revue S3-08 (#95) | Le budget des requêtes normalisées omet chaque artefact trop grand et continue avec les suivants, toujours entiers et dans l'ordre d'origine. Ajout de `omitted_artifacts` (défaut `[]`, noms seuls) à la réponse `/retrieve`. HTTP `200` est conservé pour les recherches partielles et sans artefact retenu et ne garantit pas une recherche de tous les artefacts. Les requêtes à plat `sysmon` / `json` conservent leur troncature historique, non signalée par ce champ. Mise à jour des clients stricts nécessaire ; contrat toujours en brouillon v0.2, approbation des leads en attente. |
 | v0.2 + S3-08 | `/retrieve` avec `source: "normalized"` passe par l'orchestrateur de triage : `query_used` suit le format S3-04 (`champ=valeur JSON`, tous les artefacts présents, artefacts entiers seulement sous `MAX_QUERY_CHARS`). À cette étape, avant le correctif de revue de la PR #95 ajoutant `omitted_artifacts`, la forme de la réponse était inchangée ; les formats `sysmon` et `json` ne changent pas. |
 | v0.2 + champs d'investigation S2-03/S2-04 | Ajout des champs d'entrée optionnels `target_image`, `granted_access` (chaîne), `call_trace` et `parent_command_line`, avec correspondances Sysmon. `missing_fields` distingue désormais un champ absent d'un champ non applicable selon l'Event ID : processus créé (1), connexion réseau (3) ou accès processus (10). SC-02 peut être décrit en format `normalized`, sans conclure à un dump confirmé. |
