@@ -9,7 +9,7 @@
 | Experiment | `scripts/retrieval_baseline.py` |
 | Index version | `idx-aad2587e22047acd` (built 2026-10-26) |
 | Date | 2026-11-12 |
-| Status | Provisional baseline: 15 judged smoke queries, 17 ID queries and 5 scenario alerts. Not an official measurement (no independent relevance judgments yet). |
+| Status | Provisional baseline: 15 judged smoke queries, 16 ID queries and 5 scenario alerts. Not an official measurement (no independent relevance judgments yet). |
 
 ## 1. Purpose and scope
 
@@ -53,8 +53,14 @@ form that an analyst or the API would produce.
 | Arm | Queries | Judged | Purpose |
 | --- | --- | --- | --- |
 | Natural language | `data/indexing/smoke_queries.yml`: 15 judged + 1 negative | 15 | semantic, keyword and title-style questions |
-| Exact-id form | each expected document id used as the query | 17 | what happens when the analyst already has the id |
+| Exact-id form | each expected document id used as the query | 16 (11 distinct) | what happens when the analyst already has the id |
 | Scenario alerts | S3-04 query built from the 5 Sysmon fixtures | 4 judged + SC-05 | the text the normalized-alert entry point really searches |
+
+The 16 ID queries cover 11 distinct document ids. Each of the 5 Sigma rules is looked
+up twice — once from its title query (`SM-S0x`) and once from its detection query
+(`SM-S0x-D`) — so 5 ids repeat; `SM-T05` contributes two distinct ATT&CK ids. The
+repetition is intentional: it keeps one ID lookup per original query, so the ID arm has
+the same case coverage as the natural-language arm.
 
 The natural-language queries are the S2-11 smoke queries (5 technique, 5 Sigma-title,
 5 Sigma-detection). The negative control is `weather forecast for tomorrow in Paris`.
@@ -69,8 +75,10 @@ same document cannot inflate recall.
 
 ## 4. Methods
 
-- **exact** — extract the first ATT&CK id or Sigma UUID from the query and match the
-  indexed `document_id` exactly (case-insensitive). No id in the query means no result.
+- **exact** — extract the first identifier in the query **by position**, whether it is an
+  ATT&CK id (`T1059.001`) or a Sigma UUID; neither type has priority. Match the indexed
+  `document_id` exactly (case-insensitive). No id in the query means no result. A
+  regression test covers both orders (`tests/retrieval/test_retrieval_baseline.py`).
 - **lexical** — Okapi BM25 (`k1=1.5`, `b=0.75`) with a small English stop-word list. The
   best-scoring chunk represents each document; the ranking is truncated to 10 documents.
 - **dense** — `DenseRetriever.search()` from S3-01, top 10 documents after keeping the
@@ -127,7 +135,7 @@ Per-query results (top-1 / recall@5 / MRR@10):
 `exact` is 0 here only because the smoke queries contain no id; that is expected, not a
 failure of the method.
 
-### 6.2 Exact-id queries (17)
+### 6.2 Exact-id queries (16 queries, 11 distinct ids)
 
 | Method | top-1 | hit@5 | recall@5 | MRR@10 |
 | --- | --- | --- | --- | --- |
@@ -137,11 +145,12 @@ failure of the method.
 | hybrid (dense ×2) | 0.38 | 0.38 | 0.38 | 0.38 |
 | hybrid (equal) | 0.69 | 1.00 | 1.00 | 0.83 |
 
-Exact and lexical lookups are deterministic. Dense retrieval fails on most opaque ids:
-`T1059.001` and `T1003.001` are not in the dense top 10 at all, and UUIDs are found only
-when the rule text itself repeats them (2 of 5 rules). The dense-weighted hybrid inherits
-that weakness; the equal-weight hybrid is partly rescued by lexical but still below the
-exact lookup.
+The 16 queries repeat 5 Sigma UUIDs because the title and detection forms of the same
+rule are separate smoke queries. Exact and lexical lookups are deterministic on this arm.
+Dense retrieval fails on most opaque ids: `T1059.001` and `T1003.001` are not in the dense
+top 10 at all, and UUIDs are found only when the rule text itself repeats them (2 of 5
+rules, 4 of the 10 UUID queries). The dense-weighted hybrid inherits that weakness; the
+equal-weight hybrid is partly rescued by lexical but still below the exact lookup.
 
 ### 6.3 Scenario alerts (S3-04 query, 4 judged + SC-05)
 
@@ -223,7 +232,7 @@ so it needs a score threshold or a controlled-response path; that is S3-06.
 ## 8. Recommendation
 
 1. **Route exact ids first.** If the query contains an ATT&CK id or a Sigma UUID, use the
-   exact lookup. It is deterministic and 100% top-1 on the 17 id queries; dense is 25%.
+   exact lookup. It is deterministic and 100% top-1 on the 16 id queries; dense is 25%.
 2. **Use dense-weighted RRF for free-text questions.** It is the best measured natural-
    language method (top-1 0.80, recall@5 1.00, MRR@10 0.90) and it keeps dense's semantic
    strength while letting lexical rescue title/exact-term queries. Do not ship equal-weight
@@ -263,6 +272,37 @@ Environment used: Python 3.14.8, ChromaDB 1.5.9, tokenizers 0.23.3, NumPy 2.4.6,
 active index `idx-aad2587e22047acd`, and the smoke query file at its committed revision.
 The script verifies the SHA-256 of both chunk files against the index manifest before
 ranking, so a stale index stops the run.
+
+### 9.1 Experiment evidence
+
+The index is generated and not committed, so the published numbers are pinned to an
+explicit fingerprint and a deterministic JSON hash. The full experiment output is posted
+in the #102 PR discussion; the hash lets an independent rerun prove it reproduced the
+same rankings.
+
+| Item | Value |
+| --- | --- |
+| Index version | `idx-aad2587e22047acd` |
+| Built | `2026-10-26T15:19:56+00:00` |
+| Status | `active_full` |
+| Chunks | 2,035 (1,994 ATT&CK + 41 Sigma) |
+| Chunks digest | `db99edfd5925bf46e86576e529105a9d8f6a3125359c5d268845f86ca0e6f72f` |
+| `attack_chunks.jsonl` SHA-256 | `4668db089ae4cce8ab761014a810012b15ee1359908af5a572a4eb71404748e5` |
+| `sigma_chunks.jsonl` SHA-256 | `ad91277b797e1315a579e892f67d5addb45e47449b8d32f90d96a75ae538aeac` |
+| Embedding | `all-MiniLM-L6-v2`, 384 dimensions, cosine |
+| Vector store | `soc_knowledge_aad2587e22047acd`, 2,035 vectors, cosine |
+| JSON output SHA-256 | `e3afdf131f3cb0c674566e3ee6f29e10cce6eccaa6f411691be1d7ea6136bf81` |
+
+Command:
+
+```bash
+python scripts/retrieval_baseline.py --json /tmp/retrieval-baseline.json
+# Wrote /tmp/retrieval-baseline.json (sha256 e3afdf13...)
+```
+
+Two consecutive runs on this index produced byte-identical JSON with that hash. A rerun
+against the same index version and chunk hashes must reproduce it; a different index
+version makes the results non-comparable by design (knowledge-index.md §8.4).
 
 ## 10. Limits and threats to validity
 

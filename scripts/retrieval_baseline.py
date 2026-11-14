@@ -307,8 +307,17 @@ class Bm25:
 
 
 def exact_lookup(query: str, chunks: list[Chunk], limit: int = TOP_K) -> list[RankedDocument]:
-    """Match an ATT&CK id or Sigma UUID present in the query against document ids."""
-    match = ATTACK_ID_RE.search(query) or SIGMA_ID_RE.search(query)
+    """Match the first ATT&CK id or Sigma UUID in the query, by position.
+
+    Neither identifier type has priority: ``see <uuid> then T1059.001`` looks
+    up the UUID, and the reverse order looks up the ATT&CK id.
+    """
+    matches = [
+        match
+        for match in (ATTACK_ID_RE.search(query), SIGMA_ID_RE.search(query))
+        if match is not None
+    ]
+    match = min(matches, key=lambda item: item.start()) if matches else None
     if match is None:
         return []
     target = match.group(0).casefold()
@@ -473,6 +482,13 @@ def markdown_table(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def id_query_counts(id_rows: list[dict[str, Any]]) -> tuple[int, int, int]:
+    """Return (queries, distinct ids, repeated ids) for the exact-id arm."""
+    counts = Counter(row["expected"][0] for row in id_rows if row["expected"])
+    repeated = sum(1 for count in counts.values() if count > 1)
+    return len(id_rows), len(counts), repeated
+
+
 def render(
     natural: list[dict[str, Any]],
     id_rows: list[dict[str, Any]],
@@ -481,6 +497,7 @@ def render(
     negative: dict[str, Any],
     manifest: dict[str, Any],
 ) -> str:
+    id_queries, distinct_ids, repeated_ids = id_query_counts(id_rows)
     lines = [
         "# S3-02 retrieval baseline",
         "",
@@ -489,6 +506,8 @@ def render(
         f"({manifest['chunks']['counts']['mitre_technique']} ATT&CK, "
         f"{manifest['chunks']['counts']['sigma_rule']} Sigma)",
         f"- Queries: `{QUERY_FILE.relative_to(ROOT)}`",
+        f"- ID query form: {id_queries} queries over {distinct_ids} distinct document "
+        f"ids ({repeated_ids} ids repeated: title and detection queries for the same rule)",
         f"- Dense model: `{manifest['embedding']['model_id']}`, "
         f"{manifest['embedding']['dimension']} dimensions, cosine distance",
         "",
@@ -508,7 +527,17 @@ def render(
             f"- {method}: top-1 {values['top1']:.2f}, hit@5 {values['hit5']:.2f}, "
             f"recall@5 {values['recall5']:.2f}, MRR@10 {values['mrr10']:.2f}"
         )
-    lines += ["", markdown_table(id_rows), "", "## Scenario alerts (S3-04 query)", ""]
+    lines += [
+        "",
+        markdown_table(id_rows),
+        "",
+        f"The {id_queries} ID queries cover {distinct_ids} distinct documents. The same "
+        f"Sigma UUID appears in both its title query and its detection query, so "
+        f"{repeated_ids} ids are looked up twice; `SM-T05` contributes two distinct ids.",
+        "",
+        "## Scenario alerts (S3-04 query)",
+        "",
+    ]
     for method in METHODS:
         values = summary([{**row, **row["methods"][method]} for row in scenarios])
         lines.append(
@@ -534,17 +563,28 @@ def render(
     return "\n".join(lines) + "\n"
 
 
-def build_payload() -> dict[str, Any]:
-    active = json.loads((paths.ACTIVE_INDEX).read_text(encoding="utf-8"))
-    index_dir = paths.index_dir(str(active["index_version"]))
-    chunks, manifest = load_corpus(index_dir)
-    bm25 = Bm25(chunks)
-    retriever = DenseRetriever.from_active_index()
-    config = yaml.safe_load(QUERY_FILE.read_text(encoding="utf-8"))
-    queries = list(config["queries"])
-    natural = run_arm(queries, bm25, retriever, query_field="query")
+def manifest_summary(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Compact, deterministic fingerprint of the index used by the experiment.
 
-    id_queries = [
+    The full manifest embeds every S2-11 smoke-test record; the summary keeps
+    the fields that make a rerun comparable: version, chunk hashes/counts,
+    embedding configuration and vector-store configuration.
+    """
+    return {
+        "index_version": manifest.get("index_version"),
+        "built_at_utc": manifest.get("built_at_utc"),
+        "status": manifest.get("status"),
+        "chunk_schema_version": manifest.get("chunk_schema_version"),
+        "chunks": manifest.get("chunks"),
+        "embedding": manifest.get("embedding"),
+        "vector_store": manifest.get("vector_store"),
+        "sources": manifest.get("sources"),
+    }
+
+
+def build_id_queries(queries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One ID lookup per expected id; repeats are intentional (same case coverage)."""
+    return [
         {
             "id": f"{query['id']}-ID-{document_id}",
             "kind": "id_lookup",
@@ -555,6 +595,19 @@ def build_payload() -> dict[str, Any]:
         for query in queries
         for document_id in query.get("expected_document_ids", [])
     ]
+
+
+def build_payload() -> dict[str, Any]:
+    active = json.loads((paths.ACTIVE_INDEX).read_text(encoding="utf-8"))
+    index_dir = paths.index_dir(str(active["index_version"]))
+    chunks, manifest = load_corpus(index_dir)
+    bm25 = Bm25(chunks)
+    retriever = DenseRetriever.from_active_index()
+    config = yaml.safe_load(QUERY_FILE.read_text(encoding="utf-8"))
+    queries = list(config["queries"])
+    natural = run_arm(queries, bm25, retriever, query_field="query")
+
+    id_queries = build_id_queries(queries)
     id_rows = run_arm(id_queries, bm25, retriever, query_field="query")
     scenario_queries_list = scenario_queries()
     scenarios = run_arm(scenario_queries_list, bm25, retriever, query_field="query")
@@ -563,7 +616,7 @@ def build_payload() -> dict[str, Any]:
         query for query in scenario_queries_list if query.get("expect_no_match")
     )
     return {
-        "manifest": manifest,
+        "manifest": manifest_summary(manifest),
         "natural": natural,
         "id_lookup": id_rows,
         "scenarios": scenarios,
@@ -599,10 +652,9 @@ def main(argv: list[str] | None = None) -> int:
     payload = build_payload()
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
-        print(f"Wrote {args.json}")
+        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        args.json.write_text(text, encoding="utf-8")
+        print(f"Wrote {args.json} (sha256 {hashlib.sha256(text.encode()).hexdigest()})")
     report = render(
         payload["natural"],
         payload["id_lookup"],
