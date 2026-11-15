@@ -17,12 +17,15 @@ query. This module therefore requires three things before citing:
 Only behavior-bearing alert artifacts participate in the token check: host and
 user identity, event id, destination hostnames, short tokens (< 4 characters),
 generic prose/tactics and pure numbers are excluded. Paths (drive, UNC and
-relative; spaces and back/forward slashes) are removed before tokenization,
-and every executable stem is captured separately: directories such as
-``Injection`` or ``2015`` and generic names such as ``tool.exe`` are dropped,
-while meaningful process names (``lsass``, ``powershell``, ``schtasks``...)
-remain available, including when a command line contains several paths. URLs
-stop at whitespace, so text after a URL is preserved. A hostname such as
+relative; spaces in intermediate components, back/forward slashes) are removed
+before tokenization, and every **terminal** executable stem is captured
+separately: directories such as ``Injection``/``2015`` and even a directory
+named ``powershell.exe`` are not evidence, and generic file names such as
+``tool.exe`` are dropped, while real process names (``lsass``,
+``powershell``, ``schtasks``...) remain available, including when a command
+line contains several paths. ATT&CK ids used as command arguments
+(``--technique T1003.001``) are captured before path removal. URLs stop at
+whitespace, so text after a URL is preserved. A hostname such as
 ``MAY-LAB-01``, a path such as ``C:\\Injection\\2015\\run.exe``, the number
 ``2015`` or the word "may"/"tools" therefore cannot authorize an unrelated
 technique. ATT&CK ids keep their suffix as one token (``T1003.001`` ->
@@ -95,13 +98,17 @@ EXECUTABLE_RE = re.compile(
 )
 URL_RE = re.compile(r"https?://[^\s\"|]+", re.IGNORECASE)
 QUOTED_DRIVE_PATH_RE = re.compile(r'"[A-Za-z]:[^"]*"')
-# Separators accept one or more slashes: JSON-encoded Windows paths contain
-# doubled backslashes (C:\\Temp\\tool.exe), while flat alerts use one.
-DRIVE_PATH_RE = re.compile(r"[A-Za-z]:[\\/]+(?:[^\s\\/\"|]+[\\/]+)*[^\s\\/\"|]*")
+# Path parser: intermediate components may contain spaces ("Program Files",
+# "Injection Folder"), while the final component is one word. Options after a
+# path (--technique, -Out) are not consumed, so command arguments survive.
+# Separators accept one or more slashes for JSON-doubled backslashes.
+_PATH_WORD = r"[^\s\"|/\\]+"
+_REL_COMPONENT = rf"{_PATH_WORD}(?:\s+(?!-{{1,2}}[A-Za-z]){_PATH_WORD})*"
+DRIVE_PATH_RE = re.compile(rf"[A-Za-z]:[\\/]+(?:{_REL_COMPONENT}[\\/]+)*{_PATH_WORD}")
 # A UNC path starts a token; doubled separators inside a relative path must not
 # be mistaken for one.
-UNC_PATH_RE = re.compile(r"(?<![\w.-])[\\/]{2,}(?:[^\s\\/\"|]+[\\/]+)*[^\s\\/\"|]*")
-RELATIVE_PATH_RE = re.compile(r"(?:\.{1,2}[\\/]+)?(?:[A-Za-z0-9_.-]+[\\/]+)+[A-Za-z0-9_.-]+")
+UNC_PATH_RE = re.compile(rf"(?<![\w.-])[\\/]{{2,}}(?:{_REL_COMPONENT}[\\/]+)*{_PATH_WORD}")
+RELATIVE_PATH_RE = re.compile(rf"(?:\.{{1,2}}[\\/]+)?(?:{_REL_COMPONENT}[\\/]+)+{_PATH_WORD}")
 FILE_NAME_RE = re.compile(
     r"\b[\w.-]+\.(?:exe|dll|sys|ps1|bat|cmd|js|vbs|scr|com|msi|jar|py)\b",
     re.IGNORECASE,
@@ -203,9 +210,16 @@ def _validate_thresholds(
 
 
 def _executable_stems(text: str) -> set[str]:
-    """All meaningful executable names, captured before any path is removed."""
+    """Meaningful executable file names, captured before any path is removed.
+
+    A match followed by a separator is a directory component, not the terminal
+    executable: ``C:\\powershell.exe\\tool.exe`` yields ``tool`` (generic), not
+    ``powershell``.
+    """
     stems: set[str] = set()
     for match in EXECUTABLE_RE.finditer(text):
+        if text[match.end() : match.end() + 1] in ("\\", "/"):
+            continue
         stem = match.group(1).lower()
         if (
             len(stem) >= 4
@@ -214,6 +228,19 @@ def _executable_stems(text: str) -> set[str]:
         ):
             stems.add(stem)
     return stems
+
+
+def _attack_identifiers(text: str) -> set[str]:
+    """ATT&CK ids used as command arguments, not as path components."""
+    identifiers: set[str] = set()
+    for match in ATTACK_ID_RE.finditer(text):
+        before = text[match.start() - 1] if match.start() else ""
+        after = text[match.end()] if match.end() < len(text) else ""
+        if before in "\\/" or after in "\\/":
+            continue
+        suffix = f"_{match.group(2)}" if match.group(2) else ""
+        identifiers.add(f"t{match.group(1)}{suffix}")
+    return identifiers
 
 
 def _strip_paths(text: str) -> str:
@@ -242,17 +269,23 @@ def evidence_tokens(text: str) -> set[str]:
     names, command flags, identifiers, ATT&CK ids) can authorize evidence.
     """
     # Remove URLs first so "example.com" is not mistaken for a .com executable,
-    # then capture executable stems before any path is stripped.
+    # then capture executable stems and ATT&CK command arguments before any
+    # path is stripped.
     without_urls = URL_RE.sub(" ", text)
     stems = _executable_stems(without_urls)
+    identifiers = _attack_identifiers(without_urls)
     cleaned = _normalize_attack_ids(_strip_paths(without_urls))
-    return {
-        token
-        for token in TOKEN_RE.findall(cleaned.lower())
-        if token not in GENERIC_TOKENS
-        # Pure numbers (years, ports, counters) cannot authorize evidence.
-        and any(character.isalpha() for character in token)
-    } | stems
+    return (
+        {
+            token
+            for token in TOKEN_RE.findall(cleaned.lower())
+            if token not in GENERIC_TOKENS
+            # Pure numbers (years, ports, counters) cannot authorize evidence.
+            and any(character.isalpha() for character in token)
+        }
+        | stems
+        | identifiers
+    )
 
 
 def is_supporting_document(result: RetrieveResult, evidence_text: str) -> bool:
