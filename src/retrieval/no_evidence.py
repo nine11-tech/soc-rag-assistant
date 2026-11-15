@@ -15,11 +15,14 @@ query. This module therefore requires three things before citing:
    citation; this is the conservative replacement for a reranker.
 
 Only behavior-bearing alert artifacts participate in the token check: host and
-user identity, event id, short tokens (< 4 characters), Windows path segments
-and generic ATT&CK prose are excluded. A hostname such as ``MAY-LAB-01`` or a
-path such as ``C:\\Users\\Public\\upd.exe`` therefore cannot authorize an
-unrelated technique. ``supported`` means an ATT&CK source is relevant to the
-query; it does not prove malicious activity or that a rule fired.
+user identity, event id, destination hostnames, short tokens (< 4 characters),
+Windows/UNC paths, URLs, bare executable names and generic ATT&CK prose are
+excluded. A hostname such as ``MAY-LAB-01``, a path such as
+``C:\\Injection\\2015\\run.exe`` or the word "may"/"tools" therefore cannot
+authorize an unrelated technique. ATT&CK ids keep their suffix as one token
+(``T1003.001`` -> ``t1003_001``), so sibling sub-techniques cannot be confused.
+``supported`` means an ATT&CK source is relevant to the query; it does not
+prove malicious activity or that a rule fired.
 
 Decision statuses:
 
@@ -71,13 +74,23 @@ DEFAULT_WEAK_SCORE = 0.30
 DEFAULT_SUPPORTED_SCORE = 0.50
 DEFAULT_CITATION_SCORE = 0.35
 
-# Tokens that say nothing about whether this specific alert is supported.
-# Paths and Windows vocabulary are filtered so that only distinctive values
-# (lsass, schtasks, svcctl, powershell, 0x1010, a rule id...) can link a
-# retrieved document to the query.
-# Four characters minimum: short particles, hostname labels such as "may" from
-# MAY-LAB-01 and path fragments such as "exe" cannot authorize evidence.
-TOKEN_RE = re.compile(r"[a-z0-9]{4,}")
+# Windows paths, UNC paths, URLs and bare executable names are removed before
+# tokenization: a directory such as "Injection" or "2015", or a file name such
+# as "tool.exe", must never authorize a document. ATT&CK ids are normalized to
+# a single token with their suffix (T1003.001 -> t1003_001) so T1003.001 and
+# T1003.006 cannot be confused.
+ATTACK_ID_RE = re.compile(r"\bT(\d{4})(?:\.(\d{3}))?\b", re.IGNORECASE)
+WINDOWS_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s\"|]*")
+UNC_PATH_RE = re.compile(r"\\\\[^\s\"|]*")
+URL_RE = re.compile(r"https?://[^\s\"|]+", re.IGNORECASE)
+FILE_NAME_RE = re.compile(
+    r"\b[\w.-]+\.(?:exe|dll|sys|ps1|bat|cmd|js|vbs|scr|com|msi|jar|py)\b",
+    re.IGNORECASE,
+)
+# Four characters minimum and underscores allowed: short particles, hostname
+# labels such as "may" from MAY-LAB-01 and path fragments cannot authorize
+# evidence, while "t1003_001" stays one token.
+TOKEN_RE = re.compile(r"[a-z0-9_]{4,}")
 # Compact word list: one token per literal would be several hundred lines.
 _GENERIC_WORDS = (  # noqa: SIM905
     "about above after again against all also and any are as at been before being "
@@ -167,9 +180,31 @@ def _validate_thresholds(
         raise ValueError("citation_score must satisfy 0 < citation_score <= supported_score")
 
 
+def _strip_paths(text: str) -> str:
+    """Remove Windows/UNC paths, URLs and bare executable names."""
+    for pattern in (WINDOWS_PATH_RE, UNC_PATH_RE, URL_RE, FILE_NAME_RE):
+        text = pattern.sub(" ", text)
+    return text
+
+
+def _normalize_attack_ids(text: str) -> str:
+    """Keep the full ATT&CK id as one token, suffix included."""
+
+    def replace(match: re.Match[str]) -> str:
+        suffix = f"_{match.group(2)}" if match.group(2) else ""
+        return f"t{match.group(1)}{suffix}"
+
+    return ATTACK_ID_RE.sub(replace, text)
+
+
 def evidence_tokens(text: str) -> set[str]:
-    """Distinctive lowercase tokens (4+ characters, no generic vocabulary)."""
-    return {token for token in TOKEN_RE.findall(text.lower()) if token not in GENERIC_TOKENS}
+    """Distinctive lowercase tokens (4+ characters, no generic vocabulary).
+
+    Paths and file names are removed first, so only explicit values (process
+    names, command flags, identifiers, ATT&CK ids) can authorize evidence.
+    """
+    cleaned = _normalize_attack_ids(_strip_paths(text))
+    return {token for token in TOKEN_RE.findall(cleaned.lower()) if token not in GENERIC_TOKENS}
 
 
 def is_supporting_document(result: RetrieveResult, evidence_text: str) -> bool:

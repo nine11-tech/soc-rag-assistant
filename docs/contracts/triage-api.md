@@ -1428,12 +1428,16 @@ Retriever dense (S3-01, `RETRIEVER=dense`) : `score = 1 - distance cosinus`, dan
 Un score élevé ne suffit pas à soutenir une conclusion : une règle Sigma topique peut
 dépasser `0.50` sans avoir été évaluée sur l'alerte, et une technique ATT&CK non liée peut
 aussi remonter sur une requête structurée courte. S3-06 exige donc que le document soit de
-type ATT&CK et partage au moins un **jeton distinctif** avec les artefacts de comportement de
-l'alerte ou avec la requête (titre ou extrait). Les champs d'identité (`host`, `user`),
-l'`event_id`, les jetons de moins de 4 caractères, les segments de chemin Windows et le
+type ATT&CK et partage au moins un **jeton distinctif** avec le **titre** du document, ou un
+jeton contenant un chiffre (identifiant) n'importe où dans le document. Les champs
+d'identité (`host`, `user`), l'`event_id`, les noms d'hôte réseau
+(`destination_hostname`, y compris en entrée `sysmon`/`json`), les jetons de moins de
+4 caractères, les chemins Windows/UNC, les URL, les noms de fichiers exécutables et le
 vocabulaire générique (noms de champs, prose ATT&CK, tactiques) sont exclus : un nom d'hôte
-comme `MAY-LAB-01` ou un chemin comme `C:\Users\Public\upd.exe` ne peut pas autoriser une
-technique sans rapport. Les règles Sigma ne sont jamais une citation de support tant que leur
+comme `MAY-LAB-01`, un chemin comme `C:\Injection\2015\run.exe` ou le mot « may » ne peut
+pas autoriser une technique sans rapport. Les identifiants ATT&CK conservent leur suffixe
+dans un seul jeton (`T1003.001` → `t1003_001`), donc `T1003.001` et `T1003.006` ne sont
+jamais confondus. Les règles Sigma ne sont jamais une citation de support tant que leur
 évaluation n'existe pas ; elles restent des candidats non cités. Un score élevé qui échoue à
 ce contrôle produit `"weak"` avec une raison bilingue et `results: []`.
 
@@ -1502,7 +1506,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
-| v0.2 + S3-06 | `/retrieve` avec le retriever dense (`RETRIEVER=dense`) ajoute `evidence_status` (`"supported"`, `"weak"`, `"none"`) et `abstention_reason` (`{fr, en}`). Une réponse `"weak"` ou `"none"` renvoie `results: []` avec une raison bilingue et ne cite donc aucune source ; `"supported"` exige un document **ATT&CK pertinent** au-dessus du seuil de support, et ne cite que de tels résultats au-dessus du plancher de citation. La pertinence est un contrôle lexical provisoire : seuls les artefacts de comportement comptent (pas `host`, `user` ni `event_id`), les jetons de moins de 4 caractères, les chemins Windows et la prose/tactiques génériques sont ignorés, donc un nom d'hôte ou un chemin ne peut pas autoriser une technique sans rapport. Les règles Sigma ne sont jamais citées comme support tant qu'elles ne sont pas évaluées. `"supported"` signifie qu'une source ATT&CK est pertinente pour la requête, pas que l'activité est malveillante ni qu'une règle a déclenché. Les deux champs sont omis quand le retriever n'a pas d'échelle calibrée (moteur factice), dont le format reste inchangé. Seuils provisoires `0.30` / `0.50` / `0.35` (S3-02). Contrat toujours en brouillon v0.2. |
+| v0.2 + S3-06 | `/retrieve` avec le retriever dense (`RETRIEVER=dense`) ajoute `evidence_status` (`"supported"`, `"weak"`, `"none"`) et `abstention_reason` (`{fr, en}`). Une réponse `"weak"` ou `"none"` renvoie `results: []` avec une raison bilingue et ne cite donc aucune source ; `"supported"` exige un document **ATT&CK pertinent** au-dessus du seuil de support, et ne cite que de tels résultats au-dessus du plancher de citation. La pertinence est un contrôle lexical provisoire sur le **titre** ou un jeton identifiant (chiffre) : seuls les artefacts de comportement comptent (pas `host`, `user`, `event_id` ni `destination_hostname`, y compris en `sysmon`/`json`), les jetons de moins de 4 caractères, chemins Windows/UNC, URL, noms de fichiers et prose/tactiques génériques sont ignorés ; les identifiants ATT&CK gardent leur suffixe (`t1003_001` ≠ `t1003_006`). Un nom d'hôte, un chemin ou une prose ne peut donc pas autoriser une technique sans rapport. Les règles Sigma ne sont jamais citées comme support tant qu'elles ne sont pas évaluées. `"supported"` signifie qu'une source ATT&CK est pertinente pour la requête, pas que l'activité est malveillante ni qu'une règle a déclenché. Les deux champs sont omis quand le retriever n'a pas d'échelle calibrée (moteur factice), dont le format reste inchangé. Seuils provisoires `0.30` / `0.50` / `0.35` (S3-02). Contrat toujours en brouillon v0.2. |
 | v0.2 + revue S3-08 (#95) | Le budget des requêtes normalisées omet chaque artefact trop grand et continue avec les suivants, toujours entiers et dans l'ordre d'origine. Ajout de `omitted_artifacts` (défaut `[]`, noms seuls) à la réponse `/retrieve`. HTTP `200` est conservé pour les recherches partielles et sans artefact retenu et ne garantit pas une recherche de tous les artefacts. Les requêtes à plat `sysmon` / `json` conservent leur troncature historique, non signalée par ce champ. Mise à jour des clients stricts nécessaire ; contrat toujours en brouillon v0.2, approbation des leads en attente. |
 | v0.2 + S3-08 | `/retrieve` avec `source: "normalized"` passe par l'orchestrateur de triage : `query_used` suit le format S3-04 (`champ=valeur JSON`, tous les artefacts présents, artefacts entiers seulement sous `MAX_QUERY_CHARS`). À cette étape, avant le correctif de revue de la PR #95 ajoutant `omitted_artifacts`, la forme de la réponse était inchangée ; les formats `sysmon` et `json` ne changent pas. |
 | v0.2 + champs d'investigation S2-03/S2-04 | Ajout des champs d'entrée optionnels `target_image`, `granted_access` (chaîne), `call_trace` et `parent_command_line`, avec correspondances Sysmon. `missing_fields` distingue désormais un champ absent d'un champ non applicable selon l'Event ID : processus créé (1), connexion réseau (3) ou accès processus (10). SC-02 peut être décrit en format `normalized`, sans conclure à un dump confirmé. |

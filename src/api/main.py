@@ -54,6 +54,15 @@ chat_engine = get_chat_engine()
 retriever = get_retriever()
 
 
+def flat_evidence_text(alert: dict[str, Any]) -> str:
+    """Flat alert query without hostname fields, for the S3-06 relevance check."""
+    return " | ".join(
+        part
+        for part in build_query_from_alert(alert).split(" | ")
+        if not part.lower().startswith("destinationhostname:")
+    )
+
+
 T = TypeVar("T")
 
 
@@ -141,16 +150,20 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     results: list[RetrieveResult]
     omitted_artifacts: list[str] = []
     evidence: EvidenceDecision | None = None
+    evidence_text = ""
     with trace.stage("query_build"):
         use_triage = request.query is None and request.source == "normalized"
         if request.query is not None:
             query_text = request.query
+            evidence_text = request.query
         elif use_triage:
             # triage owns normalized query construction and retrieval together.
             query_text = ""
         else:
             assert request.alert is not None  # validated by RetrieveRequest
             query_text = build_query_from_alert(request.alert)
+            # Hostnames must not authorize a citation (S3-06), for flat too.
+            evidence_text = flat_evidence_text(request.alert)
     with trace.stage("retrieval"):
         if use_triage:
             assert request.alert is not None
@@ -169,14 +182,14 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
             evidence = triaged.evidence
         elif not query_text.strip():
             results, evidence = apply_evidence_gate(
-                [], retriever.score_semantics, evidence_text=query_text
+                [], retriever.score_semantics, evidence_text=evidence_text
             )
         else:
             retrieved = await run_with_timeout(
                 retriever.retrieve, query_text, request.top_k, request.sources
             )
             results, evidence = apply_evidence_gate(
-                retrieved, retriever.score_semantics, evidence_text=query_text
+                retrieved, retriever.score_semantics, evidence_text=evidence_text
             )
         trace.set_references([(item.type, item.id, item.version) for item in results])
     response: dict[str, Any] = {

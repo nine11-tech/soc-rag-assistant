@@ -111,7 +111,8 @@ def fit_query(artifacts: Sequence[QueryArtifact], max_chars: int) -> tuple[str, 
 
 
 # Only behavior-bearing artifacts may authorize an ATT&CK citation. Host/user
-# identity and event id are excluded so a hostname cannot match prose by accident.
+# identity, event id and hostname fields are excluded so a hostname cannot
+# match prose or a document title by accident.
 EVIDENCE_KINDS = frozenset(
     {
         ArtifactKind.PROCESS,
@@ -125,7 +126,9 @@ EVIDENCE_KINDS = frozenset(
 def behavior_evidence_text(artifacts: Sequence[QueryArtifact]) -> str:
     """Rendered behavior artifacts used by the S3-06 relevance check."""
     return QUERY_SEPARATOR.join(
-        render_artifact(artifact) for artifact in artifacts if artifact.kind in EVIDENCE_KINDS
+        render_artifact(artifact)
+        for artifact in artifacts
+        if artifact.kind in EVIDENCE_KINDS and not artifact.field.endswith("hostname")
     )
 
 

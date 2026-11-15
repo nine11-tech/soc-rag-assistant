@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from api import main
-from api.retriever import FakeRetriever
+from api.retriever import FakeRetriever, Retriever
 from api.schemas import RetrieveResponse, RetrieveResult
 from api.triage_orchestrator import EVIDENCE_LIMITATION, behavior_evidence_text, triage
 from ingestion.query_builder import ArtifactKind, QueryArtifact
@@ -30,6 +30,8 @@ from retrieval.no_evidence import (
     EvidenceStatus,
     apply_evidence_gate,
     assess_evidence,
+    evidence_tokens,
+    is_supporting_document,
     select_citations,
 )
 
@@ -110,6 +112,25 @@ def results(*scores: float) -> list[RetrieveResult]:
         attack_result(rank, f"T{1000 + rank:04d}", score)
         for rank, score in enumerate(scores, start=1)
     ]
+
+
+class StubCalibratedRetriever(Retriever):
+    """Deterministic calibrated retriever for API-level evidence tests."""
+
+    corpus_version = "stub-1"
+    attack_version = "20.0"
+    score_semantics = "cosine_similarity"
+
+    def __init__(self, retrieved: list[RetrieveResult]) -> None:
+        self._retrieved = retrieved
+
+    def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
+        return self._retrieved[:top_k]
+
+
+def api_with(retrieved: list[RetrieveResult], monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setattr(main, "retriever", StubCalibratedRetriever(retrieved))
+    return TestClient(main.app)
 
 
 # ---------------------------------------------------------------------------
@@ -203,9 +224,53 @@ def test_hostname_and_path_tokens_do_not_authorize_evidence() -> None:
     assert select_citations([unrelated], decision, evidence_text=evidence) == []
 
 
+def test_path_segments_and_file_names_do_not_authorize_evidence() -> None:
+    """A path containing Injection/2015 must not match title/prose text."""
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Published in 2015; adversaries may use tools.",
+    )
+    evidence = 'image="C:\\Injection\\2015\\run.exe"'
+
+    decision = assess_evidence([unrelated], evidence_text=evidence)
+
+    assert decision.status is EvidenceStatus.WEAK
+    assert decision.reason == UNSUPPORTED_RESULTS_REASON
+    assert select_citations([unrelated], decision, evidence_text=evidence) == []
+
+
+def test_attack_id_suffixes_are_not_confused() -> None:
+    wrong = attack_result(
+        1,
+        "T1003.006",
+        0.60,
+        title="DCSync",
+        snippet="[MITRE ATT&CK] T1003.006 — DCSync",
+    )
+    right = attack_result(
+        2,
+        "T1003.001",
+        0.60,
+        title="LSASS Memory",
+        snippet="[MITRE ATT&CK] T1003.001 — LSASS Memory",
+    )
+
+    assert evidence_tokens("T1003.001") == {"t1003_001"}
+    assert evidence_tokens("T1003.006") == {"t1003_006"}
+    assert is_supporting_document(right, "T1003.001")
+    assert not is_supporting_document(wrong, "T1003.001")
+
+    decision = assess_evidence([wrong], evidence_text="T1003.001")
+    assert decision.status is EvidenceStatus.WEAK
+    assert select_citations([wrong], decision, evidence_text="T1003.001") == []
+
+
 def test_specific_observable_still_authorizes_evidence() -> None:
     related = attack_result(1, "T1003.001", 0.60, title="LSASS Memory")
-    evidence = 'target_image="C:\\Windows\\System32\\lsass.exe"'
+    evidence = 'command_line="lsass memory read"'
 
     decision = assess_evidence([related], evidence_text=evidence)
 
@@ -242,6 +307,18 @@ def test_identity_and_event_artifacts_are_excluded_from_evidence() -> None:
 
     assert "MAY-LAB-01" not in text and "event_id" not in text
     assert "lsass" in text
+
+
+def test_destination_hostname_is_excluded_from_normalized_evidence() -> None:
+    artifacts = (
+        QueryArtifact(
+            "network.destination_hostname",
+            ArtifactKind.NETWORK,
+            "INJECTION-2015",
+        ),
+    )
+
+    assert behavior_evidence_text(artifacts) == ""
 
 
 def test_sigma_never_supports_a_decision_or_gets_cited() -> None:
@@ -477,6 +554,142 @@ def test_http_supported_query_returns_valid_citations(
     assert all(item["type"] == "attack" for item in body["results"])
     assert all(item["score"] >= DEFAULT_CITATION_SCORE for item in body["results"])
     assert [item["rank"] for item in body["results"]] == list(range(1, len(body["results"]) + 1))
+
+
+def test_http_windows_path_cannot_authorize_unrelated_attack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Published in 2015; adversaries may use tools.",
+    )
+    client = api_with([unrelated], monkeypatch)
+
+    response = client.post(
+        "/retrieve",
+        json={
+            "source": "normalized",
+            "alert": {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "image": "C:\\Injection\\2015\\run.exe",
+            },
+        },
+    )
+
+    body = response.json()
+    assert body["evidence_status"] == "weak"
+    assert body["results"] == []
+    assert body["abstention_reason"]["en"]
+
+
+@pytest.mark.parametrize(
+    ("source", "alert"),
+    [
+        (
+            "normalized",
+            {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 3,
+                "network": {"destination_hostname": "INJECTION-2015"},
+            },
+        ),
+        (
+            "sysmon",
+            {
+                "EventID": 3,
+                "DestinationHostname": "INJECTION-2015",
+                "Image": "C:\\Windows\\System32\\svchost.exe",
+            },
+        ),
+        (
+            "json",
+            {
+                "EventID": 3,
+                "DestinationHostname": "INJECTION-2015",
+                "Image": "C:\\Windows\\System32\\svchost.exe",
+            },
+        ),
+    ],
+)
+def test_http_destination_hostname_cannot_authorize(
+    source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Adversaries may abuse hostnames such as injection-2015.",
+    )
+    client = api_with([unrelated], monkeypatch)
+
+    response = client.post(
+        "/retrieve",
+        json={"source": source, "alert": alert},
+    )
+
+    body = response.json()
+    assert body["evidence_status"] == "weak"
+    assert body["results"] == []
+    assert body["abstention_reason"]["en"]
+
+
+def test_http_attack_id_suffix_is_not_confused(monkeypatch: pytest.MonkeyPatch) -> None:
+    wrong = attack_result(
+        1,
+        "T1003.006",
+        0.60,
+        title="DCSync",
+        snippet="[MITRE ATT&CK] T1003.006 — DCSync",
+    )
+    client = api_with([wrong], monkeypatch)
+
+    body = client.post(
+        "/retrieve",
+        json={
+            "source": "normalized",
+            "alert": {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "command_line": "T1003.001",
+            },
+        },
+    ).json()
+
+    assert body["evidence_status"] == "weak"
+    assert body["results"] == []
+
+
+def test_http_attack_id_suffix_matches_the_exact_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    right = attack_result(
+        1,
+        "T1003.001",
+        0.60,
+        title="LSASS Memory",
+        snippet="[MITRE ATT&CK] T1003.001 — LSASS Memory",
+    )
+    client = api_with([right], monkeypatch)
+
+    body = client.post(
+        "/retrieve",
+        json={
+            "source": "normalized",
+            "alert": {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "command_line": "T1003.001",
+            },
+        },
+    ).json()
+
+    assert body["evidence_status"] == "supported"
+    assert [item["id"] for item in body["results"]] == ["T1003.001"]
 
 
 def test_fake_retriever_response_keeps_its_contract(monkeypatch: pytest.MonkeyPatch) -> None:
