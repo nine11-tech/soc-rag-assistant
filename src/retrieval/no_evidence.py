@@ -16,11 +16,13 @@ query. This module therefore requires three things before citing:
 
 Only behavior-bearing alert artifacts participate in the token check: host and
 user identity, event id, destination hostnames, short tokens (< 4 characters),
-generic prose/tactics and pure numbers are excluded. Paths (including drive
-paths with spaces and forward slashes) are reduced to their executable stem:
-directories such as ``Injection`` or ``2015`` and generic names such as
-``tool.exe`` are dropped, while meaningful process names (``lsass``,
-``powershell``, ``schtasks``...) remain available. A hostname such as
+generic prose/tactics and pure numbers are excluded. Paths (drive, UNC and
+relative; spaces and back/forward slashes) are removed before tokenization,
+and every executable stem is captured separately: directories such as
+``Injection`` or ``2015`` and generic names such as ``tool.exe`` are dropped,
+while meaningful process names (``lsass``, ``powershell``, ``schtasks``...)
+remain available, including when a command line contains several paths. URLs
+stop at whitespace, so text after a URL is preserved. A hostname such as
 ``MAY-LAB-01``, a path such as ``C:\\Injection\\2015\\run.exe``, the number
 ``2015`` or the word "may"/"tools" therefore cannot authorize an unrelated
 technique. ATT&CK ids keep their suffix as one token (``T1003.001`` ->
@@ -78,18 +80,28 @@ DEFAULT_WEAK_SCORE = 0.30
 DEFAULT_SUPPORTED_SCORE = 0.50
 DEFAULT_CITATION_SCORE = 0.35
 
-# Paths are reduced to their executable stem before tokenization: directory
-# fragments such as "Injection" or "2015" and generic file names such as
-# "tool.exe" can never authorize a document, while meaningful process names
-# (lsass, powershell, schtasks...) are preserved. Drive paths may contain
-# spaces and use backslashes or forward slashes. ATT&CK ids are normalized to
-# a single token with their suffix (T1003.001 -> t1003_001) so T1003.001 and
-# T1003.006 cannot be confused.
+# Two systematic passes:
+#   1. collect every executable stem from the raw text (powershell.exe in a
+#      long command line survives even when a second path follows);
+#   2. remove every path/URL form before tokenization so directory fragments
+#      such as "Injection" or "2015" can never authorize a document.
+# Paths cover drive paths (spaces, back/forward slashes), UNC and relative
+# paths. URLs stop at whitespace, so text after a URL is preserved. ATT&CK ids
+# are normalized to one token with their suffix (T1003.001 -> t1003_001).
 ATTACK_ID_RE = re.compile(r"\bT(\d{4})(?:\.(\d{3}))?\b", re.IGNORECASE)
-URL_RE = re.compile(r"https?://[^\n\"|]+", re.IGNORECASE)
-WINDOWS_PATH_RE = re.compile(r"[A-Za-z]:[\\/][^\n\"|]*")
-UNC_PATH_RE = re.compile(r"(?:\\\\|//)[^\n\"|]*")
-RELATIVE_PATH_RE = re.compile(r"(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+")
+EXECUTABLE_RE = re.compile(
+    r"\b([A-Za-z0-9_.-]+)\.(?:exe|dll|sys|ps1|bat|cmd|js|vbs|scr|com|msi|jar|py)\b",
+    re.IGNORECASE,
+)
+URL_RE = re.compile(r"https?://[^\s\"|]+", re.IGNORECASE)
+QUOTED_DRIVE_PATH_RE = re.compile(r'"[A-Za-z]:[^"]*"')
+# Separators accept one or more slashes: JSON-encoded Windows paths contain
+# doubled backslashes (C:\\Temp\\tool.exe), while flat alerts use one.
+DRIVE_PATH_RE = re.compile(r"[A-Za-z]:[\\/]+(?:[^\s\\/\"|]+[\\/]+)*[^\s\\/\"|]*")
+# A UNC path starts a token; doubled separators inside a relative path must not
+# be mistaken for one.
+UNC_PATH_RE = re.compile(r"(?<![\w.-])[\\/]{2,}(?:[^\s\\/\"|]+[\\/]+)*[^\s\\/\"|]*")
+RELATIVE_PATH_RE = re.compile(r"(?:\.{1,2}[\\/]+)?(?:[A-Za-z0-9_.-]+[\\/]+)+[A-Za-z0-9_.-]+")
 FILE_NAME_RE = re.compile(
     r"\b[\w.-]+\.(?:exe|dll|sys|ps1|bat|cmd|js|vbs|scr|com|msi|jar|py)\b",
     re.IGNORECASE,
@@ -190,19 +202,26 @@ def _validate_thresholds(
         raise ValueError("citation_score must satisfy 0 < citation_score <= supported_score")
 
 
-def _stem(value: str) -> str:
-    """Executable stem of a path or file name (``C:\\x\\LSASS.exe`` -> ``lsass``)."""
-    name = value.rstrip("\\/").replace("\\", "/").rsplit("/", 1)[-1]
-    if "." in name:
-        name = name.rsplit(".", 1)[0]
-    return name
+def _executable_stems(text: str) -> set[str]:
+    """All meaningful executable names, captured before any path is removed."""
+    stems: set[str] = set()
+    for match in EXECUTABLE_RE.finditer(text):
+        stem = match.group(1).lower()
+        if (
+            len(stem) >= 4
+            and stem not in GENERIC_TOKENS
+            and any(character.isalpha() for character in stem)
+        ):
+            stems.add(stem)
+    return stems
 
 
 def _strip_paths(text: str) -> str:
-    """Replace paths/file names by their stem; drop URLs entirely."""
+    """Remove every drive/UNC/relative path, file name and URL."""
     text = URL_RE.sub(" ", text)
-    for pattern in (WINDOWS_PATH_RE, UNC_PATH_RE, RELATIVE_PATH_RE, FILE_NAME_RE):
-        text = pattern.sub(lambda match: f" {_stem(match.group(0))} ", text)
+    text = QUOTED_DRIVE_PATH_RE.sub(" ", text)
+    for pattern in (DRIVE_PATH_RE, UNC_PATH_RE, RELATIVE_PATH_RE, FILE_NAME_RE):
+        text = pattern.sub(" ", text)
     return text
 
 
@@ -222,14 +241,18 @@ def evidence_tokens(text: str) -> set[str]:
     Paths and file names are removed first, so only explicit values (process
     names, command flags, identifiers, ATT&CK ids) can authorize evidence.
     """
-    cleaned = _normalize_attack_ids(_strip_paths(text))
+    # Remove URLs first so "example.com" is not mistaken for a .com executable,
+    # then capture executable stems before any path is stripped.
+    without_urls = URL_RE.sub(" ", text)
+    stems = _executable_stems(without_urls)
+    cleaned = _normalize_attack_ids(_strip_paths(without_urls))
     return {
         token
         for token in TOKEN_RE.findall(cleaned.lower())
         if token not in GENERIC_TOKENS
         # Pure numbers (years, ports, counters) cannot authorize evidence.
         and any(character.isalpha() for character in token)
-    }
+    } | stems
 
 
 def is_supporting_document(result: RetrieveResult, evidence_text: str) -> bool:

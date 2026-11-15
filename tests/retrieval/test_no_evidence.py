@@ -62,6 +62,9 @@ SC05_ALERT: dict[str, Any] = {
     "parent_image": "C:\\Windows\\System32\\cmd.exe",
     "command_line": "sc.exe query SyntheticLabService",
 }
+MULTI_PATH_COMMAND = "powershell.exe -File C:\\Temp 2015\\tool.exe -Out C:\\Logs\\out.txt"
+URL_LSASS_COMMAND = "https://example.com/report LSASS memory access"
+URL_INJECTION_COMMAND = "https://example.com/Injection/2015"
 ENCODED_PS_ALERT: dict[str, Any] = {
     "time": "2026-10-20T08:10:00+00:00",
     "event_id": 1,
@@ -258,6 +261,59 @@ def test_paths_with_spaces_and_forward_slashes_do_not_authorize() -> None:
         decision = assess_evidence([unrelated], evidence_text=evidence)
         assert decision.status is EvidenceStatus.WEAK
         assert select_citations([unrelated], decision, evidence_text=evidence) == []
+
+
+def test_relative_backslash_paths_do_not_authorize() -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Adversaries may use tools.",
+    )
+
+    for evidence in (
+        'image="Injection\\run.exe"',
+        'image="Injection\\2015\\tool.exe"',
+        'image=".\\Injection\\payload.exe"',
+    ):
+        decision = assess_evidence([unrelated], evidence_text=evidence)
+        assert decision.status is EvidenceStatus.WEAK
+        assert select_citations([unrelated], decision, evidence_text=evidence) == []
+
+
+def test_multiple_paths_preserve_the_powershell_observable() -> None:
+    powershell = attack_result(1, "T1059.001", 0.60, title="PowerShell")
+    evidence = 'command_line="powershell.exe -File C:\\Temp 2015\\tool.exe -Out C:\\Logs\\out.txt"'
+
+    decision = assess_evidence([powershell], evidence_text=evidence)
+
+    assert decision.status is EvidenceStatus.SUPPORTED
+
+
+def test_url_removal_preserves_following_lsass_text() -> None:
+    lsass = attack_result(1, "T1003.001", 0.60, title="LSASS Memory")
+    evidence = 'command_line="https://example.com/report LSASS memory access"'
+
+    assert evidence_tokens(evidence) == {"lsass", "memory"}
+    decision = assess_evidence([lsass], evidence_text=evidence)
+    assert decision.status is EvidenceStatus.SUPPORTED
+
+
+def test_url_path_fragments_do_not_authorize() -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Adversaries may use tools.",
+    )
+    evidence = 'command_line="https://example.com/Injection/2015"'
+
+    decision = assess_evidence([unrelated], evidence_text=evidence)
+
+    assert decision.status is EvidenceStatus.WEAK
+    assert select_citations([unrelated], decision, evidence_text=evidence) == []
 
 
 def test_generic_numbers_do_not_authorize_evidence() -> None:
@@ -740,6 +796,126 @@ def test_http_attack_id_suffix_matches_the_exact_document(
 
     assert body["evidence_status"] == "supported"
     assert [item["id"] for item in body["results"]] == ["T1003.001"]
+
+
+@pytest.mark.parametrize(
+    ("source", "alert"),
+    [
+        (
+            "normalized",
+            {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "image": "Injection\\2015\\tool.exe",
+            },
+        ),
+        ("sysmon", {"EventID": 1, "Image": "Injection\\run.exe"}),
+        ("json", {"EventID": 1, "Image": ".\\Injection\\payload.exe"}),
+    ],
+)
+def test_http_relative_paths_do_not_authorize(
+    source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Adversaries may use tools.",
+    )
+    client = api_with([unrelated], monkeypatch)
+
+    body = client.post("/retrieve", json={"source": source, "alert": alert}).json()
+
+    assert body["evidence_status"] == "weak"
+    assert body["results"] == []
+
+
+@pytest.mark.parametrize(
+    ("source", "alert"),
+    [
+        (
+            "normalized",
+            {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "command_line": MULTI_PATH_COMMAND,
+            },
+        ),
+        ("sysmon", {"EventID": 1, "CommandLine": MULTI_PATH_COMMAND}),
+        ("json", {"EventID": 1, "CommandLine": MULTI_PATH_COMMAND}),
+    ],
+)
+def test_http_multiple_paths_preserve_powershell(
+    source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    related = attack_result(1, "T1059.001", 0.60, title="PowerShell")
+    client = api_with([related], monkeypatch)
+
+    body = client.post("/retrieve", json={"source": source, "alert": alert}).json()
+
+    assert body["evidence_status"] == "supported"
+    assert [item["id"] for item in body["results"]] == ["T1059.001"]
+
+
+@pytest.mark.parametrize(
+    ("source", "alert"),
+    [
+        (
+            "normalized",
+            {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "command_line": URL_LSASS_COMMAND,
+            },
+        ),
+        ("sysmon", {"EventID": 1, "CommandLine": URL_LSASS_COMMAND}),
+        ("json", {"EventID": 1, "CommandLine": URL_LSASS_COMMAND}),
+    ],
+)
+def test_http_url_preserves_following_lsass_text(
+    source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    related = attack_result(1, "T1003.001", 0.60, title="LSASS Memory")
+    client = api_with([related], monkeypatch)
+
+    body = client.post("/retrieve", json={"source": source, "alert": alert}).json()
+
+    assert body["evidence_status"] == "supported"
+    assert [item["id"] for item in body["results"]] == ["T1003.001"]
+
+
+@pytest.mark.parametrize(
+    ("source", "alert"),
+    [
+        (
+            "normalized",
+            {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "command_line": URL_INJECTION_COMMAND,
+            },
+        ),
+        ("sysmon", {"EventID": 1, "CommandLine": URL_INJECTION_COMMAND}),
+        ("json", {"EventID": 1, "CommandLine": URL_INJECTION_COMMAND}),
+    ],
+)
+def test_http_url_path_fragments_do_not_authorize(
+    source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Adversaries may use tools.",
+    )
+    client = api_with([unrelated], monkeypatch)
+
+    body = client.post("/retrieve", json={"source": source, "alert": alert}).json()
+
+    assert body["evidence_status"] == "weak"
+    assert body["results"] == []
 
 
 @pytest.mark.parametrize(
