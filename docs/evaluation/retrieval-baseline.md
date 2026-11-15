@@ -4,7 +4,7 @@
 | --- | --- |
 | Project | SOC Assistant with RAG and MITRE ATT&CK |
 | Ticket | S3-02 — Assess exact-match / hybrid retrieval |
-| Dependency | S3-01 — dense retrieval (`src/retrieval/dense.py`, commit `7376c0f`) |
+| Dependency | S3-01 — dense retrieval (`src/retrieval/dense.py`), merged into `dev` via [PR #101](https://github.com/nine11-tech/soc-rag-assistant/pull/101) |
 | Deliverable | `docs/evaluation/retrieval-baseline.md` |
 | Experiment | `scripts/retrieval_baseline.py` |
 | Index version | `idx-aad2587e22047acd` (built 2026-10-26) |
@@ -148,8 +148,9 @@ failure of the method.
 The 16 queries repeat 5 Sigma UUIDs because the title and detection forms of the same
 rule are separate smoke queries. Exact and lexical lookups are deterministic on this arm.
 Dense retrieval fails on most opaque ids: `T1059.001` and `T1003.001` are not in the dense
-top 10 at all, and UUIDs are found only when the rule text itself repeats them (2 of 5
-rules, 4 of the 10 UUID queries). The dense-weighted hybrid inherits that weakness; the
+top 10 at all, and **at rank 1** UUIDs are found only when the rule text itself repeats
+them (2 of 5 rules; 4 of the 10 UUID queries have a correct top-1). The dense-weighted
+hybrid inherits that weakness; the
 equal-weight hybrid is partly rescued by lexical but still below the exact lookup.
 
 ### 6.3 Scenario alerts (S3-04 query, 4 judged + SC-05)
