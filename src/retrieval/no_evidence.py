@@ -16,13 +16,17 @@ query. This module therefore requires three things before citing:
 
 Only behavior-bearing alert artifacts participate in the token check: host and
 user identity, event id, destination hostnames, short tokens (< 4 characters),
-Windows/UNC paths, URLs, bare executable names and generic ATT&CK prose are
-excluded. A hostname such as ``MAY-LAB-01``, a path such as
-``C:\\Injection\\2015\\run.exe`` or the word "may"/"tools" therefore cannot
-authorize an unrelated technique. ATT&CK ids keep their suffix as one token
-(``T1003.001`` -> ``t1003_001``), so sibling sub-techniques cannot be confused.
-``supported`` means an ATT&CK source is relevant to the query; it does not
-prove malicious activity or that a rule fired.
+generic prose/tactics and pure numbers are excluded. Paths (including drive
+paths with spaces and forward slashes) are reduced to their executable stem:
+directories such as ``Injection`` or ``2015`` and generic names such as
+``tool.exe`` are dropped, while meaningful process names (``lsass``,
+``powershell``, ``schtasks``...) remain available. A hostname such as
+``MAY-LAB-01``, a path such as ``C:\\Injection\\2015\\run.exe``, the number
+``2015`` or the word "may"/"tools" therefore cannot authorize an unrelated
+technique. ATT&CK ids keep their suffix as one token (``T1003.001`` ->
+``t1003_001``), so sibling sub-techniques cannot be confused. ``supported``
+means an ATT&CK source is relevant to the query; it does not prove malicious
+activity or that a rule fired.
 
 Decision statuses:
 
@@ -74,15 +78,18 @@ DEFAULT_WEAK_SCORE = 0.30
 DEFAULT_SUPPORTED_SCORE = 0.50
 DEFAULT_CITATION_SCORE = 0.35
 
-# Windows paths, UNC paths, URLs and bare executable names are removed before
-# tokenization: a directory such as "Injection" or "2015", or a file name such
-# as "tool.exe", must never authorize a document. ATT&CK ids are normalized to
+# Paths are reduced to their executable stem before tokenization: directory
+# fragments such as "Injection" or "2015" and generic file names such as
+# "tool.exe" can never authorize a document, while meaningful process names
+# (lsass, powershell, schtasks...) are preserved. Drive paths may contain
+# spaces and use backslashes or forward slashes. ATT&CK ids are normalized to
 # a single token with their suffix (T1003.001 -> t1003_001) so T1003.001 and
 # T1003.006 cannot be confused.
 ATTACK_ID_RE = re.compile(r"\bT(\d{4})(?:\.(\d{3}))?\b", re.IGNORECASE)
-WINDOWS_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s\"|]*")
-UNC_PATH_RE = re.compile(r"\\\\[^\s\"|]*")
-URL_RE = re.compile(r"https?://[^\s\"|]+", re.IGNORECASE)
+URL_RE = re.compile(r"https?://[^\n\"|]+", re.IGNORECASE)
+WINDOWS_PATH_RE = re.compile(r"[A-Za-z]:[\\/][^\n\"|]*")
+UNC_PATH_RE = re.compile(r"(?:\\\\|//)[^\n\"|]*")
+RELATIVE_PATH_RE = re.compile(r"(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+")
 FILE_NAME_RE = re.compile(
     r"\b[\w.-]+\.(?:exe|dll|sys|ps1|bat|cmd|js|vbs|scr|com|msi|jar|py)\b",
     re.IGNORECASE,
@@ -109,6 +116,9 @@ _GENERIC_WORDS = (  # noqa: SIM905
     "host hostname user event target image parent command line access granted call "
     "trace network source destination port protocol initiated process processes true "
     "false id mitre attack sigma rule rules registry "
+    "command_line target_image parent_image parent_command_line granted_access "
+    "call_trace event_id destination_hostname destination_port destination_ip "
+    "source_ip source_port source_hostname "
     "public users temp appdata programdata office office16 root query create created "
     "creates creation execution persistence privilege escalation defense evasion "
     "credential discovery lateral movement collection exfiltration impact resource "
@@ -180,10 +190,19 @@ def _validate_thresholds(
         raise ValueError("citation_score must satisfy 0 < citation_score <= supported_score")
 
 
+def _stem(value: str) -> str:
+    """Executable stem of a path or file name (``C:\\x\\LSASS.exe`` -> ``lsass``)."""
+    name = value.rstrip("\\/").replace("\\", "/").rsplit("/", 1)[-1]
+    if "." in name:
+        name = name.rsplit(".", 1)[0]
+    return name
+
+
 def _strip_paths(text: str) -> str:
-    """Remove Windows/UNC paths, URLs and bare executable names."""
-    for pattern in (WINDOWS_PATH_RE, UNC_PATH_RE, URL_RE, FILE_NAME_RE):
-        text = pattern.sub(" ", text)
+    """Replace paths/file names by their stem; drop URLs entirely."""
+    text = URL_RE.sub(" ", text)
+    for pattern in (WINDOWS_PATH_RE, UNC_PATH_RE, RELATIVE_PATH_RE, FILE_NAME_RE):
+        text = pattern.sub(lambda match: f" {_stem(match.group(0))} ", text)
     return text
 
 
@@ -204,7 +223,13 @@ def evidence_tokens(text: str) -> set[str]:
     names, command flags, identifiers, ATT&CK ids) can authorize evidence.
     """
     cleaned = _normalize_attack_ids(_strip_paths(text))
-    return {token for token in TOKEN_RE.findall(cleaned.lower()) if token not in GENERIC_TOKENS}
+    return {
+        token
+        for token in TOKEN_RE.findall(cleaned.lower())
+        if token not in GENERIC_TOKENS
+        # Pure numbers (years, ports, counters) cannot authorize evidence.
+        and any(character.isalpha() for character in token)
+    }
 
 
 def is_supporting_document(result: RetrieveResult, evidence_text: str) -> bool:

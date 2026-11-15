@@ -242,6 +242,56 @@ def test_path_segments_and_file_names_do_not_authorize_evidence() -> None:
     assert select_citations([unrelated], decision, evidence_text=evidence) == []
 
 
+def test_paths_with_spaces_and_forward_slashes_do_not_authorize() -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Published in 2015; adversaries may use tools.",
+    )
+
+    for evidence in (
+        'image="C:\\Temp 2015\\tool.exe"',
+        'image="C:/Injection/2015/run.exe"',
+    ):
+        decision = assess_evidence([unrelated], evidence_text=evidence)
+        assert decision.status is EvidenceStatus.WEAK
+        assert select_citations([unrelated], decision, evidence_text=evidence) == []
+
+
+def test_generic_numbers_do_not_authorize_evidence() -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Technique 2015",
+        snippet="Published in 2015.",
+    )
+
+    decision = assess_evidence([unrelated], evidence_text='command_line="2015"')
+
+    assert evidence_tokens("2015") == set()
+    assert decision.status is EvidenceStatus.WEAK
+    assert select_citations([unrelated], decision, evidence_text="2015") == []
+
+
+def test_meaningful_executable_paths_still_authorize_evidence() -> None:
+    lsass = attack_result(1, "T1003.001", 0.60, title="LSASS Memory")
+    powershell = attack_result(1, "T1059.001", 0.60, title="PowerShell")
+
+    lsass_decision = assess_evidence(
+        [lsass], evidence_text='target_image="C:\\Windows\\System32\\lsass.exe"'
+    )
+    powershell_decision = assess_evidence(
+        [powershell],
+        evidence_text='image="C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"',
+    )
+
+    assert lsass_decision.status is EvidenceStatus.SUPPORTED
+    assert powershell_decision.status is EvidenceStatus.SUPPORTED
+
+
 def test_attack_id_suffixes_are_not_confused() -> None:
     wrong = attack_result(
         1,
@@ -690,6 +740,162 @@ def test_http_attack_id_suffix_matches_the_exact_document(
 
     assert body["evidence_status"] == "supported"
     assert [item["id"] for item in body["results"]] == ["T1003.001"]
+
+
+@pytest.mark.parametrize(
+    ("source", "alert"),
+    [
+        (
+            "normalized",
+            {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "image": "C:\\Temp 2015\\tool.exe",
+            },
+        ),
+        (
+            "sysmon",
+            {"EventID": 1, "Image": "C:/Injection/2015/run.exe"},
+        ),
+        (
+            "json",
+            {"EventID": 1, "Image": "C:/Injection/2015/run.exe"},
+        ),
+    ],
+)
+def test_http_path_fragments_do_not_authorize(
+    source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Published in 2015; adversaries may use tools.",
+    )
+    client = api_with([unrelated], monkeypatch)
+
+    body = client.post("/retrieve", json={"source": source, "alert": alert}).json()
+
+    assert body["evidence_status"] == "weak"
+    assert body["results"] == []
+
+
+@pytest.mark.parametrize(
+    ("source", "alert"),
+    [
+        (
+            "normalized",
+            {
+                "time": "2026-10-20T08:20:00+00:00",
+                "event_id": 10,
+                "target_image": "C:\\Windows\\System32\\lsass.exe",
+            },
+        ),
+        (
+            "sysmon",
+            {"EventID": 10, "TargetImage": "C:\\Windows\\System32\\lsass.exe"},
+        ),
+        (
+            "json",
+            {"EventID": 10, "TargetImage": "C:\\Windows\\System32\\lsass.exe"},
+        ),
+    ],
+)
+def test_http_lsass_path_still_authorizes(
+    source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    related = attack_result(
+        1,
+        "T1003.001",
+        0.60,
+        title="LSASS Memory",
+        snippet="[MITRE ATT&CK] T1003.001 — LSASS Memory",
+    )
+    client = api_with([related], monkeypatch)
+
+    body = client.post("/retrieve", json={"source": source, "alert": alert}).json()
+
+    assert body["evidence_status"] == "supported"
+    assert [item["id"] for item in body["results"]] == ["T1003.001"]
+
+
+@pytest.mark.parametrize(
+    ("source", "alert"),
+    [
+        (
+            "normalized",
+            {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            },
+        ),
+        (
+            "sysmon",
+            {
+                "EventID": 1,
+                "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            },
+        ),
+        (
+            "json",
+            {
+                "EventID": 1,
+                "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            },
+        ),
+    ],
+)
+def test_http_powershell_path_still_authorizes(
+    source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    related = attack_result(
+        1,
+        "T1059.001",
+        0.60,
+        title="PowerShell",
+        snippet="[MITRE ATT&CK] T1059.001 — PowerShell",
+    )
+    client = api_with([related], monkeypatch)
+
+    body = client.post("/retrieve", json={"source": source, "alert": alert}).json()
+
+    assert body["evidence_status"] == "supported"
+    assert [item["id"] for item in body["results"]] == ["T1059.001"]
+
+
+@pytest.mark.parametrize(
+    ("source", "alert"),
+    [
+        (
+            "normalized",
+            {
+                "time": "2026-10-20T08:10:00+00:00",
+                "event_id": 1,
+                "command_line": "2015",
+            },
+        ),
+        ("sysmon", {"EventID": 1, "CommandLine": "2015"}),
+        ("json", {"EventID": 1, "CommandLine": "2015"}),
+    ],
+)
+def test_http_generic_number_does_not_authorize(
+    source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Technique 2015",
+        snippet="Published in 2015.",
+    )
+    client = api_with([unrelated], monkeypatch)
+
+    body = client.post("/retrieve", json={"source": source, "alert": alert}).json()
+
+    assert body["evidence_status"] == "weak"
+    assert body["results"] == []
 
 
 def test_fake_retriever_response_keeps_its_contract(monkeypatch: pytest.MonkeyPatch) -> None:
