@@ -10,7 +10,16 @@ query. This module therefore requires three things before citing:
 2. at least one result is an ATT&CK technique, not an unevaluated Sigma rule
    (Sigma evaluation is not available yet, so a rule is never support);
 3. that ATT&CK document shares a distinctive token with the alert/query text
-   (title or snippet), which is the conservative replacement for a reranker.
+   in its **title**, or shares an identifier-like token (one containing a
+   digit) anywhere in the document. Description prose cannot authorize a
+   citation; this is the conservative replacement for a reranker.
+
+Only behavior-bearing alert artifacts participate in the token check: host and
+user identity, event id, short tokens (< 4 characters), Windows path segments
+and generic ATT&CK prose are excluded. A hostname such as ``MAY-LAB-01`` or a
+path such as ``C:\\Users\\Public\\upd.exe`` therefore cannot authorize an
+unrelated technique. ``supported`` means an ATT&CK source is relevant to the
+query; it does not prove malicious activity or that a rule fired.
 
 Decision statuses:
 
@@ -66,7 +75,9 @@ DEFAULT_CITATION_SCORE = 0.35
 # Paths and Windows vocabulary are filtered so that only distinctive values
 # (lsass, schtasks, svcctl, powershell, 0x1010, a rule id...) can link a
 # retrieved document to the query.
-TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
+# Four characters minimum: short particles, hostname labels such as "may" from
+# MAY-LAB-01 and path fragments such as "exe" cannot authorize evidence.
+TOKEN_RE = re.compile(r"[a-z0-9]{4,}")
 # Compact word list: one token per literal would be several hundred lines.
 _GENERIC_WORDS = (  # noqa: SIM905
     "about above after again against all also and any are as at been before being "
@@ -77,13 +88,22 @@ _GENERIC_WORDS = (  # noqa: SIM905
     "so some such than that the their theirs them themselves then there these they "
     "this those through to too under until up very was we were what when where "
     "which while who whom why will with you your yours yourself yourselves "
+    "may might must shall would "
     "adversaries adversary malicious content behavior behaviors behaviour "
     "behaviours technique techniques method methods using used use case cases "
     "include includes including associated detect detection data value key name "
     "type path file files exe dll windows system system32 program microsoft local "
-    "host user event target image parent command line access granted call trace "
-    "network source destination port protocol initiated process processes true "
-    "false id mitre attack sigma rule rules registry"
+    "host hostname user event target image parent command line access granted call "
+    "trace network source destination port protocol initiated process processes true "
+    "false id mitre attack sigma rule rules registry "
+    "public users temp appdata programdata office office16 root query create created "
+    "creates creation execution persistence privilege escalation defense evasion "
+    "credential discovery lateral movement collection exfiltration impact resource "
+    "development tool tools test tests sample samples update updates updater install "
+    "installer setup agent driver service services diagnostic payload payloads script "
+    "scripts module modules library libraries binary binaries helper helpers loader "
+    "loaders runner runners monitor monitors manager managers console backup backups "
+    "database databases server servers client clients"
 ).split()
 GENERIC_TOKENS = frozenset(_GENERIC_WORDS)
 
@@ -148,12 +168,17 @@ def _validate_thresholds(
 
 
 def evidence_tokens(text: str) -> set[str]:
-    """Distinctive lowercase tokens; generic alert/ATT&CK vocabulary is dropped."""
+    """Distinctive lowercase tokens (4+ characters, no generic vocabulary)."""
     return {token for token in TOKEN_RE.findall(text.lower()) if token not in GENERIC_TOKENS}
 
 
 def is_supporting_document(result: RetrieveResult, evidence_text: str) -> bool:
     """Whether one ATT&CK document is tied to the alert/query by a shared token.
+
+    Relevance uses the document **title**, or an identifier-like token (one
+    containing a digit) anywhere in the document. Free prose in the description
+    cannot authorize a citation: a hostname ``MAY-LAB-01`` or a path segment
+    such as ``tool`` must not match the word "may" or "tools" in unrelated text.
 
     Sigma rules always return ``False``: a rule title or a verification status
     does not mean the rule fired on this alert. Until rule evaluation exists,
@@ -164,8 +189,14 @@ def is_supporting_document(result: RetrieveResult, evidence_text: str) -> bool:
     query_tokens = evidence_tokens(evidence_text)
     if not query_tokens:
         return False
+    title_tokens = evidence_tokens(result.title)
+    if query_tokens & title_tokens:
+        return True
     document_tokens = evidence_tokens(f"{result.title} {result.snippet}")
-    return bool(query_tokens & document_tokens)
+    identifier_tokens = {
+        token for token in query_tokens if any(character.isdigit() for character in token)
+    }
+    return bool(identifier_tokens & document_tokens)
 
 
 def assess_evidence(

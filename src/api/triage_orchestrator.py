@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ingestion.models import NormalizedAlert
-from ingestion.query_builder import QueryArtifact, build_retrieval_query
+from ingestion.query_builder import ArtifactKind, QueryArtifact, build_retrieval_query
 from ingestion.query_builder import _render as render_artifact
 from ingestion.sysmon import parse_sysmon_event
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
@@ -110,6 +110,25 @@ def fit_query(artifacts: Sequence[QueryArtifact], max_chars: int) -> tuple[str, 
     return QUERY_SEPARATOR.join(parts), tuple(omitted)
 
 
+# Only behavior-bearing artifacts may authorize an ATT&CK citation. Host/user
+# identity and event id are excluded so a hostname cannot match prose by accident.
+EVIDENCE_KINDS = frozenset(
+    {
+        ArtifactKind.PROCESS,
+        ArtifactKind.COMMAND,
+        ArtifactKind.ACCESS,
+        ArtifactKind.NETWORK,
+    }
+)
+
+
+def behavior_evidence_text(artifacts: Sequence[QueryArtifact]) -> str:
+    """Rendered behavior artifacts used by the S3-06 relevance check."""
+    return QUERY_SEPARATOR.join(
+        render_artifact(artifact) for artifact in artifacts if artifact.kind in EVIDENCE_KINDS
+    )
+
+
 def triage(
     payload: Mapping[str, Any],
     source: TriageSource,
@@ -124,7 +143,9 @@ def triage(
 
     retrieved = list(retriever.retrieve(query_text, top_k, list(sources))) if query_text else []
     results, evidence = apply_evidence_gate(
-        retrieved, retriever.score_semantics, evidence_text=query_text
+        retrieved,
+        retriever.score_semantics,
+        evidence_text=behavior_evidence_text(query.artifacts),
     )
     techniques = tuple(
         CandidateTechnique(mitre_id=r.id, mitre_name=r.title, score=r.score, description=r.snippet)

@@ -16,7 +16,8 @@ from pydantic import ValidationError
 from api import main
 from api.retriever import FakeRetriever
 from api.schemas import RetrieveResponse, RetrieveResult
-from api.triage_orchestrator import EVIDENCE_LIMITATION, triage
+from api.triage_orchestrator import EVIDENCE_LIMITATION, behavior_evidence_text, triage
+from ingestion.query_builder import ArtifactKind, QueryArtifact
 from retrieval.dense import DenseRetriever
 from retrieval.no_evidence import (
     DEFAULT_CITATION_SCORE,
@@ -44,6 +45,11 @@ LSASS_ALERT: dict[str, Any] = {
     "event_id": 10,
     "target_image": "C:\\Windows\\System32\\lsass.exe",
     "granted_access": "0x1010",
+}
+MAY_HOST_ALERT: dict[str, Any] = {
+    **LSASS_ALERT,
+    "image": "C:\\Temp\\tool.exe",
+    "host": "MAY-LAB-01",
 }
 SC05_ALERT: dict[str, Any] = {
     "time": "2026-10-20T08:10:00+00:00",
@@ -179,6 +185,65 @@ def test_high_score_without_a_relevant_attack_document_is_weak() -> None:
     assert select_citations([unrelated], decision, evidence_text=evidence) == []
 
 
+def test_hostname_and_path_tokens_do_not_authorize_evidence() -> None:
+    """MAY-LAB-01 / tool.exe must not match "may" or "tools" in prose."""
+    unrelated = attack_result(
+        1,
+        "T1546.012",
+        0.60,
+        title="Image File Execution Options Injection",
+        snippet="Adversaries may use tools and debuggers to load content.",
+    )
+    evidence = 'host="MAY-LAB-01" | image="C:\\Users\\Public\\upd.exe" | event_id=10'
+
+    decision = assess_evidence([unrelated], evidence_text=evidence)
+
+    assert decision.status is EvidenceStatus.WEAK
+    assert decision.reason == UNSUPPORTED_RESULTS_REASON
+    assert select_citations([unrelated], decision, evidence_text=evidence) == []
+
+
+def test_specific_observable_still_authorizes_evidence() -> None:
+    related = attack_result(1, "T1003.001", 0.60, title="LSASS Memory")
+    evidence = 'target_image="C:\\Windows\\System32\\lsass.exe"'
+
+    decision = assess_evidence([related], evidence_text=evidence)
+
+    assert decision.status is EvidenceStatus.SUPPORTED
+    assert [item.id for item in select_citations([related], decision, evidence_text=evidence)] == [
+        "T1003.001"
+    ]
+
+
+def test_identifier_token_in_the_document_still_authorizes_evidence() -> None:
+    related = attack_result(
+        1,
+        "T1003.001",
+        0.60,
+        title="LSASS Memory",
+        snippet="Access mask 0x1010 is discussed in this source.",
+    )
+    evidence = 'granted_access="0x1010"'
+
+    decision = assess_evidence([related], evidence_text=evidence)
+
+    assert decision.status is EvidenceStatus.SUPPORTED
+
+
+def test_identity_and_event_artifacts_are_excluded_from_evidence() -> None:
+    artifacts = (
+        QueryArtifact("host", ArtifactKind.IDENTITY, "MAY-LAB-01"),
+        QueryArtifact("user", ArtifactKind.IDENTITY, "CORP\\analyst"),
+        QueryArtifact("event_id", ArtifactKind.EVENT, 10),
+        QueryArtifact("target_image", ArtifactKind.PROCESS, "C:\\Windows\\System32\\lsass.exe"),
+    )
+
+    text = behavior_evidence_text(artifacts)
+
+    assert "MAY-LAB-01" not in text and "event_id" not in text
+    assert "lsass" in text
+
+
 def test_sigma_never_supports_a_decision_or_gets_cited() -> None:
     sigma = sigma_result(
         1, "ca2092a1-c273-4878-9b4b-0d60115bf5ea", 0.90, "Suspicious Encoded PowerShell"
@@ -309,6 +374,21 @@ def test_high_scoring_but_irrelevant_attack_abstains() -> None:
 
 
 @requires_index
+def test_high_scoring_unrelated_attack_with_hostname_abstains() -> None:
+    """Regression: MAY-LAB-01 alone must not turn an unrelated hit into support."""
+    retriever = DenseRetriever.from_active_index()
+
+    result = triage(MAY_HOST_ALERT, "normalized", retriever)
+
+    assert result.evidence is not None
+    assert result.evidence.top_score is not None
+    assert result.evidence.top_score >= DEFAULT_SUPPORTED_SCORE
+    assert result.evidence.status is EvidenceStatus.WEAK
+    assert result.evidence.reason == UNSUPPORTED_RESULTS_REASON
+    assert result.results == () and result.candidate_techniques == ()
+
+
+@requires_index
 def test_high_scoring_sigma_alert_abstains() -> None:
     """An encoded-PowerShell alert raises a Sigma rule above 0.50, not evidence."""
     retriever = DenseRetriever.from_active_index()
@@ -365,7 +445,7 @@ def test_http_high_scoring_unsupported_alerts_abstain(
     monkeypatch.setattr(main, "retriever", DenseRetriever.from_active_index())
     client = TestClient(main.app)
 
-    for alert in (LSASS_ALERT, ENCODED_PS_ALERT):
+    for alert in (LSASS_ALERT, MAY_HOST_ALERT, ENCODED_PS_ALERT):
         response = client.post(
             "/retrieve",
             json={"source": "normalized", "alert": alert, "top_k": 5},
