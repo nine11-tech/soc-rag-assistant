@@ -4,7 +4,9 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 ## État du projet
 
-**Sprint 2 — préparation des données / fondation de la base de connaissances.** Le dépôt conserve le cadrage de Sprint 1, ajoute le schéma Pydantic d'alerte normalisée et son parseur Sysmon (`S2-03`/`S2-04`), ainsi qu'une ADR, un manifeste versionné des sources et un normaliseur hors ligne du corpus ATT&CK Enterprise en JSONL (`S2-01`/`S2-02`/`S2-06`), le contrat de découpage et de métadonnées (`S2-10`), puis un index de connaissances ChromaDB avec embeddings MiniLM locaux et smoke tests de récupération (`S2-11`).
+**Sprint 3 — retrieval and triage without an LLM are complete.** Local dense retrieval is available through `RETRIEVER=dense` after building an active index. Report generation and Docker Compose still use the fake engine by default. Recall and latency measurements on the 20 benchmark cases require reviewed document relevance judgments and a multi-event adapter; this campaign is tracked in S5-11 (#52). Older sections below describe earlier stages of the project.
+
+**Sprint 2 — data foundation.** The repository contains the normalized alert schema and Sysmon parser (`S2-03`/`S2-04`), source manifest and ATT&CK normalizer (`S2-01`/`S2-02`/`S2-06`), chunking contract (`S2-10`), and local ChromaDB index with smoke tests (`S2-11`).
 
 **Pipeline de données (dataset v2) :** les sources brutes sont téléchargées et vérifiées par `scripts/fetch_sources.py` sous `data/sources/`, normalisées en JSONL (`python -m knowledge_base`, `python -m knowledge_base.sigma`), découpées en chunks ATT&CK/Sigma (`data/chunks/`) puis indexées dans ChromaDB versionné (`data/index/`). Le pointeur `ACTIVE.json` est **généré localement** par le build et n'est jamais versionné : sur un clone neuf, exécuter `python scripts/fetch_sources.py`, `python -m knowledge_base`, `python -m knowledge_base.sigma` puis `python -m knowledge_base.indexing` avant qu'un index actif n'existe. Au 2026-10-26 : 706 records ATT&CK, 5 règles Sigma `full`, 2 035 chunks/vecteurs et 16/16 smoke tests. Voir [le plan de migration](docs/architecture/dataset-layout-migration.md) et [le rapport](docs/architecture/dataset-migration-report.md).
 
@@ -38,12 +40,12 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/analyze `
 
 # 5. Lancer les tests et les contrôles qualité (versions épinglées dans pyproject.toml)
 pytest -v
-ruff check src tests
+ruff check src tests scripts
 ruff format --check
 mypy src tests
 ```
 
-Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (alerte → rapport d'incident `{fr, en}`), `POST /chat` (question sur un rapport) et `POST /retrieve` (recherche de documents ATT&CK / Sigma liés à une alerte ou à un texte ; retriever factice `RETRIEVER=fake` sur un petit corpus fixe, en attendant S3-01). Aucune autre route : l'API n'a aucun outil d'action SOC et chaque recommandation exige la validation d'un analyste.
+Endpoints: `GET /health`, `GET /version`, `POST /analyze` (alert to `{fr, en}` incident report), `POST /chat` (question about a report), and `POST /retrieve` (ATT&CK / Sigma search; `RETRIEVER=fake` by default, or `RETRIEVER=dense` with an active local index). The API has no SOC action tools, and every recommendation requires analyst approval.
 
 **Le contrat complet** — champs, limites, codes d'erreur, règles FR/EN, règles de sécurité, exemples réels et `POST /retrieve` — est dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md) (v0.2, brouillon en attente d'approbation SecOps / ML / Développement). Ses exemples sont générés par `python scripts/contract_examples.py --write` et vérifiés par `tests/contracts/test_triage_api_doc.py`.
 
@@ -86,6 +88,37 @@ Utilisation :
 5. L'interface est affichée dans une seule langue à la fois (FR ou EN). La barre d'état en bas indique honnêtement ce qui est simulé : « Pipeline : simulé · Corpus ATT&CK : non chargé · Sigma : non chargé ».
 
 `.streamlit/config.toml` désactive l'envoi de statistiques d'usage à Streamlit, n'écoute que sur `127.0.0.1` (pas d'accès depuis le réseau) et limite les fichiers importés à 1 Mo.
+
+### Lancer avec Docker (fresh clone)
+
+L'API et l'interface tournent dans une seule image (`Dockerfile`) lancée deux fois par `compose.yaml`. Prérequis : Docker avec **Docker Compose 2.24 ou plus récent** (nécessaire pour `env_file` avec `required: false`) ; vérifier avec `docker compose version`. Détails et choix : [`infra/README.md`](infra/README.md).
+
+```powershell
+# 1. Cloner le dépôt
+git clone https://github.com/nine11-tech/soc-rag-assistant.git
+cd soc-rag-assistant
+
+# 2. Créer le fichier de configuration local (valeurs sûres, aucun secret)
+Copy-Item .env.example .env          # Linux / macOS : cp .env.example .env
+
+# 3. Construire et démarrer ; --wait attend que les deux contrôles de santé passent
+docker compose up -d --build --wait
+docker compose ps                    # api et ui doivent être "healthy"
+
+# 4. Vérifier la santé
+Invoke-RestMethod http://127.0.0.1:8000/health          # {"status": "ok"}
+Invoke-RestMethod http://127.0.0.1:8501/_stcore/health  # ok
+# Linux / macOS : curl -fsS http://127.0.0.1:8000/health ; curl -fsS http://127.0.0.1:8501/_stcore/health
+
+# 5. Ouvrir l'interface http://127.0.0.1:8501 et la documentation de l'API http://127.0.0.1:8000/docs
+
+# 6. Arrêter et tout supprimer (conteneurs, réseau, volumes)
+docker compose down -v
+```
+
+In Compose, the UI calls the API at `API_URL=http://api:8000`; ports are published only on `127.0.0.1`. ChromaDB runs **inside** the Python process ([ADR-002](docs/decisions/ADR-002-vector-store.md)), without a separate service. Compose defaults to `RETRIEVER=fake` and does not mount `data/index`. Local `RETRIEVER=dense` requires an active index; using it in Compose needs additional configuration. GitHub Actions runs Compose and sends a sample alert to `POST /analyze` for a smoke test. Quality and secret checks run in `.github/workflows/checks.yml`; see [`infra/README.md`](infra/README.md) for the equivalent local commands.
+
+**Windows sans virtualisation.** Si la virtualisation est désactivée dans le BIOS, ni Docker Desktop ni WSL2 ne peuvent fonctionner. Utiliser alors la méthode avec l'environnement virtuel ci-dessus (même code, mêmes ports) ; la preuve que l'image démarre est donnée par le workflow GitHub Actions. Les tests `tests/test_docker_files.py` vérifient les fichiers Docker sans Docker.
 
 ### Évolutions du contrat de rapport (Report contract changes)
 
@@ -143,12 +176,16 @@ La matrice par personne est maintenue dans [parties-prenantes-et-roles.md](docs/
   factices (équipe Integration & Dev).
 - ChromaDB persistant local pour l'index vectoriel versionné, avec embeddings MiniLM via ONNX (`all-MiniLM-L6-v2`) — implémenté et documenté dans [ADR-002](docs/decisions/ADR-002-vector-store.md). Qdrant reste l'alternative de mise à l'échelle.
 - MITRE ATT&CK Enterprise et Sigma comme corpus de référence.
-- Docker comme livrable futur obligatoire ; aucun `Dockerfile` n'est créé avant une fonctionnalité concrète.
+- Docker et Docker Compose : une image partagée API + interface (`Dockerfile`, `compose.yaml`, S6-01/S6-02) ;
+  voir « Lancer avec Docker » et [`infra/README.md`](infra/README.md).
 
 ## Conventions de développement futures
 
 - Environnement cible : Ubuntu 24.04 ou WSL2 ARM64. Épingler les versions et documenter les commandes reproductibles avant toute installation.
-- Travailler sur une branche `feature/<sujet>` ; ouvrir une Pull Request vers `main` ; demander une revue par un pair avant fusion.
+- Travailler sur une branche créée depuis `dev` et nommée d'après le ticket (`feat/S2-13-ci`, `fix/…`, `test/…`, `docs/…`) ; ouvrir une Pull Request vers `dev` (jamais vers `main`, sauf la PR de livraison `dev` → `main`), avec tous les identifiants de ticket dans le titre et la liste de contrôle de [`.github/pull_request_template.md`](.github/pull_request_template.md) ; demander une revue par un pair avant fusion.
+- Les contrôles `quality`, `secret-scan` et `compose-health` doivent être verts avant la fusion (détails : [`infra/README.md`](infra/README.md), section « Intégration continue »).
+- « Closes #… » ne ferme une issue qu'à la fusion dans `main` (branche par défaut) : fermer les issues à la main après la fusion dans `dev`.
+- Aucune ligne `Co-Authored-By` ni « Generated with » dans les commits, les PR ou les fichiers.
 - Préférer de petits commits cohérents et descriptifs ; ne jamais réécrire l'historique partagé sans accord explicite.
 - Ne jamais versionner secrets, fichiers `.env`, jetons, identifiants, télémétrie sensible ou jeux de données privés.
 - Les alertes d'exemple doivent être publiques, synthétiques et assainies.

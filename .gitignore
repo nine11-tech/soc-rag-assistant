@@ -9,6 +9,16 @@
 *.pfx
 credentials*.json
 *token*
+# ...but never hide source code whose name contains "token" (e.g. tokens.py, S2-13).
+!*token*.py
+id_rsa*
+id_ed25519*
+.netrc
+.pypirc
+
+# Secret-scan reports (gitleaks, SARIF): local output, never committed (S2-13)
+gitleaks-report*.json
+*.sarif
 
 # Python
 __pycache__/
@@ -39,6 +49,17 @@ artifacts/
 chroma/
 qdrant_storage/
 
+# Models and local vector stores outside data/index (MiniLM ONNX archive,
+# ChromaDB SQLite files, other model weights) and download caches (S2-13)
+*.onnx
+onnx.tar.gz
+*.safetensors
+*.pt
+*.bin
+*.sqlite3
+/models/
+.cache/
+
 # Dataset layout v2: raw sources and generated artifacts stay out of Git
 data/sources/**/*.json
 data/sources/**/*.yml
@@ -59,5 +80,6 @@ data/index/**
 
 # Claude Code personal context (not shared)
 CLAUDE.local.md
+.claude/settings.local.json
 
 !data/benchmark/*.jsonl

@@ -1,0 +1,67 @@
+# Proves the Docker Compose stack starts, is healthy and answers one real
+# analysis (S6-01 #56, S6-02 #57; smoke step S2-13 #13).
+# Tests, lint, types and the secret scan are in checks.yml (S2-13, #13).
+name: docker-compose
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show Docker Compose version
+        run: docker compose version
+
+      - name: Fresh-clone configuration
+        run: cp .env.example .env
+
+      - name: Check compose.yaml
+        run: docker compose config --quiet
+
+      - name: Build and start (waits for the health checks)
+        run: docker compose up -d --build --wait --wait-timeout 120
+
+      - name: Call the health endpoints from the host
+        run: |
+          docker compose ps
+          curl -fsS http://127.0.0.1:8000/health
+          echo
+          curl -fsS http://127.0.0.1:8501/_stcore/health
+          echo
+
+      # Smoke test (S2-13): one real POST /analyze through the running stack.
+      # The sample file is already a full request body (source, language, alert).
+      # Pass: HTTP 200, at least one recommendation, and every recommendation
+      # still requires analyst approval.
+      - name: Smoke test - analyze one sample alert
+        run: |
+          status=$(curl -sS -o "$RUNNER_TEMP/report.json" -w '%{http_code}' \
+            -X POST http://127.0.0.1:8000/analyze \
+            -H 'Content-Type: application/json' \
+            --data-binary @data/samples/sysmon_suspicious_powershell.json)
+          echo "HTTP $status"
+          test "$status" = "200"
+          jq -e '(.recommendations | length > 0)
+            and all(.recommendations[]; .requires_analyst_approval == true)' \
+            "$RUNNER_TEMP/report.json"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop and remove everything
+        if: always()
+        run: docker compose down -v

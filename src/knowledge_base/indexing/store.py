@@ -158,6 +158,7 @@ class ChromaIndex:
         embedding_model: str,
         chunk_schema_version: str,
         embedding_dimension: int,
+        must_exist: bool = False,
     ) -> None:
         try:
             import chromadb
@@ -172,18 +173,27 @@ class ChromaIndex:
                 settings=Settings(anonymized_telemetry=False),
             )
             self._client = client
-            self._collection = client.get_or_create_collection(
-                name=collection_name,
-                embedding_function=None,
-                configuration={"hnsw": {"space": "cosine"}},
-                metadata={
-                    "index_version": index_version,
-                    "embedding_model": embedding_model,
-                    "chunk_schema_version": chunk_schema_version,
-                    "embedding_dimension": embedding_dimension,
-                    "distance": "cosine",
-                },
-            )
+            if must_exist:
+                # Read-only path: never create a collection on the fly. A
+                # missing collection is a broken pointer/manifest, not an
+                # empty index that silently answers every query with no hit.
+                self._collection = client.get_collection(
+                    name=collection_name,
+                    embedding_function=None,
+                )
+            else:
+                self._collection = client.get_or_create_collection(
+                    name=collection_name,
+                    embedding_function=None,
+                    configuration={"hnsw": {"space": "cosine"}},
+                    metadata={
+                        "index_version": index_version,
+                        "embedding_model": embedding_model,
+                        "chunk_schema_version": chunk_schema_version,
+                        "embedding_dimension": embedding_dimension,
+                        "distance": "cosine",
+                    },
+                )
         except Exception as exc:  # chromadb raises several backend-specific errors
             raise StoreError(
                 f"Cannot open ChromaDB collection {collection_name!r} at {path}: {exc}"
@@ -192,6 +202,17 @@ class ChromaIndex:
     @property
     def collection_name(self) -> str:
         return self._collection_name
+
+    @property
+    def metadata(self) -> dict[str, Any]:
+        """Collection metadata written by the build (read-only view)."""
+        return dict(self._collection.metadata or {})
+
+    @property
+    def configuration(self) -> dict[str, Any]:
+        """Collection configuration (HNSW distance space and options)."""
+        value = self._collection.configuration
+        return dict(value) if isinstance(value, dict) else {}
 
     def count(self) -> int:
         return int(self._collection.count())

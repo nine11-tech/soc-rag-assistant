@@ -1,9 +1,10 @@
 """Knowledge search engines for POST /retrieve (S3-07).
 
-The API only talks to the `Retriever` interface. Today we use FakeRetriever:
-keyword matching on the small fixed corpus of fake_corpus.py, no vector DB.
-Later, the real retriever of the data team (S3-01, src/retrieval/dense.py)
-will implement the same `retrieve()` method and the API will not change.
+The API only talks to the `Retriever` interface. The default FakeRetriever
+does keyword matching on the small fixed corpus of fake_corpus.py, with no
+vector DB. The real dense retriever of the data team (S3-01,
+src/retrieval/dense.py) implements the same `retrieve()` method and is selected
+with `RETRIEVER=dense`; the API does not change.
 
 Safety: the query (or the alert) is untrusted data. It is only lowercased
 and searched for keywords; it is never executed or followed as instructions.
@@ -12,12 +13,14 @@ and searched for keywords; it is never executed or followed as instructions.
 import os
 from typing import Any
 
-from . import fake_corpus, normalized
+from . import fake_corpus
 from .schemas import RetrieveResult, attack_link
 from .settings import get_settings
 
-# Alert fields used to build the search text, in this order (fake version of
-# the S3-04 query builder). Only plain values are used, never nested objects.
+# Flat Sysmon / free JSON alert fields used to build the search text, in this
+# order. Only plain values are used, never nested objects. A normalized alert
+# (S2-03) does not use this: it goes through triage_orchestrator.py and the
+# S3-04 query builder (src/ingestion/query_builder.py).
 QUERY_FIELDS = [
     "Image",
     "CommandLine",
@@ -31,37 +34,21 @@ QUERY_FIELDS = [
     "DestinationPort",
     "DestinationHostname",
 ]
-# The same idea for a normalized alert (S2-03), with its own field names.
-NORMALIZED_QUERY_FIELDS = [
-    "image",
-    "command_line",
-    "parent_image",
-    "network.destination_ip",
-    "network.destination_port",
-    "network.destination_hostname",
-]
 
 
-def build_query_from_alert(alert: dict[str, Any], source: str = "sysmon") -> str:
-    """'Field: value | Field: value' from the alert, cut at MAX_QUERY_CHARS.
+def build_query_from_alert(alert: dict[str, Any]) -> str:
+    """'Field: value | Field: value' from a flat sysmon/json alert, cut at MAX_QUERY_CHARS.
 
     Explainable on purpose: query_used shows exactly what was searched, with
     the field names the alert really used. A missing field is skipped (never
     invented); an alert with none of these fields gives an empty text, so
     nothing is searched.
     """
-    if source == "normalized":
-        values = dict(normalized.present_fields(alert))
-        names = NORMALIZED_QUERY_FIELDS
-    else:
-        values = {
-            str(key).lower(): value for key, value in alert.items()
-        }  # case-insensitive, like the pipeline
-        names = QUERY_FIELDS
-
+    # case-insensitive, like the pipeline
+    values = {str(key).lower(): value for key, value in alert.items()}
     parts = []
-    for name in names:
-        value = values.get(name if source == "normalized" else name.lower())
+    for name in QUERY_FIELDS:
+        value = values.get(name.lower())
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             continue  # missing, null, list, object...: not searched
         text = str(value).strip()
@@ -70,11 +57,18 @@ def build_query_from_alert(alert: dict[str, Any], source: str = "sysmon") -> str
     return " | ".join(parts)[: get_settings().max_query_chars]
 
 
+def _spellings(keyword: fake_corpus.Keyword) -> tuple[str, ...]:
+    return keyword if isinstance(keyword, tuple) else (keyword,)
+
+
 class Retriever:
     """Interface every retriever must follow."""
 
     corpus_version: str
     attack_version: str | None
+    # Name of the scoring scale, used by S3-06 to choose a relevance threshold.
+    # "unknown" means the scores have no documented/calibrated scale yet.
+    score_semantics: str = "unknown"
 
     def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
         """The best `top_k` documents of the given `sources`, best first (rank 1)."""
@@ -93,6 +87,7 @@ class FakeRetriever(Retriever):
 
     corpus_version = fake_corpus.CORPUS_VERSION
     attack_version = fake_corpus.ATTACK_VERSION
+    score_semantics = "keyword_fraction"
 
     def __init__(self) -> None:
         # ATT&CK only: the fake corpus has no Sigma rule, so a "sigma" search finds nothing.
@@ -109,8 +104,12 @@ class FakeRetriever(Retriever):
         ]
 
     @staticmethod
-    def score(text: str, keywords: dict[str, int]) -> float:
-        found = sum(weight for keyword, weight in keywords.items() if keyword in text)
+    def score(text: str, keywords: dict[fake_corpus.Keyword, int]) -> float:
+        found = sum(
+            weight
+            for keyword, weight in keywords.items()
+            if any(spelling in text for spelling in _spellings(keyword))
+        )
         return round(found / sum(keywords.values()), 2)
 
     def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
@@ -146,8 +145,16 @@ class FakeRetriever(Retriever):
 
 
 def get_retriever() -> Retriever:
-    """Pick the retriever from the RETRIEVER environment variable (default: fake)."""
+    """Pick the retriever from the RETRIEVER environment variable (default: fake).
+
+    "dense" opens the local index pointed to by data/index/ACTIVE.json. It is
+    imported lazily so the fake engine does not load ChromaDB or the model.
+    """
     name = os.getenv("RETRIEVER", "fake").strip().lower()
     if name == "fake":
         return FakeRetriever()
-    raise ValueError(f"Unknown RETRIEVER value: {name!r} (only 'fake' is available)")
+    if name == "dense":
+        from retrieval.dense import DenseRetriever
+
+        return DenseRetriever.from_active_index()
+    raise ValueError(f"Unknown RETRIEVER value: {name!r} (available: 'fake', 'dense')")

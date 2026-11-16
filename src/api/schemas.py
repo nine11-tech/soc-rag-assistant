@@ -203,6 +203,7 @@ class ChatResponse(BaseModel):
 MAX_TOP_K = 20
 DEFAULT_TOP_K = 5
 ALL_SOURCES: list[Literal["attack", "sigma"]] = ["attack", "sigma"]
+EvidenceStatus = Literal["supported", "weak", "none"]
 
 
 class RetrieveRequest(BaseModel):
@@ -302,6 +303,41 @@ class RetrieveResponse(BaseModel):
     # ATT&CK version of the indexed corpus ("20.0" for the S2-06 export); None for the fake corpus.
     attack_version: str | None = None
     results: list[RetrieveResult]
+    omitted_artifacts: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Normalized alert fields omitted by whole-artifact query fitting (names only). "
+            "Empty for text queries and sysmon/json alerts; does not report their truncation."
+        ),
+    )
+    # Set only by a retriever with a calibrated score scale (S3-06). Omitted
+    # from the HTTP response when None, so the fake retriever's format is unchanged.
+    evidence_status: EvidenceStatus | None = Field(
+        default=None,
+        description=(
+            "Evidence gate outcome: 'supported' citations are allowed; 'weak' and "
+            "'none' return no results and an abstention_reason. None = not assessed."
+        ),
+    )
+    abstention_reason: BilingualText | None = Field(
+        default=None,
+        description="Bilingual explanation when evidence_status is 'weak' or 'none'.",
+    )
+
+    @model_validator(mode="after")
+    def controlled_evidence(self) -> "RetrieveResponse":
+        """A weak/none answer can never carry citations; a supported one must."""
+        if self.evidence_status in ("weak", "none"):
+            if self.results:
+                raise ValueError("weak or none evidence must not return citations")
+            if self.abstention_reason is None:
+                raise ValueError("weak or none evidence needs an abstention_reason")
+        elif self.evidence_status == "supported":
+            if not self.results:
+                raise ValueError("supported evidence must return at least one citation")
+            if self.abstention_reason is not None:
+                raise ValueError("supported evidence has no abstention_reason")
+        return self
 
     @model_validator(mode="after")
     def ranked_best_first(self) -> "RetrieveResponse":

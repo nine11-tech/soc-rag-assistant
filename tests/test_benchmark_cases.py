@@ -39,6 +39,14 @@ def test_manifest_has_twenty_balanced_cases() -> None:
     assert {row["source_type"] for row in ROWS} == {"synthetic"}
 
 
+def test_manifest_rows_have_no_extra_or_missing_columns() -> None:
+    for row in ROWS:
+        assert None not in row, f"Unexpected CSV fields in {row['id']}"
+        assert all(value is not None for value in row.values()), (
+            f"Missing CSV fields in {row['id']}"
+        )
+
+
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
 def test_alert_events_are_ingestible(row: dict[str, str]) -> None:
     value: Any = json.loads((ROOT / row["alert_file"]).read_text(encoding="utf-8"))

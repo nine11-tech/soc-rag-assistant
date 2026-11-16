@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "disable_existing_loggers": false,
+  "formatters": {"trace_json": {"format": "%(message)s"}},
+  "handlers": {
+    "trace_console": {
+      "class": "logging.StreamHandler",
+      "formatter": "trace_json",
+      "stream": "ext://sys.stdout"
+    }
+  },
+  "loggers": {
+    "soc_assistant.trace": {
+      "handlers": ["trace_console"],
+      "level": "INFO",
+      "propagate": false
+    }
+  }
+}
