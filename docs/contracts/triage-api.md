@@ -1253,7 +1253,7 @@ Exemple réel — alerte de 70 000 caractères :
 
 ## 8. `POST /retrieve` (S3-07)
 
-> **IMPLÉMENTÉ avec un retriever factice — approbation du contrat en attente.** La route existe dans le code (`RETRIEVER=fake`, [`src/api/retriever.py`](../../src/api/retriever.py)) et suit cette section. Les exemples ci-dessous sont **produits par le code réel**, comme ceux des sections 2 et 5. Le vrai moteur de recherche (S3-01, équipe data) remplacera le retriever factice sans changer ce format.
+> **IMPLÉMENTÉ avec un retriever factice et un retriever dense local — approbation du contrat en attente.** La route existe dans le code (`RETRIEVER=fake` par défaut, [`src/api/retriever.py`](../../src/api/retriever.py) ; `RETRIEVER=dense`, [`src/retrieval/dense.py`](../../src/retrieval/dense.py)) et suit cette section. Les exemples ci-dessous sont **produits par le code réel** avec le moteur factice, comme ceux des sections 2 et 5 ; le format du retriever dense est le même, avec en plus `evidence_status` / `abstention_reason` quand S3-06 peut décider (8.4).
 
 Rôle : rechercher, dans le corpus indexé (ATT&CK + Sigma), les documents liés à une alerte ou à un texte. Livrable S3-07 : `src/api/` + `tests/api/` ; s'appuie sur S3-01 (recherche vectorielle), S2-10 (découpage et métadonnées), S2-05 (manifeste Sigma) et S3-03 (liens MITRE/Sigma et provenance).
 
@@ -1299,6 +1299,14 @@ Modèle `RetrieveResponse` :
 | `attack_version` | chaîne ou `null` | version ATT&CK du corpus indexé : `"20.0"` pour le corpus S2-06 (`data/manifest.yml`) ; `null` avec le retriever factice, dont le corpus n'est pas l'export S2-06 |
 | `results` | liste de `RetrieveResult` | résultats classés, **le meilleur en premier** ; liste vide si rien ne correspond |
 | `omitted_artifacts` | liste de chaînes (défaut `[]`) | uniquement avec une alerte `source: "normalized"` : noms des champs exclus par le budget de la requête, dans l'ordre d'origine, jamais leurs valeurs. Vide si aucun artefact n'est omis. Avec `query`, `sysmon` ou `json`, vaut toujours `[]` et ne décrit pas la troncature historique des requêtes à plat. |
+| `evidence_status` | chaîne ou absente | `"supported"`, `"weak"` ou `"none"`. **Absente** quand le retriever ne déclare pas d'échelle de score calibrée (moteur factice). `"weak"` et `"none"` imposent `results: []` et une `abstention_reason` ; `"supported"` impose au moins une citation. |
+| `abstention_reason` | objet `{fr, en}` ou absent | explication bilingue quand `evidence_status` vaut `"weak"` ou `"none"` ; absente avec `"supported"`. |
+
+Les champs `evidence_status` et `abstention_reason` sont additifs et **omis** de la réponse
+lorsque le retriever n'est pas évalué (moteur factice), donc le format historique de
+`/retrieve` ne change pas. Avec le retriever dense (`RETRIEVER=dense`, S3-01), ils
+matérialisent la décision de S3-06 : aucune citation n'est renvoyée pour une alerte ambiguë
+(voir 8.4).
 
 L'ajout de `omitted_artifacts` est additif dans ce contrat v0.2 **toujours en brouillon**. Les clients qui refusent les champs de réponse inconnus doivent être adaptés. Une réponse HTTP `200` peut correspondre à une recherche partielle, voire sans aucun artefact retenu ; elle ne garantit pas que tous les artefacts ont été recherchés (voir 8.3).
 
@@ -1404,9 +1412,56 @@ Un champ absent n'est jamais inventé. Si une alerte à plat ne contient aucun c
 
 ### 8.4 Le score
 
-Les résultats sont triés du meilleur au moins bon ; un score plus élevé signifie un document plus pertinent. L'échelle dépend de la base vectorielle et de la mesure de distance retenues (ChromaDB ou Qdrant, cosinus ou autre) : elle **peut changer avec la vraie base**. Il n'y a donc **pas encore de seuil fixe** (« pertinent à partir de 0,7 ») ; le seuil et le comportement « aucune source suffisante » relèvent de S3-06 (question ouverte Q3). Un score n'est pas une probabilité ni un niveau de confiance du rapport.
+Les résultats sont triés du meilleur au moins bon ; un score plus élevé signifie un document plus pertinent. L'échelle dépend de la base vectorielle et de la mesure de distance retenues (ChromaDB ou Qdrant, cosinus ou autre) : elle **peut changer avec la vraie base**. Un score n'est pas une probabilité ni un niveau de confiance du rapport.
 
-Retriever factice : score = poids des mots-clés du document trouvés dans le texte ÷ poids de tous ses mots-clés (de 0 à 1, 2 décimales). Un document de score 0 n'est pas renvoyé. Même entrée → mêmes résultats ; à score égal, tri par `type` puis `id`.
+Retriever factice : score = poids des mots-clés du document trouvés dans le texte ÷ poids de tous ses mots-clés (de 0 à 1, 2 décimales). Un document de score 0 n'est pas renvoyé. Même entrée → mêmes résultats ; à score égal, tri par `type` puis `id`. Comme cette échelle est une maquette, le seuil S3-06 ne s'y applique pas.
+
+Retriever dense (S3-01, `RETRIEVER=dense`) : `score = 1 - distance cosinus`, dans `[-1, 1]`, plus élevé = plus pertinent ; un score ≤ 0 n'est pas renvoyé. **S3-06** applique alors un seuil provisoire, calibré le 2026-11-14 sur l'index `idx-aad2587e22047acd` et les requêtes de référence S3-02 :
+
+| Seuil | Valeur | Effet |
+| --- | --- | --- |
+| plancher faible | `0.30` | meilleur score `< 0.30` → `evidence_status: "none"` |
+| support | `0.50` | `0.30 ≤` meilleur score `< 0.50` → `"weak"` |
+| support + pertinence | `0.50` **et** document ATT&CK pertinent | `≥ 0.50` sans document ATT&CK pertinent → `"weak"` ; sinon `"supported"` |
+| citation | `0.35` | une réponse `"supported"` ne cite que les résultats ATT&CK pertinents `≥ 0.35` |
+
+Un score élevé ne suffit pas à soutenir une conclusion : une règle Sigma topique peut
+dépasser `0.50` sans avoir été évaluée sur l'alerte, et une technique ATT&CK non liée peut
+aussi remonter sur une requête structurée courte. S3-06 exige donc que le document soit de
+type ATT&CK et partage au moins un **jeton distinctif** avec le **titre** du document, ou un
+jeton contenant un chiffre (identifiant) n'importe où dans le document. Les champs
+d'identité (`host`, `user`), l'`event_id`, les noms d'hôte réseau
+(`destination_hostname`, y compris en entrée `sysmon`/`json`), les jetons de moins de
+4 caractères, les nombres purs (années, ports, compteurs) et le vocabulaire générique
+(noms de champs, prose ATT&CK, tactiques) sont exclus. Les chemins (disque, UNC, relatifs ; espaces dans les composants intermédiaires, barres
+obliques) sont retirés avant la tokenisation, et seuls les exécutables **terminaux** sont
+capturés : les répertoires (`Injection`, `2015`, même un répertoire nommé
+`powershell.exe`) et les noms génériques (`tool.exe`) sont écartés, mais les vrais noms de
+processus (`lsass`, `powershell`, `schtasks`…) restent disponibles, y compris lorsqu'une
+ligne de commande contient plusieurs chemins. Les identifiants ATT&CK passés en argument
+(`--technique T1003.001`) sont capturés avant le retrait des chemins. Une URL est retirée
+jusqu'à l'espace suivant, donc le texte qui la suit est conservé. Ainsi un nom d'hôte comme
+`MAY-LAB-01`, un chemin comme `C:\Injection\2015\run.exe`, le nombre `2015` ou le mot
+« may » ne peut pas autoriser une technique sans rapport. Les identifiants
+ATT&CK conservent leur suffixe dans un seul jeton (`T1003.001` → `t1003_001`), donc
+`T1003.001` et `T1003.006` ne sont jamais confondus. Les règles Sigma ne sont jamais une
+citation de support tant que leur évaluation n'existe pas ; elles restent des candidats non
+cités. Un score élevé qui échoue à ce contrôle produit `"weak"` avec une raison bilingue et
+`results: []`.
+
+`"supported"` signifie qu'une **source ATT&CK est pertinente pour la requête** ; cela ne
+prouve ni une activité malveillante, ni qu'une règle Sigma s'est déclenchée. Un identifiant
+ATT&CK qui n'apparaît que dans les champs d'une alerte (`normalized`, `sysmon` ou `json`)
+est une donnée non fiable : il ne peut jamais, à lui seul, produire `"supported"` ni une
+citation. Seule une **requête texte explicite** de l'analyste peut utiliser un identifiant
+comme recherche exacte, sans impliquer une détection. Le contrôle par jetons et les seuils
+sont provisoires et devront être validés sur le benchmark.
+
+Pour `"weak"` et `"none"`, `results` est **vide** et `abstention_reason` explique le refus :
+aucune source n'est inventée. Ces valeurs et le contrôle lexical sont provisoires : la
+baseline S3-02 documente la marge étroite entre alertes ambiguës et alertes soutenues, et
+le seuil devra être réévalué quand le benchmark de 20 cas disposera de jugements de
+pertinence indépendants (ou d'un reranker).
 
 ### 8.5 Cohérence avec les citations du rapport
 
@@ -1440,7 +1495,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 | --- | --- | --- | --- |
 | Q1 | ~~Quelle version d'ATT&CK Enterprise figer ?~~ **Répondu : v20.0** (S2-06, `data/manifest.yml`, SHA-256 vérifié). Reste : passer `Source.version` de `"fake-0"` à la vraie version quand le pipeline réel lira l'export S2-06. | SecOps & KB | S2-06 |
 | Q2 | ChromaDB ou Qdrant ? Le choix fixe la mesure de distance, donc l'échelle du score. (Dépôt Sigma : **répondu**, SigmaHQ au commit `f083329`, S2-05.) | ML | S3-01 |
-| Q3 | Le score de `/retrieve` n'a pas encore d'échelle stable : quel seuil « aucune source suffisante », et doit-on renvoyer un score normalisé (0 à 1) ? | ML | S3-06 |
+| Q3 | ~~Le score de `/retrieve` n'a pas encore d'échelle stable : quel seuil « aucune source suffisante », et doit-on renvoyer un score normalisé (0 à 1) ?~~ **Répondu provisoirement par S3-06** : échelle `1 - distance cosinus` (`[-1, 1]`, non normalisée en probabilité) ; seuils `0.30` / `0.50` et plancher de citation `0.35`, appliqués uniquement au retriever dense. À revalider sur le benchmark 20 cas. | ML | S3-06 |
 | Q4 | Cinq scénarios sont prévus, mais il n'existe que 4 échantillons : SC-01 PowerShell (`sysmon_suspicious_powershell.json`, `sysmon_benign_admin.json`), SC-02 LSASS (`sysmon_lsass_access.json`) ; SC-03 tâche planifiée et SC-05 altération des défenses n'ont **aucun** échantillon ; SC-04 n'a que le cas « réseau inconnu » (abstention). Qui fournit les alertes manquantes (et les 20 du benchmark) ? | SecOps & KB | S2-04, S5 |
 | Q5 | `/chat` reçoit **le rapport complet** à chaque question (l'API ne stocke rien). Passer plus tard à un `report_id` imposerait un stockage côté serveur. On garde ce choix ? | Développement, ML | S4-07 |
 | Q6 | Le verdict est calculé par l'interface (section 4.1). Faut-il un champ `verdict` dans le rapport, produit par le pipeline ? | Tous | S4-03 |
@@ -1463,6 +1518,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + S3-06 | `/retrieve` avec le retriever dense (`RETRIEVER=dense`) ajoute `evidence_status` (`"supported"`, `"weak"`, `"none"`) et `abstention_reason` (`{fr, en}`). Une réponse `"weak"` ou `"none"` renvoie `results: []` avec une raison bilingue et ne cite donc aucune source ; `"supported"` exige un document **ATT&CK pertinent** au-dessus du seuil de support, et ne cite que de tels résultats au-dessus du plancher de citation. La pertinence est un contrôle lexical provisoire sur le **titre** ou un jeton identifiant (chiffre et lettre) : seuls les artefacts de comportement comptent (pas `host`, `user`, `event_id` ni `destination_hostname`, y compris en `sysmon`/`json`), les jetons de moins de 4 caractères, nombres purs, prose/tactiques génériques sont ignorés ; les chemins (disque, UNC, relatifs, espaces intermédiaires, barres obliques) sont retirés et seuls les exécutables **terminaux** sont capturés, afin de conserver `lsass`/`powershell` tout en écartant `Injection`/`2015`/`tool.exe` et les répertoires nommés comme des exécutables, même avec plusieurs chemins ; un identifiant ATT&CK présent uniquement dans les champs de l'alerte (`normalized`/`sysmon`/`json`) est ignoré comme preuve et ne peut jamais autoriser `"supported"` ni une citation ; seule une requête texte explicite peut l'utiliser comme recherche exacte ; une URL s'arrête à l'espace suivant ; les identifiants ATT&CK gardent leur suffixe (`t1003_001` ≠ `t1003_006`). Un nom d'hôte, un fragment de chemin, un nombre ou une prose ne peut donc pas autoriser une technique sans rapport. Les règles Sigma ne sont jamais citées comme support tant qu'elles ne sont pas évaluées. `"supported"` signifie qu'une source ATT&CK est pertinente pour la requête, pas que l'activité est malveillante ni qu'une règle a déclenché. Les deux champs sont omis quand le retriever n'a pas d'échelle calibrée (moteur factice), dont le format reste inchangé. Seuils provisoires `0.30` / `0.50` / `0.35` (S3-02). Contrat toujours en brouillon v0.2. |
 | v0.2 + revue S3-08 (#95) | Le budget des requêtes normalisées omet chaque artefact trop grand et continue avec les suivants, toujours entiers et dans l'ordre d'origine. Ajout de `omitted_artifacts` (défaut `[]`, noms seuls) à la réponse `/retrieve`. HTTP `200` est conservé pour les recherches partielles et sans artefact retenu et ne garantit pas une recherche de tous les artefacts. Les requêtes à plat `sysmon` / `json` conservent leur troncature historique, non signalée par ce champ. Mise à jour des clients stricts nécessaire ; contrat toujours en brouillon v0.2, approbation des leads en attente. |
 | v0.2 + S3-08 | `/retrieve` avec `source: "normalized"` passe par l'orchestrateur de triage : `query_used` suit le format S3-04 (`champ=valeur JSON`, tous les artefacts présents, artefacts entiers seulement sous `MAX_QUERY_CHARS`). À cette étape, avant le correctif de revue de la PR #95 ajoutant `omitted_artifacts`, la forme de la réponse était inchangée ; les formats `sysmon` et `json` ne changent pas. |
 | v0.2 + champs d'investigation S2-03/S2-04 | Ajout des champs d'entrée optionnels `target_image`, `granted_access` (chaîne), `call_trace` et `parent_command_line`, avec correspondances Sysmon. `missing_fields` distingue désormais un champ absent d'un champ non applicable selon l'Event ID : processus créé (1), connexion réseau (3) ou accès processus (10). SC-02 peut être décrit en format `normalized`, sans conclure à un dump confirmé. |

@@ -16,6 +16,7 @@ from typing import Any, TypeVar
 from fastapi import FastAPI
 
 from observability import Trace
+from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
 from .chat import get_chat_engine
 from .errors import ApiError, ApiTimeoutError, register_error_handlers
@@ -51,6 +52,15 @@ register_error_handlers(app)
 pipeline = get_pipeline()
 chat_engine = get_chat_engine()
 retriever = get_retriever()
+
+
+def flat_evidence_text(alert: dict[str, Any]) -> str:
+    """Flat alert query without hostname fields, for the S3-06 relevance check."""
+    return " | ".join(
+        part
+        for part in build_query_from_alert(alert).split(" | ")
+        if not part.lower().startswith("destinationhostname:")
+    )
 
 
 T = TypeVar("T")
@@ -119,7 +129,11 @@ async def chat(request: ChatRequest) -> ChatResponse:
     )
 
 
-@app.post("/retrieve", response_model=RetrieveResponse)
+@app.post(
+    "/retrieve",
+    response_model=RetrieveResponse,
+    response_model_exclude_unset=True,
+)
 async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     """Search the knowledge base (ATT&CK + Sigma) for a text or an alert.
 
@@ -135,16 +149,21 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     )
     results: list[RetrieveResult]
     omitted_artifacts: list[str] = []
+    evidence: EvidenceDecision | None = None
+    evidence_text = ""
     with trace.stage("query_build"):
         use_triage = request.query is None and request.source == "normalized"
         if request.query is not None:
             query_text = request.query
+            evidence_text = request.query
         elif use_triage:
             # triage owns normalized query construction and retrieval together.
             query_text = ""
         else:
             assert request.alert is not None  # validated by RetrieveRequest
             query_text = build_query_from_alert(request.alert)
+            # Hostnames must not authorize a citation (S3-06), for flat too.
+            evidence_text = flat_evidence_text(request.alert)
     with trace.stage("retrieval"):
         if use_triage:
             assert request.alert is not None
@@ -160,17 +179,36 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
             )
             query_text, results = triaged.query_text, list(triaged.results)
             omitted_artifacts = list(triaged.omitted_artifacts)
+            evidence = triaged.evidence
         elif not query_text.strip():
-            results = []
+            results, evidence = apply_evidence_gate(
+                [],
+                retriever.score_semantics,
+                evidence_text=evidence_text,
+                allow_attack_identifiers=request.query is not None,
+            )
         else:
-            results = await run_with_timeout(
+            retrieved = await run_with_timeout(
                 retriever.retrieve, query_text, request.top_k, request.sources
             )
+            results, evidence = apply_evidence_gate(
+                retrieved,
+                retriever.score_semantics,
+                evidence_text=evidence_text,
+                # Only an explicit analyst text query may use an ATT&CK id as
+                # a lookup; ids inside alert telemetry are untrusted data.
+                allow_attack_identifiers=request.query is not None,
+            )
         trace.set_references([(item.type, item.id, item.version) for item in results])
-    return RetrieveResponse(
-        query_used=query_text,
-        corpus_version=retriever.corpus_version,
-        attack_version=retriever.attack_version,
-        results=results,
-        omitted_artifacts=omitted_artifacts,
-    )
+    response: dict[str, Any] = {
+        "query_used": query_text,
+        "corpus_version": retriever.corpus_version,
+        "attack_version": retriever.attack_version,
+        "results": results,
+        "omitted_artifacts": omitted_artifacts,
+    }
+    if evidence is not None:
+        response["evidence_status"] = evidence.status.value
+        if evidence.reason is not None:
+            response["abstention_reason"] = evidence.reason
+    return RetrieveResponse(**response)

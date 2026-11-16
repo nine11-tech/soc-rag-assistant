@@ -7,11 +7,23 @@ from .dense import (
     DenseRetriever,
     load_active_index,
 )
+from .no_evidence import (
+    EvidenceDecision,
+    EvidenceStatus,
+    apply_evidence_gate,
+    assess_evidence,
+    select_citations,
+)
 
 __all__ = [
     "ActiveIndex",
     "DenseResult",
     "DenseRetrievalError",
     "DenseRetriever",
+    "EvidenceDecision",
+    "EvidenceStatus",
+    "apply_evidence_gate",
+    "assess_evidence",
     "load_active_index",
+    "select_citations",
 ]

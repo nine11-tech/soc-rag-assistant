@@ -18,9 +18,10 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ingestion.models import NormalizedAlert
-from ingestion.query_builder import QueryArtifact, build_retrieval_query
+from ingestion.query_builder import ArtifactKind, QueryArtifact, build_retrieval_query
 from ingestion.query_builder import _render as render_artifact
 from ingestion.sysmon import parse_sysmon_event
+from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
 from . import normalized
 from .retriever import Retriever
@@ -39,8 +40,13 @@ NOTICE = (
 )
 SIGMA_LIMITATION = "Sigma rule evaluation is not available yet: no Sigma rule is cited."
 SCORE_LIMITATION = (
-    "Scores only rank references for this query; they are not probabilities "
-    "and there is no relevance threshold yet."
+    "Scores only rank references for this query; they are not probabilities. "
+    "A relevance threshold is applied only when the retriever declares a "
+    "calibrated score scale."
+)
+EVIDENCE_LIMITATION = (
+    "Retrieval evidence was insufficient: weak or no source reached the citation "
+    "threshold, so no source is cited."
 )
 OMITTED_LIMITATION = (
     "Some artifacts did not fit in the query (MAX_QUERY_CHARS) and were not searched."
@@ -77,6 +83,8 @@ class TriageResult:
     missing_evidence: tuple[str, ...]  # applicable fields absent from the alert
     limitations: tuple[str, ...]
     notice: str
+    # None means the retriever's score scale is not calibrated (fake engine).
+    evidence: EvidenceDecision | None = None
 
 
 def to_normalized_alert(payload: Mapping[str, Any], source: TriageSource) -> NormalizedAlert:
@@ -102,6 +110,28 @@ def fit_query(artifacts: Sequence[QueryArtifact], max_chars: int) -> tuple[str, 
     return QUERY_SEPARATOR.join(parts), tuple(omitted)
 
 
+# Only behavior-bearing artifacts may authorize an ATT&CK citation. Host/user
+# identity, event id and hostname fields are excluded so a hostname cannot
+# match prose or a document title by accident.
+EVIDENCE_KINDS = frozenset(
+    {
+        ArtifactKind.PROCESS,
+        ArtifactKind.COMMAND,
+        ArtifactKind.ACCESS,
+        ArtifactKind.NETWORK,
+    }
+)
+
+
+def behavior_evidence_text(artifacts: Sequence[QueryArtifact]) -> str:
+    """Rendered behavior artifacts used by the S3-06 relevance check."""
+    return QUERY_SEPARATOR.join(
+        render_artifact(artifact)
+        for artifact in artifacts
+        if artifact.kind in EVIDENCE_KINDS and not artifact.field.endswith("hostname")
+    )
+
+
 def triage(
     payload: Mapping[str, Any],
     source: TriageSource,
@@ -114,7 +144,12 @@ def triage(
     query = build_retrieval_query(alert)
     query_text, omitted = fit_query(query.artifacts, get_settings().max_query_chars)
 
-    results = tuple(retriever.retrieve(query_text, top_k, list(sources))) if query_text else ()
+    retrieved = list(retriever.retrieve(query_text, top_k, list(sources))) if query_text else []
+    results, evidence = apply_evidence_gate(
+        retrieved,
+        retriever.score_semantics,
+        evidence_text=behavior_evidence_text(query.artifacts),
+    )
     techniques = tuple(
         CandidateTechnique(mitre_id=r.id, mitre_name=r.title, score=r.score, description=r.snippet)
         for r in results
@@ -122,6 +157,8 @@ def triage(
     )
 
     limitations = [SIGMA_LIMITATION, SCORE_LIMITATION]
+    if evidence is not None and not evidence.sufficient:
+        limitations.append(EVIDENCE_LIMITATION)
     if omitted:
         limitations.append(OMITTED_LIMITATION)
 
@@ -129,10 +166,11 @@ def triage(
         observed_artifacts=query.artifacts,
         query_text=query_text,
         omitted_artifacts=omitted,
-        results=results,
+        results=tuple(results),
         candidate_techniques=techniques,
         sigma_candidates=(),
         missing_evidence=query.missing_fields,
         limitations=tuple(limitations),
         notice=NOTICE,
+        evidence=evidence,
     )

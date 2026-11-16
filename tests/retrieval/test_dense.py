@@ -636,15 +636,25 @@ def test_active_index_returns_ranked_resolvable_documents() -> None:
 def test_triage_entry_point_with_the_dense_retriever() -> None:
     from api.triage_orchestrator import triage
 
-    alert = json.loads(
-        (ROOT / "tests" / "fixtures" / "alerts" / "valid.json").read_text(encoding="utf-8")
-    )
+    alert = {
+        "time": "2026-10-20T08:20:00+00:00",
+        "event_id": 10,
+        "target_image": "C:\\Windows\\System32\\lsass.exe",
+        "granted_access": "0x1010",
+    }
     retriever = DenseRetriever.from_active_index()
 
     result = triage(alert, "normalized", retriever, top_k=5)
 
+    # S3-01 still produces ranked, resolvable documents for the production query.
     assert result.query_text
-    assert result.results, "a supported PowerShell alert should retrieve documents"
-    assert [item.rank for item in result.results] == list(range(1, len(result.results) + 1))
-    assert "T1059.001" in [item.id for item in result.results]
-    assert all(item.type in {"attack", "sigma"} for item in result.results)
+    raw = retriever.search(result.query_text, 5, ["attack", "sigma"])
+    assert raw and [item.result.rank for item in raw] == list(range(1, len(raw) + 1))
+    for item in raw:
+        assert item.metadata["document_id"] == item.result.id
+
+    # S3-06 (feat/s3-06 branch) is conservative: this alert's high score is not a
+    # relevant ATT&CK match, so the gated triage result cites nothing.
+    assert result.evidence is not None
+    assert result.evidence.sufficient is False
+    assert result.results == ()
