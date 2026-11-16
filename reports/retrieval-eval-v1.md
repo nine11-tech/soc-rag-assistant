@@ -1,27 +1,42 @@
 # Retrieval evaluation v1 (S3-11)
 
+> **Sprint 3 release update (2026-11-16):** S3-01 now connects the real Chroma
+> retriever to `/retrieve` through `RETRIEVER=dense` with a local active index.
+> S3-11 was closed as a readiness assessment; no benchmark recall or latency
+> result was produced. Complete the 20-case campaign under S5-11 (#52), after
+> reviewing document relevance judgments, building an active local index and
+> adding the multi-event benchmark adapter. The account below is the historical
+> assessment made before S3-01 was merged; its claim that the adapter is absent
+> does not describe the current code.
+
 ## Status and dependency evidence
 
-**Blocked for real retrieval measurements. No recall, retrieval latency, or
-acceptance result is claimed.** This is a reproducible readiness assessment and
-measurement harness, not a successful S3-08 evaluation campaign.
+**No benchmark recall, retrieval latency, or acceptance result is claimed.**
+This is the Sprint 3 readiness assessment and measurement harness. The real
+Chroma retriever is available in the API after a local index is built; the
+20-case campaign still needs adjudicated document relevance labels and a
+multi-event adapter. Complete the campaign under S5-11 (#52).
 
-Delivery statuses: **S3-11 blocked**; **S3-12 implemented on the existing API,
-real-pipeline integration pending**. Neither ticket is marked Done.
+Delivery statuses: **S3-11 closed with the readiness assessment, benchmark
+measurements deferred to S5-11 (#52)**; **S3-12 closed with the API trace
+wrapper**, including the selected dense retriever. Individual embedding and
+Chroma search durations are not separately traced.
 
 Combined branch: `hamza/sprint3-retrieval-observability`, merging dev
 `f0a942198ec3b89d2e6516fb4c75c9c21dc738fe` into HEAD `f42dbd4`.
 S3-08's no-LLM orchestrator is now present and the normalized API path uses it.
-Real measurements remain blocked by real Chroma retriever/index integration and
-adjudicated document relevance labels (plus a multi-event benchmark adapter).
+At that historical point, the real Chroma retriever was not integrated. The
+remaining campaign prerequisites are an active local index, adjudicated
+document relevance labels, and a multi-event benchmark adapter.
 
 **Historical snapshot:** `retrieval-eval-v1-preflight/manifest.json` and `cases.jsonl`
 were produced before this merge, against starting commit
 `fa1e87f4fbbb38e3a71f9f7afb2e49ff40b4d2fe` plus uncommitted tracing work.
 Their `orchestrator_file_present: false` and `s3_08_not_integrated` blocker describe
 that historical checkout only. They are retained unchanged for provenance and
-are not a current assessment. The current script names the remaining blocker
-`real_chroma_retriever_not_integrated`; it still refuses to claim real measurements.
+are not a current assessment. The current preflight reports the missing
+multi-event adapter, document judgments and active local index; it still
+refuses to claim real measurements.
 
 | Dependency | Evidence in this checkout | Consequence |
 | --- | --- | --- |

@@ -1,7 +1,14 @@
 # Pipeline trace logging (S3-12)
 
-Status: **implemented on the existing API; S3-08 no-LLM triage integrated; real Chroma retrieval pending**.
-This does not mark the ticket Done. See the
+**Sprint 3 release update (2026-11-16):** S3-12 is closed. The shared
+`/retrieve` tracing wrapper also covers the selected dense retriever when a
+local active index is configured. The trace records permitted reference IDs,
+version fingerprints and total stage duration; it does not isolate embedding
+or Chroma search time. The discussion below describes the earlier fake-only
+state and is retained as historical context.
+
+Status: **S3-12 closed; traces cover `/retrieve` with the selected fake or
+dense backend, when the local active index is available**. See the
 [delivery assessment](../../reports/retrieval-eval-v1.md#actual-s3-12-instrumentation)
 for the exact stage inventory and pending integration boundaries.
 
@@ -63,10 +70,11 @@ The response preserves `omitted_artifacts`; neither artifact values nor query te
 are logged. Empty results retain an empty reference list.
 
 S3-08 and `src/api/triage_orchestrator.py` are present from dev (PR #95).
-The current backend remains `FakeRetriever`. Real Chroma retriever/index integration,
-embedding/search stage instrumentation and multi-event benchmark aggregation remain
-pending. Real retrieval evaluation also requires adjudicated document relevance
-labels. Each operation owns its trace, so concurrent requests do not share state.
+The default backend remains `FakeRetriever`; `RETRIEVER=dense` selects the
+local Chroma index. Separate embedding/search stage instrumentation and
+multi-event benchmark aggregation are not implemented. Real retrieval
+evaluation also requires adjudicated document relevance labels. Each operation
+owns its trace, so concurrent requests do not share state.
 Python cannot stop an executor worker at API timeout: the trace describes the
 caller's timeout, not cancellation of backend work. The worker produces no late
 success event through this endpoint wrapper.

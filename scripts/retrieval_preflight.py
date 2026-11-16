@@ -62,8 +62,8 @@ def inspect(root: Path) -> dict[str, Any]:
             errors.append("missing_gold")
         elif hashes.get(case["alert_file"]) != record.get("alert_sha256"):
             errors.append("alert_hash_mismatch")
-        blockers = ["real_chroma_retriever_not_integrated", "document_relevance_judgments_missing"]
-        if not (root / "data/index").is_dir():
+        blockers = ["multi_event_benchmark_adapter_missing", "document_relevance_judgments_missing"]
+        if not (root / "data/index/ACTIVE.json").is_file():
             blockers.append("local_index_missing")
         if errors:
             blockers.append("input_integrity_error")
@@ -121,6 +121,7 @@ def inspect(root: Path) -> dict[str, Any]:
         },
         "orchestrator_file_present": (root / "src/api/triage_orchestrator.py").is_file(),
         "index_directory_present": (root / "data/index").is_dir(),
+        "active_index_pointer_present": (root / "data/index/ACTIVE.json").is_file(),
         "sigma_rule_files_present": len(
             [
                 path

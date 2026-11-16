@@ -37,6 +37,12 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(result["counts"]["attempted"], 0)
             self.assertEqual(result["gold_errors"][0]["error"], "invalid_gold_record")
             self.assertIsNone(result["cases"][0]["recall_at_5"])
+            self.assertIn("local_index_missing", result["cases"][0]["blockers"])
+            self.assertNotIn("real_chroma_retriever_not_integrated", result["cases"][0]["blockers"])
+            (root / "data/index").mkdir(parents=True)
+            self.assertIn("local_index_missing", inspect(root)["cases"][0]["blockers"])
+            (root / "data/index/ACTIVE.json").write_text("{}", encoding="utf-8")
+            self.assertNotIn("local_index_missing", inspect(root)["cases"][0]["blockers"])
 
 
 if __name__ == "__main__":

@@ -4,7 +4,9 @@ Projet académique de cybersécurité — Sujet 2.1, Axe 2 : **GenAI & SOC Autom
 
 ## État du projet
 
-**Sprint 2 — préparation des données / fondation de la base de connaissances.** Le dépôt conserve le cadrage de Sprint 1, ajoute le schéma Pydantic d'alerte normalisée et son parseur Sysmon (`S2-03`/`S2-04`), ainsi qu'une ADR, un manifeste versionné des sources et un normaliseur hors ligne du corpus ATT&CK Enterprise en JSONL (`S2-01`/`S2-02`/`S2-06`), le contrat de découpage et de métadonnées (`S2-10`), puis un index de connaissances ChromaDB avec embeddings MiniLM locaux et smoke tests de récupération (`S2-11`).
+**Sprint 3 — retrieval and triage without an LLM are complete.** Local dense retrieval is available through `RETRIEVER=dense` after building an active index. Report generation and Docker Compose still use the fake engine by default. Recall and latency measurements on the 20 benchmark cases require reviewed document relevance judgments and a multi-event adapter; this campaign is tracked in S5-11 (#52). Older sections below describe earlier stages of the project.
+
+**Sprint 2 — data foundation.** The repository contains the normalized alert schema and Sysmon parser (`S2-03`/`S2-04`), source manifest and ATT&CK normalizer (`S2-01`/`S2-02`/`S2-06`), chunking contract (`S2-10`), and local ChromaDB index with smoke tests (`S2-11`).
 
 **Pipeline de données (dataset v2) :** les sources brutes sont téléchargées et vérifiées par `scripts/fetch_sources.py` sous `data/sources/`, normalisées en JSONL (`python -m knowledge_base`, `python -m knowledge_base.sigma`), découpées en chunks ATT&CK/Sigma (`data/chunks/`) puis indexées dans ChromaDB versionné (`data/index/`). Le pointeur `ACTIVE.json` est **généré localement** par le build et n'est jamais versionné : sur un clone neuf, exécuter `python scripts/fetch_sources.py`, `python -m knowledge_base`, `python -m knowledge_base.sigma` puis `python -m knowledge_base.indexing` avant qu'un index actif n'existe. Au 2026-10-26 : 706 records ATT&CK, 5 règles Sigma `full`, 2 035 chunks/vecteurs et 16/16 smoke tests. Voir [le plan de migration](docs/architecture/dataset-layout-migration.md) et [le rapport](docs/architecture/dataset-migration-report.md).
 
@@ -43,7 +45,7 @@ ruff format --check
 mypy src tests
 ```
 
-Points d'accès : `GET /health`, `GET /version`, `POST /analyze` (alerte → rapport d'incident `{fr, en}`), `POST /chat` (question sur un rapport) et `POST /retrieve` (recherche de documents ATT&CK / Sigma liés à une alerte ou à un texte ; retriever factice `RETRIEVER=fake` sur un petit corpus fixe, en attendant S3-01). Aucune autre route : l'API n'a aucun outil d'action SOC et chaque recommandation exige la validation d'un analyste.
+Endpoints: `GET /health`, `GET /version`, `POST /analyze` (alert to `{fr, en}` incident report), `POST /chat` (question about a report), and `POST /retrieve` (ATT&CK / Sigma search; `RETRIEVER=fake` by default, or `RETRIEVER=dense` with an active local index). The API has no SOC action tools, and every recommendation requires analyst approval.
 
 **Le contrat complet** — champs, limites, codes d'erreur, règles FR/EN, règles de sécurité, exemples réels et `POST /retrieve` — est dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md) (v0.2, brouillon en attente d'approbation SecOps / ML / Développement). Ses exemples sont générés par `python scripts/contract_examples.py --write` et vérifiés par `tests/contracts/test_triage_api_doc.py`.
 
@@ -114,7 +116,7 @@ Invoke-RestMethod http://127.0.0.1:8501/_stcore/health  # ok
 docker compose down -v
 ```
 
-Dans Compose, l'interface appelle l'API par `API_URL=http://api:8000` ; les ports ne sont publiés que sur `127.0.0.1`. L'index vectoriel est ChromaDB **embarqué** dans le processus Python ([ADR-002](docs/decisions/ADR-002-vector-store.md)) : pas de service séparé dans `compose.yaml`. L'API ne l'utilise pas encore (`RETRIEVER=fake`) ; le montage de `data/index` viendra avec le vrai retriever (S3-08). Le workflow GitHub Actions `.github/workflows/docker-compose.yml` refait ces étapes à chaque PR vers `dev`, puis envoie une alerte d'exemple à `POST /analyze` (test de fumée). Les tests, le lint, le format, les types et la recherche de secrets tournent dans `.github/workflows/checks.yml` ; la même commande Docker, avec la même image, est dans [`infra/README.md`](infra/README.md) (« Lancer les contrôles dans Linux »).
+In Compose, the UI calls the API at `API_URL=http://api:8000`; ports are published only on `127.0.0.1`. ChromaDB runs **inside** the Python process ([ADR-002](docs/decisions/ADR-002-vector-store.md)), without a separate service. Compose defaults to `RETRIEVER=fake` and does not mount `data/index`. Local `RETRIEVER=dense` requires an active index; using it in Compose needs additional configuration. GitHub Actions runs Compose and sends a sample alert to `POST /analyze` for a smoke test. Quality and secret checks run in `.github/workflows/checks.yml`; see [`infra/README.md`](infra/README.md) for the equivalent local commands.
 
 **Windows sans virtualisation.** Si la virtualisation est désactivée dans le BIOS, ni Docker Desktop ni WSL2 ne peuvent fonctionner. Utiliser alors la méthode avec l'environnement virtuel ci-dessus (même code, mêmes ports) ; la preuve que l'image démarre est donnée par le workflow GitHub Actions. Les tests `tests/test_docker_files.py` vérifient les fichiers Docker sans Docker.
 
