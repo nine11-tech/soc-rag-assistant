@@ -173,15 +173,19 @@ def test_weak_band_returns_no_citation() -> None:
 
 def test_boundaries_are_inclusive() -> None:
     assert assess_evidence(results(DEFAULT_WEAK_SCORE)).status is EvidenceStatus.WEAK
-    supported = assess_evidence(results(DEFAULT_SUPPORTED_SCORE), evidence_text="T1001")
+    supported = assess_evidence(
+        results(DEFAULT_SUPPORTED_SCORE),
+        evidence_text="T1001",
+        allow_attack_identifiers=True,
+    )
     assert supported.status is EvidenceStatus.SUPPORTED
 
 
 def test_supported_answer_drops_the_weak_tail() -> None:
     found = results(0.60, 0.40, 0.34, DEFAULT_CITATION_SCORE)
     evidence = "T1001 T1002 T1004"
-    decision = assess_evidence(found, evidence_text=evidence)
-    cited = select_citations(found, decision, evidence_text=evidence)
+    decision = assess_evidence(found, evidence_text=evidence, allow_attack_identifiers=True)
+    cited = select_citations(found, decision, evidence_text=evidence, allow_attack_identifiers=True)
 
     assert decision.status is EvidenceStatus.SUPPORTED
     assert decision.sufficient is True and decision.reason is None
@@ -310,7 +314,7 @@ def test_executable_looking_directory_is_not_evidence() -> None:
     assert select_citations([powershell], decision, evidence_text=evidence) == []
 
 
-def test_command_arguments_preserve_attack_id_evidence() -> None:
+def test_attack_id_in_alert_telemetry_does_not_authorize() -> None:
     related = attack_result(
         1,
         "T1003.001",
@@ -320,9 +324,14 @@ def test_command_arguments_preserve_attack_id_evidence() -> None:
     )
     evidence = 'command_line="C:\\Temp\\tool.exe --technique T1003.001"'
 
-    assert "t1003_001" in evidence_tokens(evidence)
+    assert "t1003_001" not in evidence_tokens(evidence)
     decision = assess_evidence([related], evidence_text=evidence)
-    assert decision.status is EvidenceStatus.SUPPORTED
+    assert decision.status is EvidenceStatus.WEAK
+    assert select_citations([related], decision, evidence_text=evidence) == []
+
+    # An explicit analyst query may still use the id as a lookup.
+    explicit = assess_evidence([related], evidence_text="T1003.001", allow_attack_identifiers=True)
+    assert explicit.status is EvidenceStatus.SUPPORTED
 
 
 def test_absolute_powershell_path_still_authorizes() -> None:
@@ -416,14 +425,23 @@ def test_attack_id_suffixes_are_not_confused() -> None:
         snippet="[MITRE ATT&CK] T1003.001 — LSASS Memory",
     )
 
-    assert evidence_tokens("T1003.001") == {"t1003_001"}
-    assert evidence_tokens("T1003.006") == {"t1003_006"}
-    assert is_supporting_document(right, "T1003.001")
-    assert not is_supporting_document(wrong, "T1003.001")
+    assert evidence_tokens("T1003.001") == set()  # telemetry is scrubbed
+    assert evidence_tokens("T1003.001", allow_attack_identifiers=True) == {"t1003_001"}
+    assert evidence_tokens("T1003.006", allow_attack_identifiers=True) == {"t1003_006"}
+    assert is_supporting_document(right, "T1003.001", allow_attack_identifiers=True)
+    assert not is_supporting_document(wrong, "T1003.001", allow_attack_identifiers=True)
 
-    decision = assess_evidence([wrong], evidence_text="T1003.001")
+    decision = assess_evidence([wrong], evidence_text="T1003.001", allow_attack_identifiers=True)
     assert decision.status is EvidenceStatus.WEAK
-    assert select_citations([wrong], decision, evidence_text="T1003.001") == []
+    assert (
+        select_citations(
+            [wrong],
+            decision,
+            evidence_text="T1003.001",
+            allow_attack_identifiers=True,
+        )
+        == []
+    )
 
 
 def test_specific_observable_still_authorizes_evidence() -> None:
@@ -796,7 +814,9 @@ def test_http_destination_hostname_cannot_authorize(
     assert body["abstention_reason"]["en"]
 
 
-def test_http_attack_id_suffix_is_not_confused(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_http_explicit_query_attack_id_is_not_confused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     wrong = attack_result(
         1,
         "T1003.006",
@@ -806,23 +826,13 @@ def test_http_attack_id_suffix_is_not_confused(monkeypatch: pytest.MonkeyPatch) 
     )
     client = api_with([wrong], monkeypatch)
 
-    body = client.post(
-        "/retrieve",
-        json={
-            "source": "normalized",
-            "alert": {
-                "time": "2026-10-20T08:10:00+00:00",
-                "event_id": 1,
-                "command_line": "T1003.001",
-            },
-        },
-    ).json()
+    body = client.post("/retrieve", json={"query": "T1003.001"}).json()
 
     assert body["evidence_status"] == "weak"
     assert body["results"] == []
 
 
-def test_http_attack_id_suffix_matches_the_exact_document(
+def test_http_explicit_query_attack_id_lookup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     right = attack_result(
@@ -834,17 +844,7 @@ def test_http_attack_id_suffix_matches_the_exact_document(
     )
     client = api_with([right], monkeypatch)
 
-    body = client.post(
-        "/retrieve",
-        json={
-            "source": "normalized",
-            "alert": {
-                "time": "2026-10-20T08:10:00+00:00",
-                "event_id": 1,
-                "command_line": "T1003.001",
-            },
-        },
-    ).json()
+    body = client.post("/retrieve", json={"query": "T1003.001"}).json()
 
     assert body["evidence_status"] == "supported"
     assert [item["id"] for item in body["results"]] == ["T1003.001"]
@@ -951,20 +951,29 @@ def test_http_executable_looking_directory_does_not_authorize(
             {
                 "time": "2026-10-20T08:10:00+00:00",
                 "event_id": 1,
-                "command_line": "C:\\Temp\\tool.exe --technique T1003.001",
+                "image": "C:\\Windows\\System32\\cmd.exe",
+                "command_line": "cmd.exe /c echo T1003.001",
             },
         ),
         (
             "sysmon",
-            {"EventID": 1, "CommandLine": "C:\\Temp\\tool.exe --technique T1003.001"},
+            {
+                "EventID": 1,
+                "Image": "C:\\Windows\\System32\\cmd.exe",
+                "CommandLine": "cmd.exe /c echo T1003.001",
+            },
         ),
         (
             "json",
-            {"EventID": 1, "CommandLine": "C:\\Temp\\tool.exe --technique T1003.001"},
+            {
+                "EventID": 1,
+                "Image": "C:\\Windows\\System32\\cmd.exe",
+                "CommandLine": "cmd.exe /c echo T1003.001",
+            },
         ),
     ],
 )
-def test_http_command_arguments_preserve_attack_id(
+def test_http_attack_id_in_alert_telemetry_does_not_authorize(
     source: str, alert: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     related = attack_result(
@@ -978,8 +987,8 @@ def test_http_command_arguments_preserve_attack_id(
 
     body = client.post("/retrieve", json={"source": source, "alert": alert}).json()
 
-    assert body["evidence_status"] == "supported"
-    assert [item["id"] for item in body["results"]] == ["T1003.001"]
+    assert body["evidence_status"] == "weak"
+    assert body["results"] == []
 
 
 @pytest.mark.parametrize(

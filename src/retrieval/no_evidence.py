@@ -31,7 +31,10 @@ whitespace, so text after a URL is preserved. A hostname such as
 technique. ATT&CK ids keep their suffix as one token (``T1003.001`` ->
 ``t1003_001``), so sibling sub-techniques cannot be confused. ``supported``
 means an ATT&CK source is relevant to the query; it does not prove malicious
-activity or that a rule fired.
+activity or that a rule fired. An ATT&CK id that appears only inside alert
+telemetry (normalized, sysmon or json fields) is untrusted data and never
+authorizes support or a citation; only an explicit analyst text query may use
+an id as an exact lookup.
 
 Decision statuses:
 
@@ -262,19 +265,24 @@ def _normalize_attack_ids(text: str) -> str:
     return ATTACK_ID_RE.sub(replace, text)
 
 
-def evidence_tokens(text: str) -> set[str]:
+def evidence_tokens(text: str, *, allow_attack_identifiers: bool = False) -> set[str]:
     """Distinctive lowercase tokens (4+ characters, no generic vocabulary).
 
     Paths and file names are removed first, so only explicit values (process
-    names, command flags, identifiers, ATT&CK ids) can authorize evidence.
+    names, command flags, observables) can authorize evidence. ATT&CK ids are
+    included only for an explicit analyst text query (``allow_attack_identifiers``);
+    an id found in alert telemetry is untrusted data and is scrubbed.
     """
     # Remove URLs first so "example.com" is not mistaken for a .com executable,
-    # then capture executable stems and ATT&CK command arguments before any
-    # path is stripped.
+    # then capture executable stems before any path is stripped.
     without_urls = URL_RE.sub(" ", text)
     stems = _executable_stems(without_urls)
-    identifiers = _attack_identifiers(without_urls)
-    cleaned = _normalize_attack_ids(_strip_paths(without_urls))
+    if allow_attack_identifiers:
+        identifiers = _attack_identifiers(without_urls)
+        cleaned = _normalize_attack_ids(_strip_paths(without_urls))
+    else:
+        identifiers = set()
+        cleaned = _strip_paths(ATTACK_ID_RE.sub(" ", without_urls))
     return (
         {
             token
@@ -288,13 +296,19 @@ def evidence_tokens(text: str) -> set[str]:
     )
 
 
-def is_supporting_document(result: RetrieveResult, evidence_text: str) -> bool:
+def is_supporting_document(
+    result: RetrieveResult,
+    evidence_text: str,
+    *,
+    allow_attack_identifiers: bool = False,
+) -> bool:
     """Whether one ATT&CK document is tied to the alert/query by a shared token.
 
     Relevance uses the document **title**, or an identifier-like token (one
     containing a digit) anywhere in the document. Free prose in the description
-    cannot authorize a citation: a hostname ``MAY-LAB-01`` or a path segment
-    such as ``tool`` must not match the word "may" or "tools" in unrelated text.
+    cannot authorize a citation. ATT&CK ids are considered only for an explicit
+    analyst text query: an id printed in alert telemetry (for example
+    ``cmd.exe /c echo T1003.001``) is untrusted data, not observed behavior.
 
     Sigma rules always return ``False``: a rule title or a verification status
     does not mean the rule fired on this alert. Until rule evaluation exists,
@@ -302,13 +316,16 @@ def is_supporting_document(result: RetrieveResult, evidence_text: str) -> bool:
     """
     if result.type != "attack" or not evidence_text.strip():
         return False
-    query_tokens = evidence_tokens(evidence_text)
+    query_tokens = evidence_tokens(evidence_text, allow_attack_identifiers=allow_attack_identifiers)
     if not query_tokens:
         return False
-    title_tokens = evidence_tokens(result.title)
+    title_tokens = evidence_tokens(result.title, allow_attack_identifiers=allow_attack_identifiers)
     if query_tokens & title_tokens:
         return True
-    document_tokens = evidence_tokens(f"{result.title} {result.snippet}")
+    document_tokens = evidence_tokens(
+        f"{result.title} {result.snippet}",
+        allow_attack_identifiers=allow_attack_identifiers,
+    )
     identifier_tokens = {
         token for token in query_tokens if any(character.isdigit() for character in token)
     }
@@ -319,6 +336,7 @@ def assess_evidence(
     results: Sequence[RetrieveResult],
     *,
     evidence_text: str = "",
+    allow_attack_identifiers: bool = False,
     weak_score: float = DEFAULT_WEAK_SCORE,
     supported_score: float = DEFAULT_SUPPORTED_SCORE,
     citation_score: float = DEFAULT_CITATION_SCORE,
@@ -360,7 +378,12 @@ def assess_evidence(
     supporting = [
         result
         for result in results
-        if float(result.score) >= supported_score and is_supporting_document(result, evidence_text)
+        if float(result.score) >= supported_score
+        and is_supporting_document(
+            result,
+            evidence_text,
+            allow_attack_identifiers=allow_attack_identifiers,
+        )
     ]
     if supporting:
         return EvidenceDecision(
@@ -386,6 +409,7 @@ def select_citations(
     decision: EvidenceDecision,
     *,
     evidence_text: str = "",
+    allow_attack_identifiers: bool = False,
     citation_score: float = DEFAULT_CITATION_SCORE,
 ) -> list[RetrieveResult]:
     """The results a supported answer may cite, preserving the ranking.
@@ -402,7 +426,11 @@ def select_citations(
         for result in results
         if result.type == "attack"
         and float(result.score) >= citation_score
-        and is_supporting_document(result, evidence_text)
+        and is_supporting_document(
+            result,
+            evidence_text,
+            allow_attack_identifiers=allow_attack_identifiers,
+        )
     ]
     return [result.model_copy(update={"rank": rank}) for rank, result in enumerate(cited, start=1)]
 
@@ -412,6 +440,7 @@ def apply_evidence_gate(
     score_semantics: str,
     *,
     evidence_text: str = "",
+    allow_attack_identifiers: bool = False,
     weak_score: float = DEFAULT_WEAK_SCORE,
     supported_score: float = DEFAULT_SUPPORTED_SCORE,
     citation_score: float = DEFAULT_CITATION_SCORE,
@@ -426,6 +455,7 @@ def apply_evidence_gate(
     decision = assess_evidence(
         results,
         evidence_text=evidence_text,
+        allow_attack_identifiers=allow_attack_identifiers,
         weak_score=weak_score,
         supported_score=supported_score,
         citation_score=citation_score,
@@ -435,6 +465,7 @@ def apply_evidence_gate(
             results,
             decision,
             evidence_text=evidence_text,
+            allow_attack_identifiers=allow_attack_identifiers,
             citation_score=citation_score,
         ),
         decision,

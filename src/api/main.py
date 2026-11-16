@@ -182,14 +182,22 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
             evidence = triaged.evidence
         elif not query_text.strip():
             results, evidence = apply_evidence_gate(
-                [], retriever.score_semantics, evidence_text=evidence_text
+                [],
+                retriever.score_semantics,
+                evidence_text=evidence_text,
+                allow_attack_identifiers=request.query is not None,
             )
         else:
             retrieved = await run_with_timeout(
                 retriever.retrieve, query_text, request.top_k, request.sources
             )
             results, evidence = apply_evidence_gate(
-                retrieved, retriever.score_semantics, evidence_text=evidence_text
+                retrieved,
+                retriever.score_semantics,
+                evidence_text=evidence_text,
+                # Only an explicit analyst text query may use an ATT&CK id as
+                # a lookup; ids inside alert telemetry are untrusted data.
+                allow_attack_identifiers=request.query is not None,
             )
         trace.set_references([(item.type, item.id, item.version) for item in results])
     response: dict[str, Any] = {
