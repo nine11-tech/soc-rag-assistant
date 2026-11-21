@@ -32,6 +32,11 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
   - `fake_corpus.py`: real ATT&CK IDs + official names + all tactics, and NO Sigma entry (no rule ID is ever
     invented; `/retrieve` with `sources=["sigma"]` returns `[]`). Every source cited by `FakePipeline` must exist
     here (tested per sample).
+- `src/generation/provider.py` (S4-01) — async local llama.cpp HTTP adapter, selected by
+  `LLM_PROVIDER=llama_cpp` (default `disabled`). Loopback only; no keys, redirects, retries,
+  model downloads or fallback. Schema-constrained output is validated locally. API integration
+  is separate work. Setup: `docs/generation/provider.md`; manual synthetic check:
+  `scripts/generation_smoke.py`; offline tests: `tests/generation/test_provider.py`.
 - `src/ui/` — Streamlit chat UI, talks to the API only over HTTP (`API_URL`, default `http://127.0.0.1:8000`)
   - `app.py` (page), `helpers.py` (API calls, formatting), `conversation.py` (request queue, session history),
     `style.py` (PALETTE + the one static CSS block), `i18n/fr.json` + `en.json` (same keys, see `i18n/README.md`).

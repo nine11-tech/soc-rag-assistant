@@ -165,3 +165,15 @@ il ne tourne pas sur les PR vers `main`.
      le test `{"api", "ui"}` de `tests/test_docker_files.py` doit accepter les services à profil.
    - **Contrat** : la question Q2 de `docs/contracts/triage-api.md` (ChromaDB ou Qdrant) est à marquer
      « répondu » avec ce ticket.
+
+## Local provider library (S4-01)
+
+The optional llama.cpp adapter adds no native model runtime to the Python
+image. [Provider setup](../docs/generation/provider.md) pins the Qwen GGUF
+revision/hash and a CPU runtime image with AMD64 and ARM64 variants. The
+application Dockerfile, Compose topology and fake defaults are unchanged.
+
+Run the manual smoke script in native Python against a loopback runtime.
+An API container cannot reach a host server through its own loopback;
+container/API integration is separate work. AMD64 synthetic provider checks
+passed on 2026-11-21; ARM64 inference and report-quality evaluation remain pending.
