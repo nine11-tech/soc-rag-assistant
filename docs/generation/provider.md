@@ -108,7 +108,7 @@ shell; the template documents the same settings without any secret.
 | `LLM_TEMPERATURE` | `0` | Finite number, 0–2 |
 | `LLM_SEED` | `42` | 0–2147483647 |
 | `LLM_MAX_REQUEST_BYTES` | `262144` | Whole serialized request, 1–1048576 bytes |
-| `LLM_MAX_RESPONSE_BYTES` | `262144` | Response body, 1–1048576 bytes |
+| `LLM_MAX_RESPONSE_BYTES` | `262144` | Uncompressed response body, 1–1048576 bytes |
 
 Invalid or empty settings fail explicitly. The context window is a **server**
 setting (`--ctx-size`), not the byte limit. Keep context shifting disabled;
@@ -180,11 +180,16 @@ exception details. No raw output is returned on failure.
 | `unavailable` | Connection/protocol failure, HTTP 429 or HTTP 5xx |
 | `request_rejected` | Any other non-200 status, including redirects and HTTP 4xx |
 | `response_too_large` | Response body over byte limit; stop reading |
-| `invalid_response` | Malformed completion envelope, wrong model or invalid usage |
+| `invalid_response` | Compressed/unsupported content encoding, malformed completion envelope, wrong model or invalid usage |
 | `output_truncated` | `finish_reason="length"`; even parseable partial JSON is rejected |
 | `invalid_output` | Invalid schema/content, refusal, tool call or other finish reason |
 
 There are **no automatic retries, remote fallbacks or fake success responses**.
+Requests explicitly advertise `Accept-Encoding: identity`. Responses must
+omit `Content-Encoding` or specify `identity`; every other value is rejected
+before reading the body. This prevents HTTPX decompression from allocating
+an expanded body before the response-size limit is applied. The response is
+closed on rejection and no raw body is returned.
 Proxy/netrc environment configuration is ignored; redirects are not followed.
 Caller cancellation propagates. The HTTP deadline closes the connection but
 cannot guarantee when a separate runtime releases inference resources.

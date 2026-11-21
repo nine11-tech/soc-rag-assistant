@@ -299,13 +299,23 @@ class LlamaCppProvider:
                         "POST",
                         f"{self.settings.base_url}/chat/completions",
                         content=body,
-                        headers={"Content-Type": "application/json"},
+                        headers={
+                            "Content-Type": "application/json",
+                            "Accept-Encoding": "identity",
+                        },
                     ) as response,
                 ):
                     if response.status_code >= 500 or response.status_code == 429:
                         raise ProviderError("unavailable")
                     if response.status_code != 200:
                         raise ProviderError("request_rejected")
+                    # Reject compression before iterating: aiter_bytes decodes
+                    # chunks before our byte limit can inspect their size.
+                    if (
+                        response.headers.get("Content-Encoding", "identity").strip().lower()
+                        != "identity"
+                    ):
+                        raise ProviderError("invalid_response")
                     raw = bytearray()
                     async for chunk in response.aiter_bytes():
                         if len(raw) + len(chunk) > self.settings.max_response_bytes:

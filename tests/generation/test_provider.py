@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -437,6 +438,55 @@ def test_byte_limits_are_checked_before_network_and_before_json_parsing() -> Non
     with pytest.raises(ProviderError) as error:
         generate(with_response(completion(), replace(SETTINGS, max_response_bytes=1)))
     assert error.value.code == "response_too_large"
+
+
+class RecordingStream(httpx.AsyncByteStream):
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+        self.read = False
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        self.read = True
+        yield self.body
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.parametrize(
+    "encoding", ["gzip", "GZip", "deflate", "br", "zstd", "identity, gzip", ""]
+)
+def test_encoded_response_is_rejected_before_body_read_or_decompression(encoding: str) -> None:
+    settings = replace(SETTINGS, max_response_bytes=4096)
+    # The small wire body expands far beyond the cap if a decoder reads it.
+    compressed = gzip.compress(b"x" * (settings.max_response_bytes * 32))
+    assert len(compressed) < settings.max_response_bytes
+    stream = RecordingStream(compressed)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.headers["accept-encoding"] == "identity"
+        return httpx.Response(200, headers={"Content-Encoding": encoding}, stream=stream)
+
+    with pytest.raises(ProviderError) as error:
+        generate(LlamaCppProvider(settings, transport=httpx.MockTransport(respond)))
+    assert error.value.code == "invalid_response"
+    assert not stream.read
+    assert stream.closed
+
+
+@pytest.mark.parametrize("encoding", [None, "identity", "Identity"])
+def test_uncompressed_stream_still_passes_validation(encoding: str | None) -> None:
+    stream = RecordingStream(json.dumps(completion()).encode())
+    headers = {} if encoding is None else {"Content-Encoding": encoding}
+    provider = LlamaCppProvider(
+        SETTINGS,
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, headers=headers, stream=stream)
+        ),
+    )
+    assert generate(provider).output.model_dump() == OUTPUT
+    assert stream.read and stream.closed
 
 
 @pytest.mark.parametrize("data", [{"bad": float("nan")}, {"bad": object()}])
