@@ -51,3 +51,5 @@ digests complets, et que `compose-health` fait le test de fumée `POST /analyze`
 Le benchmark de 20 alertes et son protocole sont décrits dans
 `docs/evaluation/` ; aucune exécution ni résultat officiel n'est encore
 disponible.
+
+Local provider (S4-01): `generation/test_provider.py` uses mocked HTTP only, covering configuration, loopback restrictions, JSON/schema validation, existing report-shape compatibility, instruction/data message separation, deadline cancellation, byte limits and sanitized errors without redirects, retries or fallbacks. Real model quality and ARM64 inference remain outside these unit tests; see `docs/generation/provider.md`.

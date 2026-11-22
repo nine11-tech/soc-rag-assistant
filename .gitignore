@@ -54,6 +54,7 @@ qdrant_storage/
 *.onnx
 onnx.tar.gz
 *.safetensors
+*.gguf
 *.pt
 *.bin
 *.sqlite3

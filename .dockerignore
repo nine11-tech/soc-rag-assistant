@@ -50,6 +50,7 @@ credentials*.json
 **/*.onnx
 **/onnx.tar.gz
 **/*.safetensors
+**/*.gguf
 **/*.pt
 **/*.bin
 **/*.sqlite3
