@@ -53,3 +53,5 @@ Le benchmark de 20 alertes et son protocole sont décrits dans
 disponible.
 
 Local provider (S4-01): `generation/test_provider.py` uses mocked HTTP only, covering configuration, loopback restrictions, JSON/schema validation, existing report-shape compatibility, instruction/data message separation, deadline cancellation, byte limits and sanitized errors without redirects, retries or fallbacks. Real model quality and ARM64 inference remain outside these unit tests; see `docs/generation/provider.md`.
+
+Prompt and evaluation script (S4-02): `generation/test_report_prompts.py` checks prompt construction, trusted/untrusted separation, the strict output schema (including a MITRE pattern llama.cpp can enforce), and the evaluation case file, with no server or network. `generation/test_evaluation_script.py` injects a fake provider to check the case limit, timeout records, incremental results, the run header and paths outside the repository. Live model quality is measured only by the manual script; see `docs/evaluation/s4-02-prompt-evaluation.md`.
