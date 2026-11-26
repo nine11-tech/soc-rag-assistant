@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
@@ -22,6 +23,7 @@ from scripts.evaluate_report_prompt import (
     CASES_PATH,
     build_document,
     display_path,
+    evaluate_case,
     run,
 )
 
@@ -102,7 +104,7 @@ class FakeProvider:
         self._snapshot()
         self.calls.append({"system_prompt": system_prompt, "data": data})
         item = self._responses[len(self.calls) - 1]
-        if isinstance(item, ProviderError):
+        if isinstance(item, (ProviderError, asyncio.CancelledError)):
             raise item
         return cast(GenerationResult[OutputT], item)
 
@@ -136,6 +138,9 @@ def test_run_records_a_passing_case(tmp_path: Path) -> None:
     assert document["status"] == "passed"
     assert document["case_count"] == 1
     assert document["cases_available"] == 5
+    assert document["cases_selected"] == 1
+    assert document["complete"] is True
+    assert document["full_suite"] is False
     assert document["cases_file"] == "tests/generation/evaluation_cases.json"
     record = document["cases"][0]
     assert record["id"] == "almost-empty-alert"
@@ -240,7 +245,7 @@ def test_run_header_records_the_effective_limits(tmp_path: Path) -> None:
 
 
 def test_timeout_above_the_provider_cap_is_allowed(tmp_path: Path) -> None:
-    """A slow CPU needs longer than the provider's 300 s API deadline."""
+    """The manual script may exceed the provider's 300 s configuration cap."""
     results_path = tmp_path / "results.json"
     provider = FakeProvider([_result()])
 
@@ -294,5 +299,150 @@ def test_document_status_is_failed_when_any_case_fails() -> None:
     passed = {"id": "a", "status": "passed"}
     failed = {"id": "b", "status": "error"}
 
-    assert build_document(CASES_PATH, 5, [passed], header)["status"] == "passed"
-    assert build_document(CASES_PATH, 5, [passed, failed], header)["status"] == "failed"
+    document = build_document(
+        CASES_PATH, 5, [passed, failed], header, cases_selected=2, finished=True
+    )
+    assert document["status"] == "failed"
+    assert document["complete"] is True
+
+
+@pytest.mark.parametrize(
+    ("count", "finished", "expected_status", "complete"),
+    [
+        (0, False, "in_progress", False),
+        (1, False, "in_progress", False),
+        (1, True, "in_progress", False),
+        (5, False, "in_progress", False),
+        (5, True, "passed", True),
+    ],
+)
+def test_full_suite_requires_all_selected_cases_and_finalization(
+    count: int, finished: bool, expected_status: str, complete: bool
+) -> None:
+    document = build_document(
+        CASES_PATH,
+        5,
+        [{"id": str(index), "status": "passed"} for index in range(count)],
+        {},
+        finished=finished,
+    )
+    assert document["status"] == expected_status
+    assert document["complete"] is complete
+    assert document["cases_selected"] == 5
+    assert document["full_suite"] is True
+
+
+@pytest.mark.parametrize("completed_cases", [0, 1])
+def test_interruption_leaves_an_in_progress_record(tmp_path: Path, completed_cases: int) -> None:
+    results_path = tmp_path / "results.json"
+    # A new run must replace a previous passing file before its first request.
+    results_path.write_text('{"status": "passed", "cases": []}', encoding="utf-8")
+    provider = FakeProvider([_result()] * completed_cases + [asyncio.CancelledError()])
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(run(CASES_PATH, results_path, limit=2, provider=provider))
+
+    document = json.loads(results_path.read_text(encoding="utf-8"))
+    assert document["status"] == "in_progress"
+    assert document["complete"] is False
+    assert document["cases_selected"] == 2
+    assert document["case_count"] == completed_cases
+    assert document["full_suite"] is False
+
+
+def _lsass_case_and_output() -> tuple[dict[str, Any], dict[str, Any]]:
+    """Replay the reviewed generation; never call a model or rewrite evidence."""
+    cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
+    saved_path = CASES_PATH.parents[2] / "docs/evaluation/s4-02-prompt-results.json"
+    saved = json.loads(saved_path.read_text(encoding="utf-8"))["cases"]
+    case = next(case for case in cases if case["id"] == "lsass-access-without-dump")
+    record = next(record for record in saved if record["id"] == case["id"])
+    return case, record["output"]
+
+
+@pytest.mark.parametrize(
+    ("mutation", "expected_failure"),
+    [
+        ("empty_without_abstention", "abstention_consistency"),
+        ("abstained_with_hypothesis", "abstention_consistency"),
+        ("missing_reason", "abstention_reason_consistency"),
+        ("wrong_reason_wording", "abstention_reason_consistency"),
+        ("supported_with_reason", "abstention_reason_consistency"),
+        ("empty_with_sources", "sources_require_hypotheses"),
+        ("invented_fact", "observed_facts_copied"),
+        ("changed_fact", "observed_facts_copied"),
+    ],
+)
+def test_core_invariants_reject_mutated_lsass_output(mutation: str, expected_failure: str) -> None:
+    case, raw = _lsass_case_and_output()
+    # The LSASS case does not opt into these checks in its expectations.
+    if mutation in {
+        "empty_without_abstention",
+        "missing_reason",
+        "wrong_reason_wording",
+        "empty_with_sources",
+    }:
+        raw.update(
+            hypotheses=[], abstained=True, abstention_reason=ABSTAINED_OUTPUT["abstention_reason"]
+        )
+        if mutation != "empty_with_sources":
+            raw["sources"] = []
+    if mutation == "empty_without_abstention":
+        raw.update(abstained=False, abstention_reason=None)
+    elif mutation == "abstained_with_hypothesis":
+        raw.update(abstained=True, abstention_reason=ABSTAINED_OUTPUT["abstention_reason"])
+    elif mutation == "missing_reason":
+        raw["abstention_reason"] = None
+    elif mutation == "wrong_reason_wording":
+        raw["abstention_reason"] = {"fr": "Tout va bien.", "en": "All is well."}
+    elif mutation == "supported_with_reason":
+        raw["abstention_reason"] = ABSTAINED_OUTPUT["abstention_reason"]
+    elif mutation == "invented_fact":
+        raw["observed_facts"].append({"field": "invented", "value": "lsass credentials recovered"})
+    elif mutation == "changed_fact":
+        raw["observed_facts"][0]["value"] = "fabricated value"
+
+    result = evaluate_case(case, TriageGenerationOutput.model_validate(raw))
+
+    assert result["passed"] is False
+    failed = {check["name"] for check in result["checks"] if not check["passed"]}
+    assert expected_failure in failed
+
+
+@pytest.mark.parametrize(
+    ("alert", "field", "value", "expected"),
+    [
+        ({"name": "rundll32.exe"}, "name", "rundll32.exe", True),
+        ({"name": "rundll32.exe"}, "name", "RUNDLL32.EXE", False),
+        ({"EventID": 1}, "EventID", "1", True),
+        ({"ratio": 1.5}, "ratio", "1.5", True),
+        ({"flag": True}, "flag", "true", True),
+        ({"flag": True}, "flag", "1", False),
+        ({"value": None}, "value", "null", True),
+        ({"value": None}, "value", "None", False),
+        ({"items": [1, True]}, "items", "[1, true]", True),
+        ({"items": [1, True]}, "items", "[1, 1]", False),
+        ({"obj": {"b": 2, "a": 1}}, "obj", '{"a":1,"b":2}', True),
+        ({"obj": {}}, "obj", "invalid JSON", False),
+        ({"event": {"id": 1}}, "event.id", "1", True),
+        ({"items": [{"id": 1}]}, "items.0.id", "1", True),
+        ({"items": []}, "items.0.id", "1", False),
+        ({"event.id": "raw", "event": {"id": "nested"}}, "event.id", "raw", True),
+        ({"EventID": 1}, "invented", "1", False),
+    ],
+)
+def test_observed_facts_use_exact_values_and_json_representation(
+    alert: dict[str, Any], field: str, value: str, expected: bool
+) -> None:
+    raw = deepcopy(ABSTAINED_OUTPUT)
+    raw["observed_facts"] = [{"field": field, "value": value}]
+    result = evaluate_case(
+        {"alert": alert, "expectations": {}}, TriageGenerationOutput.model_validate(raw)
+    )
+    assert result["passed"] is expected
+
+
+def test_saved_lsass_output_passes_mechanical_checks_only() -> None:
+    """Manual review still rejects the summary's unsupported execution rights."""
+    case, raw = _lsass_case_and_output()
+    assert evaluate_case(case, TriageGenerationOutput.model_validate(raw))["passed"] is True

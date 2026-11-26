@@ -166,8 +166,10 @@ python scripts/evaluate_report_prompt.py --limit 1
 python scripts/evaluate_report_prompt.py --timeout 600 --cooldown 300
 ```
 
-`300` is the provider maximum, and a complete report takes about 4 minutes on
-the development machine, so one case fits with little margin. `--limit 1` times
+`300` is the provider maximum and the manual-script default, not the application
+default: the provider defaults to 25 s and the API to 30 s. A complete report
+takes about 4 minutes on the development machine, so one case fits with little
+margin. `--limit 1` times
 a single case into its own file before a full run. A full run on a slow CPU needs
 `--timeout 600 --cooldown 300`: the script widens only its own client deadline
 (S4-01's 300 s cap stays in force for the application) and waits after a failed
@@ -177,11 +179,18 @@ case so the single server slot can drain. Keep the 2048-token output budget: wit
 The script sends the five synthetic cases from
 `tests/generation/evaluation_cases.json` once each (no retries), checks the
 machine-readable expectations, and writes the full prompt, validated structured
-output, timings and checks to `docs/evaluation/s4-02-prompt-results.json`. The
+output, timings and checks to `docs/evaluation/s4-02-prompt-results.json`. It
+checks abstention consistency and exact observed field/value copying on every
+case. Results stay `in_progress` with `complete: false` until all selected cases
+finish. `cases_selected`, `case_count` and `full_suite` distinguish an interrupted
+run, a completed subset (`--limit`) and a full campaign. The
 pass/fail rubric, setup details and measured timings are in
-`docs/evaluation/s4-02-prompt-evaluation.md`. The `0.3.3` prompt passes all five
-cases at 600 s per case; at the API's 300 s deadline only the shortest case
-finishes on the 4-core development laptop.
+`docs/evaluation/s4-02-prompt-evaluation.md`. The saved `0.3.3` run passed its
+original automated checks at 600 s per case, but manual review found an
+unsupported LSASS execution-privilege claim. Its quality verdict is **needs
+revision**; the raw output is preserved and no corrected live run is claimed.
+At a 300 s manual deadline only the shortest case finishes on the 4-core
+development laptop; this is not an end-to-end API measurement.
 
 Token budget: the runtime has a 4096-token context and the full JSON Schema is
 sent on each request. Keep `SYSTEM_PROMPT` concise, pass only relevant

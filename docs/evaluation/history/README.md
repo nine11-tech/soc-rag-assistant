@@ -14,6 +14,8 @@ prompt version replaced.
 | `s4-02-prompt-results-2026-11-25-600s.json` | 600 s per case, prompt 0.3.1, 1024 tokens | Case 1 passed; cases 2 and 4 failed checks; cases 3 and 5 `output_truncated` |
 | `s4-02-prompt-results-2026-11-25-600s-2048.json` | 600 s per case, prompt 0.3.2, 2048 tokens | 4/5 passed; case 2 abstention and citations still wrong |
 
-The passing run is `../s4-02-prompt-results.json` (prompt 0.3.3, 5/5, 48/48
-checks). The rubric, timing budget and reviewer verdicts are in
-`../s4-02-prompt-evaluation.md`.
+The original automated 5/5 run is `../s4-02-prompt-results.json` (prompt 0.3.3,
+48/48 checks). The raw record is unchanged. On 2026-11-27 its manual quality
+verdict was corrected to **needs revision** because the LSASS summary invents
+execution privileges. This is not an accepted 5/5 quality result. The rubric,
+timing budget and corrected verdicts are in `../s4-02-prompt-evaluation.md`.

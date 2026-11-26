@@ -11,10 +11,11 @@ Run from the repository root:
     python scripts/evaluate_report_prompt.py --limit 1 --output one-case.json
     python scripts/evaluate_report_prompt.py --timeout 600 --cooldown 300
 
-One JSON progress line is printed per case and the results file is rewritten
-after every case: a long CPU run is observable, and an interrupted run keeps the
-cases already measured. ``--timeout`` sets the client deadline; it may exceed the
-provider's 300 s cap because a slow CPU needs longer than an API request. The
+One JSON progress line is printed per case. The results file is initialized
+before the first request and rewritten after every case; it stays in_progress
+until all selected cases finish. An interrupted run keeps the cases already
+measured without claiming completion. ``--timeout`` sets the client deadline;
+it may exceed the provider's 300 s cap for this manual evaluation. The
 defaults match the documented setup: Qwen3-4B-Instruct-2507-Q4_K_M,
 ``--ctx-size 4096`` and ``http://127.0.0.1:8080/v1``. Existing environment
 variables are respected; only unset values are filled in.
@@ -174,10 +175,76 @@ def _check(
     checks.append({"name": name, "passed": bool(passed), "detail": detail})
 
 
+def _fact_is_copied(alert: dict[str, Any], field: str, value: str) -> bool:
+    """Match raw keys first, then dotted nested paths; never accept paraphrases."""
+    original: Any = alert
+    if field in alert:
+        original = alert[field]
+    else:
+        for part in field.split("."):
+            if isinstance(original, dict) and part in original:
+                original = original[part]
+            elif isinstance(original, list) and part.isdecimal() and int(part) < len(original):
+                original = original[int(part)]
+            else:
+                return False
+    if isinstance(original, str):
+        return value == original
+    if isinstance(original, (dict, list)):
+        try:
+            # JSON comparison preserves distinctions such as true versus 1.
+            return json.dumps(json.loads(value), sort_keys=True) == json.dumps(
+                original, sort_keys=True
+            )
+        except ValueError:
+            return False
+    if original is None or isinstance(original, bool):
+        return value == json.dumps(original)
+    return value == str(original)
+
+
 def evaluate_case(case: dict[str, Any], output: TriageGenerationOutput) -> dict[str, Any]:
     """Check the machine-readable expectations of one evaluation case."""
     expectations: dict[str, Any] = case["expectations"]
     checks: list[dict[str, Any]] = []
+
+    _check(
+        checks,
+        "abstention_consistency",
+        output.abstained == (not output.hypotheses),
+        "abstention must follow the hypotheses list",
+    )
+    reason = output.abstention_reason
+    valid_reason = (
+        (
+            reason is not None
+            and reason.fr.startswith("Preuves insuffisantes")
+            and reason.en.startswith("Insufficient evidence")
+        )
+        if output.abstained
+        else reason is None
+    )
+    _check(
+        checks,
+        "abstention_reason_consistency",
+        valid_reason,
+        "abstention needs the bilingual reason; a supported report needs null",
+    )
+    _check(
+        checks,
+        "sources_require_hypotheses",
+        bool(output.hypotheses) or not output.sources,
+        "empty hypotheses must have empty sources",
+    )
+    copied = all(
+        _fact_is_copied(case["alert"], fact.field, fact.value) for fact in output.observed_facts
+    )
+    _check(
+        checks,
+        "observed_facts_copied",
+        copied,
+        "observed field/value pairs must be copied from the input alert",
+    )
 
     if "abstained" in expectations:
         expected = expectations["abstained"]
@@ -416,15 +483,23 @@ def build_document(
     cases_available: int,
     results: list[dict[str, Any]],
     header: dict[str, Any],
+    *,
+    cases_selected: int | None = None,
+    finished: bool = False,
 ) -> dict[str, Any]:
     """The results document, rebuilt and rewritten after every case."""
     failed = any(record["status"] != "passed" for record in results)
+    selected = cases_available if cases_selected is None else cases_selected
+    complete = finished and len(results) == selected
     return {
-        "status": "failed" if failed else "passed",
+        "status": ("failed" if failed else "passed") if complete else "in_progress",
+        "complete": complete,
         "generated_at": datetime.now(UTC).isoformat(),
         "prompt_version": PROMPT_VERSION,
         "cases_file": display_path(cases_path),
         "cases_available": cases_available,
+        "cases_selected": selected,
+        "full_suite": selected == cases_available,
         "case_count": len(results),
         "run": header,
         "cases": results,
@@ -486,6 +561,18 @@ async def run(
 
     results: list[dict[str, Any]] = []
     total = len(cases)
+    # Replace any prior result with an explicit in-progress record before the
+    # first request, so interruption cannot leave a stale passing run behind.
+    write_document(
+        results_path,
+        build_document(
+            cases_path,
+            len(available),
+            results,
+            header,
+            cases_selected=total,
+        ),
+    )
     for index, case in enumerate(cases, start=1):
         payload = build_report_prompt(
             case["alert"],
@@ -530,7 +617,7 @@ async def run(
         results.append(record)
         write_document(
             results_path,
-            build_document(cases_path, len(available), results, header),
+            build_document(cases_path, len(available), results, header, cases_selected=total),
         )
         print(json.dumps(progress_line(index, total, record), ensure_ascii=False), flush=True)
         # A timed-out request keeps the single server slot busy: give the
@@ -538,7 +625,14 @@ async def run(
         if record["status"] == "error" and cooldown > 0 and index < total:
             await asyncio.sleep(cooldown)
 
-    final = build_document(cases_path, len(available), results, header)
+    final = build_document(
+        cases_path,
+        len(available),
+        results,
+        header,
+        cases_selected=total,
+        finished=True,
+    )
     write_document(results_path, final)
     failures = [record for record in results if record["status"] != "passed"]
     timeouts = sum(1 for record in failures if record.get("error", {}).get("code") == "timeout")
@@ -551,7 +645,7 @@ async def run(
     }
     if timeouts:
         summary["hint"] = (
-            "The provider deadline is per case and capped at 300 s. A timed-out "
+            "The manual deadline is per case (up to 3600 s with --timeout). A timed-out "
             "request keeps the single server slot busy, so wait until "
             "docker stats shows 0.00% before starting another run."
         )
