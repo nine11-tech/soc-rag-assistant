@@ -3,7 +3,8 @@
 The script never starts a server, downloads a model or retries a request. It
 sends the synthetic cases from ``tests/generation/evaluation_cases.json`` to the
 configured local endpoint and writes the full prompt, validated structured
-output and behavioral checks to ``docs/evaluation/s4-02-prompt-results.json``.
+output and behavioral checks to a fresh file under ``artifacts/evaluation/``.
+Tracked historical evaluation evidence is never the default destination.
 
 Run from the repository root:
 
@@ -33,6 +34,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from typing import Any
+from uuid import uuid4
 
 from generation.prompts import PROMPT_VERSION, TriageGenerationOutput, build_report_prompt
 from generation.provider import (
@@ -45,7 +47,7 @@ from generation.provider import (
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "tests" / "generation" / "evaluation_cases.json"
-DEFAULT_RESULTS_PATH = ROOT / "docs" / "evaluation" / "s4-02-prompt-results.json"
+RESULTS_DIR = ROOT / "artifacts" / "evaluation"
 
 # S4-01 caps LLM_TIMEOUT_SECONDS at this value to bound API latency.
 PROVIDER_TIMEOUT_CAP = 300.0
@@ -175,6 +177,16 @@ def _check(
     checks.append({"name": name, "passed": bool(passed), "detail": detail})
 
 
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous JSON objects, including objects nested inside lists."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
 def _fact_is_copied(alert: dict[str, Any], field: str, value: str) -> bool:
     """Match raw keys first, then dotted nested paths; never accept paraphrases."""
     original: Any = alert
@@ -193,9 +205,8 @@ def _fact_is_copied(alert: dict[str, Any], field: str, value: str) -> bool:
     if isinstance(original, (dict, list)):
         try:
             # JSON comparison preserves distinctions such as true versus 1.
-            return json.dumps(json.loads(value), sort_keys=True) == json.dumps(
-                original, sort_keys=True
-            )
+            parsed = json.loads(value, object_pairs_hook=_unique_object)
+            return json.dumps(parsed, sort_keys=True) == json.dumps(original, sort_keys=True)
         except ValueError:
             return False
     if original is None or isinstance(original, bool):
@@ -517,6 +528,18 @@ def write_document(path: Path, document: dict[str, Any]) -> None:
     temporary.replace(path)
 
 
+def new_results_path() -> Path:
+    """Use a separate, untracked destination for every campaign."""
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    return RESULTS_DIR / f"s4-02-{stamp}-{uuid4().hex}.json"
+
+
+def campaign_summary(document: dict[str, Any], results_path: Path) -> dict[str, Any]:
+    """Keep scope and completion visible in both initial and final CLI records."""
+    fields = ("status", "complete", "cases_available", "cases_selected", "case_count", "full_suite")
+    return {**{key: document[key] for key in fields}, "results": display_path(results_path)}
+
+
 def progress_line(index: int, total: int, record: dict[str, Any]) -> dict[str, Any]:
     """One compact, content-free status line per case."""
     line: dict[str, Any] = {
@@ -534,7 +557,7 @@ def progress_line(index: int, total: int, record: dict[str, Any]) -> dict[str, A
 
 async def run(
     cases_path: Path,
-    results_path: Path,
+    results_path: Path | None = None,
     *,
     limit: int | None = None,
     cooldown: float = 0.0,
@@ -556,23 +579,18 @@ async def run(
     if settings.provider == "disabled":
         print(json.dumps({"status": "error", "code": "provider_disabled"}))
         return 1
+    results_path = results_path if results_path is not None else new_results_path()
+    if results_path.exists():
+        print(json.dumps({"status": "error", "code": "output_exists"}))
+        return 1
     engine = provider if provider is not None else LlamaCppProvider(settings)
     header = build_run_header(settings)
 
     results: list[dict[str, Any]] = []
     total = len(cases)
-    # Replace any prior result with an explicit in-progress record before the
-    # first request, so interruption cannot leave a stale passing run behind.
-    write_document(
-        results_path,
-        build_document(
-            cases_path,
-            len(available),
-            results,
-            header,
-            cases_selected=total,
-        ),
-    )
+    initial = build_document(cases_path, len(available), results, header, cases_selected=total)
+    write_document(results_path, initial)
+    print(json.dumps(campaign_summary(initial, results_path), ensure_ascii=False), flush=True)
     for index, case in enumerate(cases, start=1):
         payload = build_report_prompt(
             case["alert"],
@@ -637,8 +655,7 @@ async def run(
     failures = [record for record in results if record["status"] != "passed"]
     timeouts = sum(1 for record in failures if record.get("error", {}).get("code") == "timeout")
     summary: dict[str, Any] = {
-        "status": final["status"],
-        "results": display_path(results_path),
+        **campaign_summary(final, results_path),
         "cases": len(results),
         "failed": len(failures),
         "timeouts": timeouts,
@@ -656,7 +673,15 @@ async def run(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, default=CASES_PATH)
-    parser.add_argument("--output", type=Path, default=DEFAULT_RESULTS_PATH)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help=(
+            "New results file; default: a unique file under artifacts/evaluation/. "
+            "Existing paths are refused"
+        ),
+    )
     parser.add_argument(
         "--limit",
         type=int,

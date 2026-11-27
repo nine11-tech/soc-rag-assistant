@@ -7,8 +7,8 @@ prompt version replaced.
 
 | File | Run | Outcome |
 | --- | --- | --- |
-| `s4-02-prompt-results-2026-11-24-timeout.json` | 180 s per case, prompt 0.1.0 | 5/5 `timeout`: the deadline was below the measured cost of one case |
-| `s4-02-prompt-results-2026-11-24-one-case-timeout.json` | 300 s, one case, prompt 0.1.0 | `timeout` recorded after 2020 s: the request queued behind abandoned generations |
+| `s4-02-prompt-results-2026-11-24-timeout.json` | Reported 180 s per case, prompt 0.1.0 | 5/5 `timeout`; artifact contains no effective limits or elapsed times |
+| `s4-02-prompt-results-2026-11-24-one-case-timeout.json` | 300 s, one case, prompt 0.2.0 | `timeout` recorded after **300.110 s**; server queueing time is not established |
 | `s4-02-prompt-results-2026-11-24-cascade.json` | 300 s per case, prompt 0.2.0 | Case 1 returned a report and failed one check; cases 2–5 `timeout` |
 | `s4-02-prompt-results-2026-11-25-300s.json` | 300 s per case, prompt 0.3.0 | Case 1 returned a report but set `abstained=false`; cases 2–5 `timeout` |
 | `s4-02-prompt-results-2026-11-25-600s.json` | 600 s per case, prompt 0.3.1, 1024 tokens | Case 1 passed; cases 2 and 4 failed checks; cases 3 and 5 `output_truncated` |

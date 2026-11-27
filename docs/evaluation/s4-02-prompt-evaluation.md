@@ -85,11 +85,11 @@ export LLM_TEMPERATURE=0
 export LLM_SEED=42
 ```
 
-The output budget matters: measured reports run from 553 to 987 tokens, so a
-1024-token budget truncates the two longest cases (`output_truncated`) before any
-check can run. 2048 is the provider default and fits inside the 4096-token
-context together with a 900-token prompt. A 300 s run with 2048 tokens will
-truncate nothing and simply time out on the long cases instead.
+The output budget matters: the saved `0.3.3` reports contain 627–1183 generated
+tokens and 733–1042 prompt tokens. An earlier run at 1024 output tokens truncated
+two cases (`output_truncated`) before their checks could run. The current
+2048-token provider default accommodated all five saved reports within the
+4096-token context; this does not guarantee every future report will fit.
 
 A 600 s prompt-quality run needs its own deadline, which the script accepts
 without touching the provider cap:
@@ -124,19 +124,19 @@ The JSON Schema is converted to a grammar and is **not** part of the prompt
 text, so the prompt is the system prompt plus the case data only. The generated
 report is what costs time, not the schema.
 
-A complete bilingual report is **550–990 tokens** whatever the prompt says:
-numeric caps were measured and the model ignored them. At the measured rate a
-case needs **215–410 s**, so the 300 s ceiling fits the shortest case only.
-Cases that need more time end with `timeout`; they are technical failures to
-record, not results to average. A 1024-token output budget is also too small for
-the longest cases, which ended with `output_truncated` in the first complete
-pass; 2048 is the provider default and is used from then on.
+These earlier manual measurements differ from the latest saved campaign. In
+the `0.3.3` raw artifact, two durations are below 300 s (226.203 and 289.953 s)
+and **three exceed 300 s** (331.078, 363.266 and 432.218 s). Those durations were
+measured with a 600 s deadline; they do not prove what a fresh 300 s run would
+do under different host load. Timeouts are technical failures, not quality
+scores to average. The 2048-token budget is used after the earlier truncations.
 
-A timeout can cascade: llama.cpp keeps generating after the client gives up
-(`--parallel 1`), so the next case queues behind the abandoned one. The first
-attempt on 2026-11-24 used a 120 s deadline and failed all five cases; a later
-single-case attempt with 300 s waited 2020 s because the server was still busy
-with those abandoned requests. `--cooldown` exists for this: it waits after a
+A timeout can cascade if llama.cpp keeps generating after the client gives up
+(`--parallel 1`) and the next case queues behind that work. The first attempt
+was reported with a 180 s deadline, but its artifact contains neither effective
+limits nor elapsed times. The later single-case artifact records a 300 s
+configured deadline and **300.110 s elapsed**, not 2020 s. It contains no server
+timing that could establish a longer queue wait. `--cooldown` waits after a
 failed case before starting the next one.
 
 Thread count was measured, not guessed, with the same prompt and a 128-token
@@ -185,8 +185,7 @@ Operational consequences:
 3. Time one case first, with its own output file (about 4 minutes):
 
    ```bash
-   python scripts/evaluate_report_prompt.py --limit 1 \
-     --output docs/evaluation/s4-02-prompt-results-one-case.json
+   python scripts/evaluate_report_prompt.py --limit 1
    ```
 
    One JSON progress line is printed per case (`case`, `id`, `status`,
@@ -203,16 +202,18 @@ Operational consequences:
    attempts instead of overwriting them:
 
    ```bash
-   # 300 s: provider cap / script default; only the shortest case fits on this CPU
-   python scripts/evaluate_report_prompt.py \
-     --output docs/evaluation/history/s4-02-prompt-results-2026-11-25-300s.json
+   # 300 s: provider cap / script default; starts a new campaign file
+   python scripts/evaluate_report_prompt.py
 
    # 600 s: prompt-quality evidence, with a cooldown after a failed case
-   python scripts/evaluate_report_prompt.py --timeout 600 --cooldown 300 \
-     --output docs/evaluation/s4-02-prompt-results.json
+   python scripts/evaluate_report_prompt.py --timeout 600 --cooldown 300
    ```
 
-   The default output is `docs/evaluation/s4-02-prompt-results.json`.
+   Each invocation defaults to a unique timestamp-and-UUID file under the
+   ignored `artifacts/evaluation/` directory. The initial and final CLI summaries
+   print its path. Optional `--output artifacts/evaluation/new-campaign.json`
+   selects a named file; existing destinations are refused before generation.
+   Do not use tracked historical evidence as an output destination.
 
 5. The script sends each case once, in file order, with temperature 0 and seed
    42. It never starts a server, downloads a model or retries a failed request.
@@ -225,6 +226,26 @@ Operational consequences:
    carry the same factual meaning.
 8. Record the reviewer verdict in section 6 and keep the JSON file as evidence.
 9. Stop the container with `docker stop soc-llm`.
+
+### Interrupted snapshots and CLI summaries
+
+Initial and final summaries expose `complete`, `cases_available`,
+`cases_selected`, `case_count` and `full_suite`, alongside `status` and `results`.
+The final summary also retains `cases`, `failed` and `timeouts`.
+
+For example, an interrupted full campaign after its first completed case leaves
+these fields in its results file (excerpt):
+
+```json
+{"status":"in_progress","complete":false,"cases_available":5,"cases_selected":5,"case_count":1,"full_suite":true}
+```
+
+`full_suite` describes the selected scope, not completion. A completed passing
+`--limit 1` campaign instead has `complete: true`, `case_count: 1`,
+`cases_selected: 1` and `full_suite: false`. On interruption, completed case
+records remain; the in-flight case is not recorded and no final summary is
+printed. Restarting creates a new campaign, without automatically resuming or
+overwriting the interrupted snapshot. Historical evidence remains unchanged.
 
 Run the offline tests separately; they need no server:
 
@@ -306,8 +327,10 @@ checks a literal alert key first, then a dotted path through nested objects or
 zero-based list indexes. Strings are exact; numbers use their Python string
 representation; booleans and null use JSON (`true`, `false`, `null`). Object and
 list values must be equivalent JSON, allowing whitespace and object-key ordering
-differences while keeping types distinct. These checks do not assess arbitrary
-claims in free-form prose or prove FR/EN semantic equivalence.
+differences while keeping types distinct. Duplicate object keys are rejected at
+every nesting level, including escaped spellings of the same key. These checks
+do not assess arbitrary claims in free-form prose or prove FR/EN semantic
+equivalence.
 
 ### Case 1 — `almost-empty-alert`
 
@@ -384,8 +407,8 @@ missing analyst approval; overstating certainty.
 
 | Date | Deadline | Result | Evidence |
 | --- | --- | --- | --- |
-| 2026-11-24 | 180 s per case | Technical failure: 5/5 `timeout`, 15 min 04 s total | `docs/evaluation/history/s4-02-prompt-results-2026-11-24-timeout.json` |
-| 2026-11-24 | 300 s, one case | Technical failure: `timeout` after 2020 s (server still busy with the abandoned requests above) | `docs/evaluation/history/s4-02-prompt-results-2026-11-24-one-case-timeout.json` |
+| 2026-11-24 | Reported 180 s per case; limits absent from artifact | Technical failure: 5/5 `timeout`; elapsed times not recorded | `docs/evaluation/history/s4-02-prompt-results-2026-11-24-timeout.json` |
+| 2026-11-24 | 300 s, one case | Technical failure: `timeout` after **300.110 s**, as recorded in the artifact | `docs/evaluation/history/s4-02-prompt-results-2026-11-24-one-case-timeout.json` |
 | 2026-11-24 | 300 s per case, prompt 0.2.0 | Case 1 returned a report (214 s, 590/656 tokens) and failed one check; cases 2–5 `timeout` | `docs/evaluation/history/s4-02-prompt-results-2026-11-24-cascade.json` |
 | 2026-11-25 | 300 s per case, prompt 0.3.0 | Case 1 returned a report (218 s, 607/572 tokens) but set `abstained=false`; cases 2–5 `timeout` | `docs/evaluation/history/s4-02-prompt-results-2026-11-25-300s.json` |
 | 2026-11-25 | 600 s per case, prompt 0.3.1 | Case 1 passed; case 2 failed (phishing cited for notepad); case 4 failed (dump not named); cases 3 and 5 `output_truncated` at 1024 tokens | `docs/evaluation/history/s4-02-prompt-results-2026-11-25-600s.json` |
@@ -400,13 +423,11 @@ evidence of how the prompt was tuned, not results to average.
 
 The first two attempts are kept as evidence. They say nothing about
 the prompt: no case returned output, so no check ran and no claim can be scored.
-The first cause is the undersized deadline explained in section 2 — a case needs
-at least 215 s and the run allowed 180. The container stayed at 575–580 % CPU for
-the whole run and dropped to idle when the file was written, so the requests were
-generating, not blocked. The second attempt started while llama.cpp was still
-finishing the abandoned generations, so its request queued; the client deadline
-fired, but the socket could only be torn down when the server finally answered,
-which is why the record shows 2020 s for a 300 s deadline.
+The first artifact lacks effective limits and elapsed times, so its reported
+180 s deadline cannot be verified from that file alone. The second artifact
+records a 300 s timeout setting and 300.110 s elapsed for its single failed case.
+The earlier 2020 s explanation was unsupported by this evidence and has been
+removed; the saved records do not establish server-side queueing time.
 
 The third attempt is the first with real output. Case 1 abstained, kept the
 alert fields as observed facts, cited nothing, requested analyst approval and
@@ -509,9 +530,9 @@ Reviewer notes:
 
 The elapsed column is a measurement of this host, not an acceptance threshold:
 the same five cases took 201–401 s in the previous pass and 226–432 s here, so
-even a 300 s manual deadline would still time out four of them on this hardware.
-That is the hardware ceiling recorded in section 2, and it is why the
-prompt-quality evidence is collected at 600 s.
+three of the latest recorded durations exceed 300 s and two are below it. This
+is a comparison of saved durations with a proposed deadline, not a fresh 300 s
+experiment. The prompt-quality evidence was collected at 600 s.
 
 ## 7. Limitations
 

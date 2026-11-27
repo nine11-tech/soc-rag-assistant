@@ -179,18 +179,23 @@ case so the single server slot can drain. Keep the 2048-token output budget: wit
 The script sends the five synthetic cases from
 `tests/generation/evaluation_cases.json` once each (no retries), checks the
 machine-readable expectations, and writes the full prompt, validated structured
-output, timings and checks to `docs/evaluation/s4-02-prompt-results.json`. It
-checks abstention consistency and exact observed field/value copying on every
+output, timings and checks to a unique timestamp-and-UUID file under the ignored
+`artifacts/evaluation/` directory. `--output` can choose a new named file;
+existing destinations are refused. Tracked historical results are preserved.
+The script checks abstention consistency and exact observed field/value copying on every
 case. Results stay `in_progress` with `complete: false` until all selected cases
 finish. `cases_selected`, `case_count` and `full_suite` distinguish an interrupted
-run, a completed subset (`--limit`) and a full campaign. The
+run, a completed subset (`--limit`) and a full campaign. Initial and final CLI
+summaries expose those scope fields plus `complete`, `cases_available` and
+`case_count`. Interruption retains completed cases in the snapshot; restarting
+creates a new file and does not resume the in-flight case. The
 pass/fail rubric, setup details and measured timings are in
 `docs/evaluation/s4-02-prompt-evaluation.md`. The saved `0.3.3` run passed its
 original automated checks at 600 s per case, but manual review found an
 unsupported LSASS execution-privilege claim. Its quality verdict is **needs
 revision**; the raw output is preserved and no corrected live run is claimed.
-At a 300 s manual deadline only the shortest case finishes on the 4-core
-development laptop; this is not an end-to-end API measurement.
+Two saved durations are below 300 s and three exceed it; this comparison is
+not a fresh run at 300 s or an end-to-end API measurement.
 
 Token budget: the runtime has a 4096-token context and the full JSON Schema is
 sent on each request. Keep `SYSTEM_PROMPT` concise, pass only relevant

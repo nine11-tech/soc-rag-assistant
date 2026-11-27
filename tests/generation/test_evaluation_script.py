@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from generation.prompts import TriageGenerationOutput
 from generation.provider import GenerationResult, ProviderError
+from scripts import evaluate_report_prompt as evaluator
 from scripts.evaluate_report_prompt import (
     CASES_PATH,
     build_document,
@@ -335,8 +336,6 @@ def test_full_suite_requires_all_selected_cases_and_finalization(
 @pytest.mark.parametrize("completed_cases", [0, 1])
 def test_interruption_leaves_an_in_progress_record(tmp_path: Path, completed_cases: int) -> None:
     results_path = tmp_path / "results.json"
-    # A new run must replace a previous passing file before its first request.
-    results_path.write_text('{"status": "passed", "cases": []}', encoding="utf-8")
     provider = FakeProvider([_result()] * completed_cases + [asyncio.CancelledError()])
 
     with pytest.raises(asyncio.CancelledError):
@@ -348,6 +347,83 @@ def test_interruption_leaves_an_in_progress_record(tmp_path: Path, completed_cas
     assert document["cases_selected"] == 2
     assert document["case_count"] == completed_cases
     assert document["full_suite"] is False
+
+
+@pytest.mark.parametrize("interrupted_after", [None, 0, 1])
+def test_default_runs_preserve_historical_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interrupted_after: int | None
+) -> None:
+    evidence_dir = CASES_PATH.parents[2] / "docs/evaluation"
+    historical = {path: path.read_bytes() for path in evidence_dir.rglob("*.json")}
+    assert historical
+    run_dir = tmp_path / "runs"
+    monkeypatch.setattr(evaluator, "RESULTS_DIR", run_dir)
+    if interrupted_after is None:
+        assert asyncio.run(run(CASES_PATH, limit=1, provider=FakeProvider([_result()]))) == 0
+    else:
+        provider = FakeProvider([_result()] * interrupted_after + [asyncio.CancelledError()])
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(run(CASES_PATH, limit=2, provider=provider))
+
+    assert all(path.read_bytes() == original for path, original in historical.items())
+    files = list(run_dir.glob("*.json"))
+    assert len(files) == 1
+    snapshot = json.loads(files[0].read_text(encoding="utf-8"))
+    assert snapshot["complete"] is (interrupted_after is None)
+    assert snapshot["case_count"] == (1 if interrupted_after is None else interrupted_after)
+
+
+def test_default_runs_use_distinct_destinations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(evaluator, "RESULTS_DIR", tmp_path)
+    assert asyncio.run(run(CASES_PATH, limit=1, provider=FakeProvider([_result()]))) == 0
+    first = next(tmp_path.glob("*.json"))
+    original = first.read_bytes()
+    assert asyncio.run(run(CASES_PATH, limit=1, provider=FakeProvider([_result()]))) == 0
+    assert len(list(tmp_path.glob("*.json"))) == 2
+    assert first.read_bytes() == original
+
+
+def test_explicit_existing_output_is_refused_before_generation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    destination = tmp_path / "historical.json"
+    original = b'{"status": "passed", "cases": []}\n'
+    destination.write_bytes(original)
+    provider = FakeProvider([_result()])
+
+    assert asyncio.run(run(CASES_PATH, destination, limit=1, provider=provider)) == 1
+
+    assert destination.read_bytes() == original
+    assert provider.calls == []
+    assert json.loads(capsys.readouterr().out)["code"] == "output_exists"
+
+
+@pytest.mark.parametrize("limit", [1, 5])
+def test_cli_summaries_expose_campaign_scope_and_completion(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], limit: int
+) -> None:
+    asyncio.run(
+        run(
+            CASES_PATH,
+            tmp_path / "results.json",
+            limit=limit,
+            provider=FakeProvider([_result()] * limit),
+        )
+    )
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    initial, final = lines[0], lines[-1]
+    for summary in (initial, final):
+        assert summary["cases_available"] == 5
+        assert summary["cases_selected"] == limit
+        assert summary["full_suite"] is (limit == 5)
+    assert initial["status"] == "in_progress"
+    assert initial["case_count"] == 0
+    assert initial["complete"] is False
+    assert final["case_count"] == limit
+    assert final["complete"] is True
+    assert final["status"] == ("passed" if limit == 1 else "failed")
 
 
 def _lsass_case_and_output() -> tuple[dict[str, Any], dict[str, Any]]:
@@ -424,6 +500,26 @@ def test_core_invariants_reject_mutated_lsass_output(mutation: str, expected_fai
         ({"items": [1, True]}, "items", "[1, 1]", False),
         ({"obj": {"b": 2, "a": 1}}, "obj", '{"a":1,"b":2}', True),
         ({"obj": {}}, "obj", "invalid JSON", False),
+        (
+            {"obj": {"GrantedAccess": "0x1010"}},
+            "obj",
+            '{"GrantedAccess":"0xFFFF","GrantedAccess":"0x1010"}',
+            False,
+        ),
+        (
+            {"obj": {"GrantedAccess": "0x1010"}},
+            "obj",
+            '{"GrantedAccess":"0x1010","GrantedAccess":"0x1010"}',
+            False,
+        ),
+        (
+            {"obj": {"GrantedAccess": "0x1010"}},
+            "obj",
+            r'{"GrantedAccess":"0xFFFF","Granted\u0041ccess":"0x1010"}',
+            False,
+        ),
+        ({"obj": {"event": {"id": 1}}}, "obj", '{"event":{"id":2,"id":1}}', False),
+        ({"items": [{"id": 1}]}, "items", '[{"id":2,"id":1}]', False),
         ({"event": {"id": 1}}, "event.id", "1", True),
         ({"items": [{"id": 1}]}, "items.0.id", "1", True),
         ({"items": []}, "items.0.id", "1", False),
