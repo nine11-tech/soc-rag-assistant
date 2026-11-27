@@ -212,7 +212,12 @@ Operational consequences:
    Each invocation defaults to a unique timestamp-and-UUID file under the
    ignored `artifacts/evaluation/` directory. The initial and final CLI summaries
    print its path. Optional `--output artifacts/evaluation/new-campaign.json`
-   selects a named file; existing destinations are refused before generation.
+   selects a named file. The destination is reserved atomically with exclusive
+   creation before generation; existing entries, including dangling symlinks,
+   are refused. Snapshot writes use exclusively created, uniquely named
+   temporary files in the same directory and close them before replacement
+   for Windows compatibility. An existing `new-campaign.json.tmp` is neither
+   overwritten nor moved. Only this write's own temporary file is cleaned up.
    Do not use tracked historical evidence as an output destination.
 
 5. The script sends each case once, in file order, with temperature 0 and seed
@@ -246,6 +251,9 @@ these fields in its results file (excerpt):
 records remain; the in-flight case is not recorded and no final summary is
 printed. Restarting creates a new campaign, without automatically resuming or
 overwriting the interrupted snapshot. Historical evidence remains unchanged.
+If setup fails after reserving the destination but before publishing the first
+snapshot, an empty reservation can remain; no model request has been sent.
+Choose a new destination for another run.
 
 Run the offline tests separately; they need no server:
 
@@ -438,11 +446,14 @@ needed 729 tokens and exceeded 300 s; because llama.cpp kept generating it, case
 3–5 queued behind it and timed out at their own deadline. That cascade is why the
 script gained `--cooldown`.
 
-The 600 s attempt is the first complete pass: **no timeout**, all five cases
-returned output. It separates the two problems cleanly.
+The first 600 s campaign (prompt `0.3.1`, 1024 output tokens) attempted all five
+cases with **no timeout**, but saved only **three validated reports** (cases
+1, 2 and 4). Cases 3 and 5 ended with `output_truncated`, so no validated report
+was saved for those attempts. This was a completed campaign, not a five-report
+success or a quality pass. It separates the problems below.
 
-- Transport: every case finished in 217–318 s, so the 300 s cap was a hardware
-  ceiling, not a prompt defect.
+- Transport: all five attempts completed in 217–318 s without timing out at
+  the 600 s deadline; this includes the two truncated attempts.
 - Output budget: with 1024 tokens, cases 3 and 5 ended with `output_truncated`.
   Raising the budget to 2048 (the provider default) removed both failures: the
   next pass generated 1021 and 1374 tokens for those cases and passed them.

@@ -32,6 +32,7 @@ import os
 import platform
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from time import monotonic
 from typing import Any
 from uuid import uuid4
@@ -517,15 +518,33 @@ def build_document(
     }
 
 
-def write_document(path: Path, document: dict[str, Any]) -> None:
-    """Atomic write: an interrupted run never leaves a half-written JSON file."""
+def write_document(path: Path, document: dict[str, Any], *, reserve: bool = False) -> None:
+    """Reserve a new campaign exclusively; replace snapshots via private temp files."""
+    content = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(
-        json.dumps(document, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    temporary.replace(path)
+    if reserve:
+        # Exclusive creation rejects every existing entry, including dangling
+        # symlinks, without an exists()/create race. No model call precedes this.
+        with path.open("x", encoding="utf-8"):
+            pass
+    temporary: Path | None = None
+    try:
+        # Create exclusively beside the destination for an atomic replacement.
+        # Close before replacing so the same code works on Windows.
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(content)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def new_results_path() -> Path:
@@ -580,16 +599,17 @@ async def run(
         print(json.dumps({"status": "error", "code": "provider_disabled"}))
         return 1
     results_path = results_path if results_path is not None else new_results_path()
-    if results_path.exists():
-        print(json.dumps({"status": "error", "code": "output_exists"}))
-        return 1
     engine = provider if provider is not None else LlamaCppProvider(settings)
     header = build_run_header(settings)
 
     results: list[dict[str, Any]] = []
     total = len(cases)
     initial = build_document(cases_path, len(available), results, header, cases_selected=total)
-    write_document(results_path, initial)
+    try:
+        write_document(results_path, initial, reserve=True)
+    except FileExistsError:
+        print(json.dumps({"status": "error", "code": "output_exists"}))
+        return 1
     print(json.dumps(campaign_summary(initial, results_path), ensure_ascii=False), flush=True)
     for index, case in enumerate(cases, start=1):
         payload = build_report_prompt(

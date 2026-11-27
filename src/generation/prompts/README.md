@@ -181,7 +181,9 @@ The script sends the five synthetic cases from
 machine-readable expectations, and writes the full prompt, validated structured
 output, timings and checks to a unique timestamp-and-UUID file under the ignored
 `artifacts/evaluation/` directory. `--output` can choose a new named file;
-existing destinations are refused. Tracked historical results are preserved.
+destinations are reserved atomically before generation, so existing entries
+(including dangling symlinks) are refused. Snapshot writes use unique temporary
+files and preserve pre-existing `.tmp` files. Tracked historical results are preserved.
 The script checks abstention consistency and exact observed field/value copying on every
 case. Results stay `in_progress` with `complete: false` until all selected cases
 finish. `cases_selected`, `case_count` and `full_suite` distinguish an interrupted

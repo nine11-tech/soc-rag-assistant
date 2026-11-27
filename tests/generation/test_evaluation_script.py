@@ -26,6 +26,7 @@ from scripts.evaluate_report_prompt import (
     display_path,
     evaluate_case,
     run,
+    write_document,
 )
 
 OutputT = TypeVar("OutputT", bound=BaseModel)
@@ -398,6 +399,86 @@ def test_explicit_existing_output_is_refused_before_generation(
     assert destination.read_bytes() == original
     assert provider.calls == []
     assert json.loads(capsys.readouterr().out)["code"] == "output_exists"
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_existing_predictable_temporary_file_is_preserved(tmp_path: Path, interrupt: bool) -> None:
+    destination = tmp_path / "fresh.json"
+    existing_temp = tmp_path / "fresh.json.tmp"
+    original = b"historical evidence in a pre-existing temporary file\n"
+    existing_temp.write_bytes(original)
+    provider = FakeProvider([asyncio.CancelledError() if interrupt else _result()])
+
+    if interrupt:
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(run(CASES_PATH, destination, limit=1, provider=provider))
+    else:
+        assert asyncio.run(run(CASES_PATH, destination, limit=1, provider=provider)) == 0
+
+    assert existing_temp.read_bytes() == original
+    assert set(tmp_path.iterdir()) == {destination, existing_temp}
+    snapshot = json.loads(destination.read_text(encoding="utf-8"))
+    assert snapshot["complete"] is (not interrupt)
+
+
+def test_dangling_output_symlink_is_refused_before_generation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    destination = tmp_path / "fresh.json"
+    missing_target = tmp_path / "missing.json"
+    try:
+        destination.symlink_to(missing_target)
+    except (OSError, NotImplementedError):
+        pytest.skip("This platform does not permit creating symlinks")
+    provider = FakeProvider([_result()])
+
+    assert asyncio.run(run(CASES_PATH, destination, limit=1, provider=provider)) == 1
+
+    assert destination.is_symlink()
+    assert destination.readlink() == missing_target
+    assert not missing_target.exists()
+    assert provider.calls == []
+    assert json.loads(capsys.readouterr().out)["code"] == "output_exists"
+
+
+def test_destination_created_during_setup_is_preserved_before_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "fresh.json"
+    original = b"evidence created by another run during setup\n"
+    build_header = evaluator.build_run_header
+
+    def create_competing_destination(settings: Any) -> dict[str, Any]:
+        header = build_header(settings)
+        destination.write_bytes(original)
+        return header
+
+    monkeypatch.setattr(evaluator, "build_run_header", create_competing_destination)
+    provider = FakeProvider([_result()])
+
+    assert asyncio.run(run(CASES_PATH, destination, limit=1, provider=provider)) == 1
+
+    assert destination.read_bytes() == original
+    assert provider.calls == []
+
+
+def test_failed_snapshot_replacement_preserves_prior_files_and_cleans_own_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "fresh.json"
+    existing_temp = tmp_path / "fresh.json.tmp"
+    destination.write_bytes(b'{"status":"in_progress"}\n')
+    existing_temp.write_bytes(b"existing temporary evidence\n")
+    original = {path: path.read_bytes() for path in tmp_path.iterdir()}
+
+    def fail_replace(self: Path, target: Path) -> None:
+        raise OSError("simulated replacement failure")
+
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError, match="simulated replacement failure"):
+        write_document(destination, {"status": "passed"})
+
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == original
 
 
 @pytest.mark.parametrize("limit", [1, 5])
