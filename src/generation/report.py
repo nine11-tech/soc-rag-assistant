@@ -292,6 +292,11 @@ def _fact_is_copied(alert: Mapping[str, Any], field: str, value: str) -> bool:
     return False
 
 
+def fact_is_copied(alert: Mapping[str, Any], field: str, value: str) -> bool:
+    """Check an observed report fact against the original alert."""
+    return _fact_is_copied(alert, field, value)
+
+
 def _evidence_is_grounded(
     evidence: str,
     facts: Sequence[prompt_contract.ObservedFact],
@@ -743,5 +748,6 @@ __all__ = [
     "Reference",
     "ReportErrorCode",
     "ReportGenerationError",
+    "fact_is_copied",
     "generate_report",
 ]
