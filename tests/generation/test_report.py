@@ -11,6 +11,7 @@ import copy
 import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, cast
 from uuid import UUID
 
@@ -84,6 +85,17 @@ TECHNIQUES: dict[str, AttackTechnique] = {
         name="OS Credential Dumping: LSASS Memory",
         version="20.0",
     ),
+}
+
+# Preserved S4-02 artifacts: read-only replay inputs, never rewritten by tests.
+EVALUATION_RESULTS_PATH = (
+    Path(__file__).resolve().parents[2] / "docs" / "evaluation" / "s4-02-prompt-results.json"
+)
+EVALUATION_CASES_PATH = Path(__file__).with_name("evaluation_cases.json")
+SAVED_RESULTS: dict[str, Any] = json.loads(EVALUATION_RESULTS_PATH.read_text(encoding="utf-8"))
+SAVED_CASES: dict[str, dict[str, Any]] = {
+    case["id"]: case
+    for case in json.loads(EVALUATION_CASES_PATH.read_text(encoding="utf-8"))["cases"]
 }
 
 
@@ -647,6 +659,51 @@ def test_hypothesis_without_permitted_reference_is_rejected() -> None:
     expect_error("unsupported_hypothesis", output)
 
 
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        "CommandLine",
+        "CommandLine: -EncodedCommand",
+        "CommandLine: powershell.exe -EncodedCommand SQBFAFgA",
+        "CommandLine contains -EncodedCommand",
+        "CommandLine contains SQBFAFgA",
+    ],
+)
+def test_grounded_field_value_evidence_is_accepted(evidence: str) -> None:
+    output = supported_output()
+    output["hypotheses"][0]["evidence"] = [evidence]
+    report, _ = run_report(output)
+    assert report.hypotheses[0].evidence == [evidence]
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        "ParentImage",
+        "CommandLine contains not-in-the-alert",
+        "CommandLine: not-in-the-alert",
+        "CommandLine contains ",
+        "CommandLine: ",
+        "The CommandLine is suspicious",
+        "CommandLine contains -EncodedCommand and more",
+        "CommandLine = SQBFAFgA",
+    ],
+)
+def test_ungrounded_hypothesis_evidence_is_rejected(evidence: str) -> None:
+    output = supported_output()
+    output["hypotheses"][0]["evidence"] = [evidence]
+    expect_error("unsupported_hypothesis", output)
+
+
+def test_dotted_field_evidence_is_grounded() -> None:
+    alert = {"network": {"destination_port": 443}}
+    output = supported_output()
+    output["observed_facts"] = [{"field": "network.destination_port", "value": "443"}]
+    output["hypotheses"][0]["evidence"] = ["network.destination_port: 443"]
+    report, _ = run_report(output, alert=alert)
+    assert report.hypotheses[0].evidence == ["network.destination_port: 443"]
+
+
 # ---------------------------------------------------------------------------
 # Sigma is context, never an evaluated match
 # ---------------------------------------------------------------------------
@@ -787,6 +844,27 @@ def test_deterministic_abstention_flattens_nested_alert_facts() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "alert",
+    [
+        {"a.b": "literal", "a": {"b": "nested"}},
+        {"a.0": "literal", "a": ["nested"]},
+    ],
+)
+def test_deterministic_abstention_rejects_ambiguous_flattened_paths(
+    alert: dict[str, Any],
+) -> None:
+    decision = evidence_decision(EvidenceStatus.WEAK, sufficient=False, reason=None)
+    provider = FakeProvider(abstained_output())
+
+    with pytest.raises(ReportGenerationError) as excinfo:
+        run_report(abstained_output(), alert=alert, evidence=decision, provider=provider)
+
+    assert excinfo.value.code == "invalid_input"
+    assert str(excinfo.value) == ERROR_MESSAGES["invalid_input"]
+    assert provider.calls == []
+
+
 def test_deterministic_abstention_on_empty_alert_reports_no_observable_facts() -> None:
     decision = evidence_decision(EvidenceStatus.NONE, sufficient=False, reason=None)
     report, _ = run_report(abstained_output(), alert={}, evidence=decision)
@@ -838,6 +916,12 @@ def test_reference_with_unknown_type_is_rejected() -> None:
     expect_error("invalid_reference_context", supported_output(), references=(reference,))
 
 
+@pytest.mark.parametrize("bad_type", [[], {}])
+def test_reference_with_non_string_type_is_rejected(bad_type: Any) -> None:
+    reference = {"type": bad_type, "id": "T1059.001", "version": "20.0"}
+    expect_error("invalid_reference_context", supported_output(), references=(reference,))
+
+
 def test_empty_corpus_version_is_rejected() -> None:
     expect_error("invalid_corpus", supported_output(), corpus=FakeCorpus(version=" "))
 
@@ -883,3 +967,70 @@ def test_generation_errors_do_not_leak_alert_values() -> None:
 
     assert "leaked-secret-value" not in str(error)
     assert "SQBFAFgA" not in str(error)
+
+
+# ---------------------------------------------------------------------------
+# Compatibility with the preserved S4-02 outputs
+# ---------------------------------------------------------------------------
+
+
+def _saved_corpus(output: Mapping[str, Any]) -> FakeCorpus:
+    """A corpus matching the saved outputs, isolating the evidence-format rule.
+
+    The saved hypotheses use short display names ("PowerShell", "LSASS
+    Memory"), so this fixture mirrors them instead of claiming they are the
+    official ATT&CK names. Official-name grounding is covered by the dedicated
+    corpus tests above.
+    """
+    versions = {source["id"]: source["version"] for source in output["sources"]}
+    techniques = {
+        hypothesis["mitre_id"]: AttackTechnique(
+            id=hypothesis["mitre_id"],
+            name=hypothesis["mitre_name"],
+            version=versions[hypothesis["mitre_id"]],
+        )
+        for hypothesis in output["hypotheses"]
+    }
+    return FakeCorpus(techniques, version=next(iter(versions.values()), "1.0"))
+
+
+def test_saved_s4_02_results_are_the_preserved_0_3_3_artifacts() -> None:
+    assert SAVED_RESULTS["prompt_version"] == "0.3.3"
+    assert SAVED_RESULTS["case_count"] == 5
+    supported = [case for case in SAVED_RESULTS["cases"] if case["output"]["hypotheses"]]
+    abstained = [case for case in SAVED_RESULTS["cases"] if not case["output"]["hypotheses"]]
+    assert len(supported) == 3
+    assert len(abstained) == 2
+
+
+@pytest.mark.parametrize(
+    "case_id",
+    [case["id"] for case in SAVED_RESULTS["cases"]],
+)
+def test_saved_s4_02_output_replays_through_generate_report(case_id: str) -> None:
+    """The 0.3.3 evidence strings use the 0.3.4 forms and remain grounded."""
+    saved = next(case for case in SAVED_RESULTS["cases"] if case["id"] == case_id)
+    fixture = SAVED_CASES[case_id]
+    output = saved["output"]
+
+    report, provider = run_report(
+        output,
+        alert=fixture["alert"],
+        references=tuple(fixture["retrieved_references"]),
+        known_gaps=tuple(fixture["known_gaps"]),
+        corpus=_saved_corpus(output),
+        provider=FakeProvider(output, model=saved["model"]),
+    )
+
+    assert provider.calls
+    assert report.abstained is output["abstained"]
+    assert report.abstained is (not output["hypotheses"])
+    assert [source.model_dump() for source in report.sources] == output["sources"]
+    assert [hypothesis.mitre_id for hypothesis in report.hypotheses] == [
+        hypothesis["mitre_id"] for hypothesis in output["hypotheses"]
+    ]
+    assert [hypothesis.evidence for hypothesis in report.hypotheses] == [
+        hypothesis["evidence"] for hypothesis in output["hypotheses"]
+    ]
+    assert report.pipeline_version.prompt_version == PROMPT_VERSION
+    assert IncidentReport.model_validate_json(report.model_dump_json()) == report

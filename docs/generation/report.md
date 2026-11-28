@@ -120,8 +120,8 @@ After schema validation, these mechanical checks run:
    `mitre_name` must match the registry's official English name after case and
    whitespace normalization.
 5. **Hypothesis support** — every hypothesis needs at least one `evidence`
-   entry, and every entry must exactly name a field present in
-   `observed_facts`. A hypothesis must also have a matching ATT&CK citation.
+   entry, and every entry must use the grounded field-reference forms in
+   section 3. A hypothesis must also have a matching ATT&CK citation.
 6. **Citations** — every source must be an ATT&CK source whose exact
    `(type, id, version)` tuple is in the permitted reference context, whose id
    is in the corpus, whose version equals the corpus version, and whose id is
@@ -160,6 +160,25 @@ Object/list facts are compared after parsing both sides with the strict JSON
 reader and canonicalizing key order. A JSON fact containing a duplicate key is
 rejected, even when a permissive parser would keep the last value.
 
+### Hypothesis evidence representation
+
+Every `hypotheses[].evidence` entry must reference a field that appears in the
+generated `observed_facts`, using exactly one of these forms:
+
+| Form | Grounding check |
+| --- | --- |
+| `<field>` | the field name matches an observed fact exactly |
+| `<field>: <text>` | the field matches, and `<text>` is a contiguous substring of its observed value |
+| `<field> contains <text>` | the same substring check, with explicit containment wording |
+
+The field is matched exactly and the value comparison is case-sensitive.
+Free-form prose, a field absent from `observed_facts`, and a fabricated or
+paraphrased value are all rejected with `unsupported_hypothesis`. The same
+representation is stated in the S4-02 system prompt and in the
+`Hypothesis.evidence` JSON Schema description, so the model and the validator
+share one contract. The preserved S4-02 outputs use all three forms and replay
+through the generator unchanged.
+
 ## 4. Abstention
 
 Two distinct paths produce an abstained report:
@@ -172,6 +191,11 @@ Two distinct paths produce an abstained report:
    (or a fixed bilingual fallback), known gaps become `missing_evidence`, and
    one collection recommendation requiring analyst approval is included.
    `PipelineVersion.model` is `none-deterministic` so provenance is honest.
+   Flattened paths must be unambiguous: an alert that contains both a literal
+   dotted key and a nested path with the same flattened name (for example
+   `{"a.b": "literal", "a": {"b": "nested"}}`) is rejected with
+   `invalid_input`, so the report never contains two facts with the same name
+   and different values.
 2. **Model abstention.** When the model returns empty `hypotheses`, it must
    also return `abstained=true`, a populated bilingual `abstention_reason` and
    empty `sources`. A supported report (at least one hypothesis) must return
@@ -203,7 +227,7 @@ included.
 
 | Code | Meaning |
 | --- | --- |
-| `invalid_input` | alert cannot be canonicalized (non-JSON value, non-finite number) |
+| `invalid_input` | alert cannot be canonicalized (non-JSON value, non-finite number) or has ambiguous flattened paths |
 | `invalid_reference_context` | reference lacks `type`/`id`/`version` or has an unknown type |
 | `invalid_corpus` | corpus version or technique entry is empty or inconsistent |
 | `invalid_model_output` | output fails the strict generation schema, or required text is blank |
@@ -229,7 +253,7 @@ The model never supplies these fields; the generator adds them:
 | `created_at` | timezone-aware UTC timestamp |
 | `input_hash` | `api.pipeline.hash_alert` (sorted keys, compact JSON, UTF-8, SHA-256) |
 | `pipeline_version.model` | actual `GenerationResult.model` from the provider, or `none-deterministic` |
-| `pipeline_version.prompt_version` | S4-02 `PROMPT_VERSION` (`0.3.3`) |
+| `pipeline_version.prompt_version` | S4-02 `PROMPT_VERSION` (`0.3.4`) |
 | `pipeline_version.corpus_version` | caller-supplied `CorpusRegistry.version` |
 
 The alert and reference mappings are not mutated.
@@ -240,9 +264,11 @@ The alert and reference mappings are not mutated.
 fake corpus. No server, model, subprocess or network call is used. It covers
 supported and abstained reports, contract serialization, every mandatory field,
 strict types, observed-fact representation (nested, list, JSON, duplicate keys,
-type distinctions), MITRE allowlisting, fabricated names, citation matching,
-Sigma rejection, abstention consistency, deterministic abstention, provider
-error propagation, metadata and input immutability.
+type distinctions), grounded hypothesis evidence, MITRE allowlisting,
+fabricated names, citation matching, Sigma rejection, abstention consistency,
+deterministic abstention (including ambiguous flattened paths), provider error
+propagation, metadata, input immutability, and read-only replay of all five
+preserved S4-02 outputs.
 
 Run:
 
@@ -256,6 +282,9 @@ pytest -q tests/generation
   citations match and the report is internally consistent. They do **not**
   prove that arbitrary generated prose is true, that the chosen technique is
   the best explanation, or that a recommendation is effective.
+- Evidence grounding checks the referenced field and a contiguous substring of
+  its observed value. It does not prove that the quoted fragment semantically
+  supports the technique.
 - FR/EN parity is enforced for presence and non-blank text, not for semantic
   equivalence. Meaning-level parity still needs human review and a bilingual
   benchmark.

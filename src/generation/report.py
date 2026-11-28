@@ -204,26 +204,37 @@ def _scalar_text(value: Any) -> str:
     raise ReportGenerationError("invalid_input")
 
 
-def _flatten_value(value: Any, prefix: str, facts: list[tuple[str, str]]) -> None:
+def _flatten_value(
+    value: Any,
+    prefix: str,
+    facts: list[tuple[str, str]],
+    seen: set[str],
+) -> None:
     """Flatten nested objects/lists into dotted paths with zero-based indexes."""
     if isinstance(value, Mapping):
         for key, item in value.items():
             if not isinstance(key, str):
                 raise ReportGenerationError("invalid_input")
             path = f"{prefix}.{key}" if prefix else key
-            _flatten_value(item, path, facts)
+            _flatten_value(item, path, facts, seen)
     elif isinstance(value, list):
         for index, item in enumerate(value):
             path = f"{prefix}.{index}" if prefix else str(index)
-            _flatten_value(item, path, facts)
+            _flatten_value(item, path, facts, seen)
     elif prefix.strip():
+        if prefix in seen:
+            # A literal dotted key and a nested path (or list index) can flatten
+            # to the same name. Returning both facts would be ambiguous, so the
+            # deterministic path rejects the alert instead of guessing.
+            raise ReportGenerationError("invalid_input")
+        seen.add(prefix)
         facts.append((prefix, _scalar_text(value)))
 
 
 def _flatten_alert(alert: Mapping[str, Any]) -> list[tuple[str, str]]:
     """Deterministic leaf facts for the abstention path, in alert order."""
     facts: list[tuple[str, str]] = []
-    _flatten_value(alert, "", facts)
+    _flatten_value(alert, "", facts, set())
     return facts
 
 
@@ -277,6 +288,38 @@ def _fact_is_copied(alert: Mapping[str, Any], field: str, value: str) -> bool:
     return False
 
 
+def _evidence_is_grounded(
+    evidence: str,
+    facts: Sequence[prompt_contract.ObservedFact],
+) -> bool:
+    """Whether one evidence entry follows the documented field-reference format.
+
+    Accepted forms, checked against the generated ``observed_facts``:
+
+    - ``field``;
+    - ``field: value``;
+    - ``field contains value``.
+
+    ``field`` must match an observed field exactly. ``value`` must be a
+    non-empty contiguous substring of that field's observed value. Anything
+    else (free-form prose, an unknown field, a fabricated value) is rejected.
+    Longer field names are checked first so ``a.b`` wins over ``a``.
+    """
+    text = evidence.strip()
+    if not text:
+        return False
+    for fact in sorted(facts, key=lambda item: len(item.field), reverse=True):
+        if text == fact.field:
+            return True
+        for separator in (":", " contains "):
+            prefix = f"{fact.field}{separator}"
+            if text.startswith(prefix):
+                referenced = text[len(prefix) :].strip()
+                if referenced and referenced in fact.value:
+                    return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Reference context
 # ---------------------------------------------------------------------------
@@ -293,7 +336,7 @@ def _reference_dict(reference: Reference) -> dict[str, Any]:
     source_type = data.get("type")
     source_id = data.get("id")
     version = data.get("version")
-    if source_type not in {"attack", "sigma"}:
+    if not isinstance(source_type, str) or source_type not in {"attack", "sigma"}:
         raise ReportGenerationError("invalid_reference_context")
     if not isinstance(source_id, str) or not source_id.strip():
         raise ReportGenerationError("invalid_reference_context")
@@ -413,7 +456,6 @@ def _validate_generated(
         if generated.sources:
             raise ReportGenerationError("inconsistent_report")
 
-    observed_fields = {fact.field for fact in generated.observed_facts}
     hypothesis_ids: set[str] = set()
     for hypothesis in generated.hypotheses:
         technique = _lookup_technique(corpus, hypothesis.mitre_id)
@@ -423,7 +465,10 @@ def _validate_generated(
             raise ReportGenerationError("technique_name_mismatch")
         if not hypothesis.evidence:
             raise ReportGenerationError("unsupported_hypothesis")
-        if any(name not in observed_fields for name in hypothesis.evidence):
+        if any(
+            not _evidence_is_grounded(entry, generated.observed_facts)
+            for entry in hypothesis.evidence
+        ):
             raise ReportGenerationError("unsupported_hypothesis")
         hypothesis_ids.add(hypothesis.mitre_id)
 

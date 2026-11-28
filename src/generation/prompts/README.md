@@ -9,7 +9,7 @@ and can be reused by the future report pipeline.
 
 | Item | Value |
 | --- | --- |
-| Current version | `PROMPT_VERSION = "0.3.3"` |
+| Current version | `PROMPT_VERSION = "0.3.4"` |
 | Format | Semantic versioning (`MAJOR.MINOR.PATCH`) |
 | Patch bump | Wording or clarity changes with no contract change |
 | Minor bump | New field, new rule or changed generation behavior |
@@ -83,6 +83,11 @@ hypothesis came back as `abstained=false` with two unused citations. The rule no
 says that `sources` must be empty when `hypotheses` is empty, and a citation
 exists only to support a hypothesis.
 
+Version `0.3.4` defines the `evidence` entry format used by S4-03: `<field>`,
+`<field>: <text>` or `<field> contains <text>`, where the field is present in
+`observed_facts` and the text is a contiguous substring of its observed value.
+The saved `0.3.3` outputs already use these forms and remain readable.
+
 ## 3. Response contract
 
 `TriageGenerationOutput` contains the LLM-generated fields of `IncidentReport`
@@ -92,7 +97,7 @@ v0.2 (`src/api/schemas.py`) without server-generated metadata:
 | --- | --- | --- |
 | `summary` | `BilingualText` | French and English, same factual meaning |
 | `observed_facts` | `list[ObservedFact]` | `field`/`value` copied from the alert |
-| `hypotheses` | `list[Hypothesis]` | Cautious ATT&CK techniques with `evidence` references |
+| `hypotheses` | `list[Hypothesis]` | Cautious ATT&CK techniques; `evidence` uses `<field>`, `<field>: <text>` or `<field> contains <text>` |
 | `potential_impact` | `BilingualText` | Cautious impact statement |
 | `recommendations` | `list[Recommendation]` | `requires_analyst_approval` is required and must be `true` |
 | `missing_evidence` | `list[BilingualText]` | Missing information and unverified steps |
