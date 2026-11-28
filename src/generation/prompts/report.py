@@ -37,7 +37,10 @@ from pydantic import BaseModel, ConfigDict, Field
 # 0.3.3: abstention is keyed to the hypotheses list alone. The 0.3.2 wording still
 # explained when the list is empty (missing fields), so a complete- looking alert
 # with no hypothesis came back as abstained=false and cited unused references.
-PROMPT_VERSION = "0.3.3"
+# 0.3.4: rule 2 and the Hypothesis.evidence schema define one evidence entry
+# format so S4-03 can ground every hypothesis mechanically. The saved 0.3.3
+# outputs already use these forms and remain compatible.
+PROMPT_VERSION = "0.3.4"
 
 # Semantically identical to api.schemas.MITRE_ID_PATTERN; duplicated so this
 # module stays independent from the API package. Character classes instead of
@@ -61,10 +64,13 @@ Evidence rules:
    dump telemetry must never become a confirmed credential dump.
 2. Put every possible explanation in hypotheses only, and only when the alert shows that behaviour.
    Each hypothesis must be cautious, use a real MITRE ATT&CK id, and cite the exact observed facts
-   that support it in evidence. A retrieved reference is context, not evidence: cite it only when
-   its snippet describes behaviour that observed_facts actually shows. If your justification would
-   say that the evidence does not support the technique, remove the hypothesis and leave hypotheses
-   and sources empty.
+   that support it in evidence. Each evidence entry uses one of these forms, with <field> copied
+   from observed_facts and <text> a contiguous substring of that field's observed value:
+   "<field>", "<field>: <text>" or "<field> contains <text>". Never use free-form prose, a field
+   absent from observed_facts, or text that is not in the observed value. A retrieved reference is
+   context, not evidence: cite it only when its snippet describes behaviour that observed_facts
+   actually shows. If your justification would say that the evidence does not support the technique,
+   remove the hypothesis and leave hypotheses and sources empty.
 3. List missing information and unverified steps separately in missing_evidence, and name the
    unverified step explicitly: for LSASS access, say that no memory dump was observed. Put
    plausible benign explanations in benign_alternatives.
@@ -117,7 +123,13 @@ class Hypothesis(_StrictModel):
     mitre_name: str
     confidence: Literal["low", "medium", "high"]
     justification: BilingualText
-    evidence: list[str]
+    evidence: list[str] = Field(
+        description=(
+            "Observed-fact references. Each entry is '<field>', '<field>: <value>' "
+            "or '<field> contains <value>', where <field> is in observed_facts and "
+            "<value> is a contiguous substring of its observed value."
+        )
+    )
 
 
 class Recommendation(_StrictModel):
