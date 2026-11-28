@@ -84,3 +84,4 @@ CLAUDE.local.md
 .claude/settings.local.json
 
 !data/benchmark/*.jsonl
+models/
