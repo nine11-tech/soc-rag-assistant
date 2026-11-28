@@ -211,6 +211,12 @@ def _flatten_value(
     seen: set[str],
 ) -> None:
     """Flatten nested objects/lists into dotted paths with zero-based indexes."""
+    if prefix.strip():
+        if prefix in seen:
+            # Containers occupy paths too, even when empty. A literal dotted
+            # key cannot share its name with a nested object, list or scalar.
+            raise ReportGenerationError("invalid_input")
+        seen.add(prefix)
     if isinstance(value, Mapping):
         for key, item in value.items():
             if not isinstance(key, str):
@@ -222,12 +228,6 @@ def _flatten_value(
             path = f"{prefix}.{index}" if prefix else str(index)
             _flatten_value(item, path, facts, seen)
     elif prefix.strip():
-        if prefix in seen:
-            # A literal dotted key and a nested path (or list index) can flatten
-            # to the same name. Returning both facts would be ambiguous, so the
-            # deterministic path rejects the alert instead of guessing.
-            raise ReportGenerationError("invalid_input")
-        seen.add(prefix)
         facts.append((prefix, _scalar_text(value)))
 
 
@@ -235,6 +235,10 @@ def _flatten_alert(alert: Mapping[str, Any]) -> list[tuple[str, str]]:
     """Deterministic leaf facts for the abstention path, in alert order."""
     facts: list[tuple[str, str]] = []
     _flatten_value(alert, "", facts, set())
+    # Dotted keys inside containers can form paths the documented lookup cannot
+    # resolve. Deterministic facts must obey the same copying rule as LLM facts.
+    if any(not _fact_is_copied(alert, field, value) for field, value in facts):
+        raise ReportGenerationError("invalid_input")
     return facts
 
 

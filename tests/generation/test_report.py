@@ -849,6 +849,13 @@ def test_deterministic_abstention_flattens_nested_alert_facts() -> None:
     [
         {"a.b": "literal", "a": {"b": "nested"}},
         {"a.0": "literal", "a": ["nested"]},
+        {"a.b": {}, "a": {"b": "nested"}},
+        {"a.b": [], "a": {"b": "nested"}},
+        {"a.b": "literal", "a": {"b": {}}},
+        {"a.0": {}, "a": ["nested"]},
+        {"a.b": {}, "a": {"b": "{}"}},
+        {"a.b": {}, "a": {"b": {}}},
+        {"a": {"b": "nested"}, "a.b": {}},
     ],
 )
 def test_deterministic_abstention_rejects_ambiguous_flattened_paths(
@@ -862,6 +869,60 @@ def test_deterministic_abstention_rejects_ambiguous_flattened_paths(
 
     assert excinfo.value.code == "invalid_input"
     assert str(excinfo.value) == ERROR_MESSAGES["invalid_input"]
+    assert provider.calls == []
+
+
+@pytest.mark.parametrize(
+    "alert",
+    [
+        {"a.b": {"c": "literal child"}},
+        {"a.b": ["literal child"]},
+        {"a": {"b.c": "nested dotted key"}},
+        {"a": {"b.c": ["nested dotted key"]}},
+    ],
+)
+def test_deterministic_abstention_rejects_unresolvable_fact_paths(
+    alert: dict[str, Any],
+) -> None:
+    decision = evidence_decision(EvidenceStatus.NONE, sufficient=False, reason=None)
+    provider = FakeProvider(abstained_output())
+
+    with pytest.raises(ReportGenerationError) as excinfo:
+        run_report(abstained_output(), alert=alert, evidence=decision, provider=provider)
+
+    assert excinfo.value.code == "invalid_input"
+    assert str(excinfo.value) == ERROR_MESSAGES["invalid_input"]
+    assert provider.calls == []
+
+
+@pytest.mark.parametrize(
+    ("alert", "expected"),
+    [
+        ({"a.b": "literal"}, [("a.b", "literal")]),
+        (
+            {"a": {"b": "nested"}, "a.bc": "literal"},
+            [("a.b", "nested"), ("a.bc", "literal")],
+        ),
+        (
+            {"a.b.c": "literal", "a": {"b": "nested"}},
+            [("a.b.c", "literal"), ("a.b", "nested")],
+        ),
+        (
+            {"items": [{"id": 1}, {"id": 2}], "enabled": True},
+            [("items.0.id", "1"), ("items.1.id", "2"), ("enabled", "true")],
+        ),
+    ],
+)
+def test_deterministic_abstention_preserves_resolvable_fact_paths(
+    alert: dict[str, Any], expected: list[tuple[str, str]]
+) -> None:
+    decision = evidence_decision(EvidenceStatus.NONE, sufficient=False, reason=None)
+    provider = FakeProvider(abstained_output())
+
+    report, _ = run_report(abstained_output(), alert=alert, evidence=decision, provider=provider)
+
+    assert [(fact.field, fact.value) for fact in report.observed_facts] == expected
+    assert report.abstained is True
     assert provider.calls == []
 
 

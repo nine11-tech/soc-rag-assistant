@@ -194,8 +194,14 @@ Two distinct paths produce an abstained report:
    Flattened paths must be unambiguous: an alert that contains both a literal
    dotted key and a nested path with the same flattened name (for example
    `{"a.b": "literal", "a": {"b": "nested"}}`) is rejected with
-   `invalid_input`, so the report never contains two facts with the same name
-   and different values.
+   `invalid_input`. Objects and lists occupy their paths even when empty, so
+   `{"a.b": {}, "a": {"b": "nested"}}` is rejected too. Every flattened fact
+   is checked with the same exact-copy validator used for model output. If a
+   container-valued dotted key produces an unresolvable path (for example
+   `{"a.b": {"c": "value"}}` would produce `a.b.c`), the deterministic path
+   raises `invalid_input` rather than returning a misleading fact. Ordinary
+   nested/list paths and literal dotted keys with scalar values remain valid
+   when their paths are unambiguous and resolve to the copied values.
 2. **Model abstention.** When the model returns empty `hypotheses`, it must
    also return `abstained=true`, a populated bilingual `abstention_reason` and
    empty `sources`. A supported report (at least one hypothesis) must return
@@ -227,7 +233,7 @@ included.
 
 | Code | Meaning |
 | --- | --- |
-| `invalid_input` | alert cannot be canonicalized (non-JSON value, non-finite number) or has ambiguous flattened paths |
+| `invalid_input` | alert cannot be canonicalized (non-JSON value, non-finite number), has ambiguous flattened paths, or yields a deterministic fact that cannot be copied using the documented lookup |
 | `invalid_reference_context` | reference lacks `type`/`id`/`version` or has an unknown type |
 | `invalid_corpus` | corpus version or technique entry is empty or inconsistent |
 | `invalid_model_output` | output fails the strict generation schema, or required text is blank |
