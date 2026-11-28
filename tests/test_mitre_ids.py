@@ -22,6 +22,10 @@ def corpus_manifest(tmp_path: Path) -> Path:
 
 def test_checks_report_ids_against_corpus(corpus_manifest: Path) -> None:
     validator = TechniqueValidator.from_pinned_corpus(corpus_manifest)
+    assert validator.version == "20.0"
+    assert validator.technique("T1059.001") is not None
+    assert validator.technique("T1059.999") is None
+    assert validator.technique("T1105") is None
     assert validator.check_all(
         ["T1059", "T1059.001", "T1059.999", "T9999", "T1105", "T1197", "t1059", None, "TA0002"]
     ) == (

@@ -1,8 +1,9 @@
 """Check generated technique IDs against the pinned Enterprise ATT&CK corpus."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Literal
 
 from knowledge_base.ingest import ATTACK_ID_RE, load_stix_bundle, normalize_attack_patterns
@@ -13,6 +14,15 @@ TechniqueStatus = Literal["valid", "malformed", "unknown", "inactive"]
 
 
 @dataclass(frozen=True)
+class TechniqueRecord:
+    """Official technique metadata compatible with the report corpus registry."""
+
+    id: str
+    name: str
+    version: str
+
+
+@dataclass(frozen=True)
 class TechniqueValidator:
     """Reusable corpus lookup with the version and digest used for validation."""
 
@@ -20,6 +30,12 @@ class TechniqueValidator:
     corpus_sha256: str
     active_ids: frozenset[str]
     inactive_ids: frozenset[str]
+    techniques: Mapping[str, TechniqueRecord]
+
+    @property
+    def version(self) -> str:
+        """Version expected by the structured report generator."""
+        return self.corpus_version
 
     @classmethod
     def from_pinned_corpus(
@@ -44,7 +60,22 @@ class TechniqueValidator:
         if not active:
             raise SourceError("Pinned Enterprise ATT&CK corpus contains no active techniques")
         inactive = frozenset(record["attack_id"] for record in records if not record["active"])
-        return cls(source.version, artifact.sha256, active, inactive)
+        techniques = MappingProxyType(
+            {
+                record["attack_id"]: TechniqueRecord(
+                    id=record["attack_id"], name=record["name"], version=source.version
+                )
+                for record in records
+                if record["active"]
+            }
+        )
+        return cls(source.version, artifact.sha256, active, inactive, techniques)
+
+    def technique(self, mitre_id: str) -> TechniqueRecord | None:
+        """Return an active official technique, or None for an invalid ID."""
+        if self.check(mitre_id) != "valid":
+            return None
+        return self.techniques[mitre_id]
 
     def check(self, technique_id: object) -> TechniqueStatus:
         """Classify the exact value without rewriting it or inferring a technique."""

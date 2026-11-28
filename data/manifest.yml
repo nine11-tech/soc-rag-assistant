@@ -15,8 +15,8 @@ sources:
     dataset_type: threat_knowledge_base
     intended_use: "Technique and sub-technique descriptions, ATT&CK IDs, tactic mappings, detection guidance, relationships, and provenance."
     version: "20.0"
-    source_revision: "v20.0 (tag commit 3a9dc7798bf78b53b77fc2f821002f7167c00be3)"
-    retrieval_date: "2026-10-19"
+    source_revision: "v20.0 (tag commit 5bbae6aa5bf4197aa7abd44b4864d8043d4fed98)"
+    retrieval_date: "2026-11-28"
     provenance:
       - https://attack.mitre.org/resources/working-with-attack/
       - https://github.com/mitre-attack/attack-stix-data/tree/v20.0/enterprise-attack
@@ -32,12 +32,12 @@ sources:
     version_manifest: data/sources/mitre_attack/v20.0/manifest.yml
     checksum:
       algorithm: SHA-256
-      official_release_asset_digest: "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352"
-      locally_downloaded_artifact_digest: "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352"
+      official_release_asset_digest: "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278"
+      locally_downloaded_artifact_digest: "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278"
       locally_verified: true
-      retrieval_path: "Pinned v20.0 raw file; artifact held in /tmp for validation and not committed."
+      retrieval_path: "Official v20.0 release asset; artifact held in /tmp for validation and not committed."
     verification_status: verified_pinned_artifact_checksum_and_real_ingestion
-    verification_notes: "Release metadata and tag were queried 2026-10-19. Pinned raw artifact (55,271,014 bytes) was downloaded to /tmp and its SHA-256 matched the official release asset. Real ingestion: 867 attack-pattern objects, 706 active normalized records, 479 sub-techniques, 161 revoked/deprecated records excluded, 706 unique IDs, no duplicates. Checked T1059, T1059.001 (parent T1059), T1003.001 (parent T1003), and T1053.005."
+    verification_notes: "Rechecked the published v20.0 release and tag on 2026-11-28. The previous recorded digest and tag commit differed from the published release; both pins now match GitHub release metadata and the downloaded artifact (55,271,014 bytes). Real ingestion: 867 attack-pattern objects, 706 active normalized records, 479 sub-techniques, 161 revoked/deprecated records excluded, 706 unique IDs, no duplicates."
     may_commit_to_git: false
     security_privacy_constraints: "Public source; still preserve attribution and version. Do not mix untrusted log data into the ATT&CK source bundle."
 
