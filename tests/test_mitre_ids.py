@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from generation.report import CorpusRegistry
 from guardrails.mitre_ids import TechniqueValidator
 from knowledge_base.paths import MITRE_SOURCE, MITRE_SOURCE_MANIFEST
 from knowledge_base.sources import SourceError, sha256_file
@@ -41,6 +42,17 @@ def test_checks_report_ids_against_corpus(corpus_manifest: Path) -> None:
     )
     with pytest.raises(TypeError, match="collection"):
         validator.check_all("T1059")
+
+
+def test_validator_satisfies_report_corpus_registry(corpus_manifest: Path) -> None:
+    registry: CorpusRegistry = TechniqueValidator.from_pinned_corpus(corpus_manifest)
+    technique = registry.technique("T1059.001")
+    assert technique is not None
+    assert (technique.id, technique.name, technique.version) == (
+        "T1059.001",
+        "Synthetic Child Technique",
+        registry.version,
+    )
 
 
 def test_refuses_tampered_corpus(corpus_manifest: Path) -> None:

@@ -45,7 +45,6 @@ refuses to claim real measurements.
 | Indexing | Chroma vector store, chunking, embedding/build code and smoke queries exist | Index smoke tests are not benchmark relevance judgments |
 | S2-09 | 20 manifest cases, 20 gold records, alert/context/reference files present | Annotation data available; documentary relevance labels still missing |
 | ATT&CK | Manifest pins Enterprise v20.0 and SHA-256 `81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352` | Raw STIX artifact absent locally; manifest's prior verification is not a verification repeated here |
-
 | Sigma | Five-rule selection, revision `f083329893e4f44869bf7d283c7aa001ad86a0cd`, per-artifact hashes and LICENSE exist | Rule YAML artifacts absent locally |
 | Corpus/index | No local `data/index` | No measured index version; the existing builder already defines MiniLM/Chroma defaults, but no real backend has been selected for this evaluation |
 
