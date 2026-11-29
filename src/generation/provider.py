@@ -217,7 +217,12 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _read_json(raw: str | bytes) -> Any:
+def read_strict_json(raw: str | bytes) -> Any:
+    """Parse JSON, rejecting duplicate keys, NaN/Infinity and non-finite floats.
+
+    S4-03 reuses this reader for JSON-valued observed facts, so a nested fact
+    cannot hide a duplicate key behind a second parser with different rules.
+    """
     return json.loads(
         raw,
         parse_constant=_no_constant,
@@ -327,7 +332,7 @@ class LlamaCppProvider:
             raise ProviderError("unavailable") from None
 
         try:
-            completion = _Completion.model_validate(_read_json(bytes(raw)), strict=True)
+            completion = _Completion.model_validate(read_strict_json(bytes(raw)), strict=True)
             if completion.model != self.settings.model:
                 raise ValueError("Unexpected model")
         except (ValueError, RecursionError):
@@ -343,7 +348,7 @@ class LlamaCppProvider:
         ):
             raise ProviderError("invalid_output")
         try:
-            parsed = _read_json(choice.message.content)
+            parsed = read_strict_json(choice.message.content)
             Draft202012Validator(schema).validate(parsed)
             # JSON strict mode still accepts JSON representations of datetime,
             # UUID, etc. Dict strict mode would reject IncidentReport.created_at.

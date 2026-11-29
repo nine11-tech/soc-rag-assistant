@@ -171,8 +171,23 @@ SUPPORTED_OUTPUT: dict[str, Any] = {
 
 
 def test_prompt_version_is_exported_and_semver() -> None:
-    assert PROMPT_VERSION == "0.3.3"
+    assert PROMPT_VERSION == "0.3.4"
     assert re.fullmatch(r"\d+\.\d+\.\d+", PROMPT_VERSION)
+
+
+def test_prompt_defines_the_hypothesis_evidence_format() -> None:
+    """S4-03 grounds every evidence entry, so the prompt and schema must define it."""
+    assert '"<field>"' in SYSTEM_PROMPT
+    assert '"<field>: <text>"' in SYSTEM_PROMPT
+    assert '"<field> contains <text>"' in SYSTEM_PROMPT
+    assert "contiguous substring" in SYSTEM_PROMPT
+
+    schema = TriageGenerationOutput.model_json_schema()
+    description = schema["$defs"]["Hypothesis"]["properties"]["evidence"]["description"]
+    assert "<field>" in description
+    assert "<field>: <value>" in description
+    assert "contains <value>" in description
+    assert "substring" in description
 
 
 def test_prompt_removes_unsupported_hypotheses_and_names_the_gap() -> None:
