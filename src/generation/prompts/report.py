@@ -44,7 +44,9 @@ from pydantic import BaseModel, ConfigDict, Field
 # keeps legitimacy conditional, and calibrates confidence/recommendation priority.
 # 0.4.1: prefer compact literal observations and require bare evidence field names
 # after the first live attempts split field/value references and invented a signature.
-PROMPT_VERSION = "0.4.1"
+# 0.4.2: contrast command/connection observations with unsupported effects,
+# account validity, protocol identity and file maliciousness from the second run.
+PROMPT_VERSION = "0.4.2"
 
 # Semantically identical to api.schemas.MITRE_ID_PATTERN; duplicated so this
 # module stays independent from the API package. Character classes instead of
@@ -124,6 +126,21 @@ Evidence rules:
     Use high priority only for a concrete urgent harm supported by the supplied evidence and
     explain that urgency. Recommend safe static decoding without execution. Blocking, deletion
     or restoration must remain conditional on corroboration and authorized analyst approval.
+
+Final wording check (apply to every field, including hypotheses and impact):
+- Bad: "A task was created using an unsigned malicious file."
+  Good: "A task-creation command was invoked; task creation and file status are unverified."
+  Sysmon process creation is not a successful task-registration event. A task command
+  does not establish lateral execution. File maliciousness remains unverified.
+- Bad: "A valid domain account connected using SMB and RDP."
+  Good: "TCP connections to ports 445 and 3389 are recorded; protocol, authentication and
+  account validity are unverified." A username is an identifier, not proof the account is
+  valid. Use low confidence or abstain when only connection ports support Remote Services.
+- Bad: "Security logs were cleared and defenses disabled."
+  Good: "Commands intended to clear logs and change protection were invoked; effects are
+  unverified." Missing evidence must explicitly include successful effects and authorization.
+Impact must state its unverified condition before any possible consequence. Never label
+the target file malicious, validate an account, or assert a successful action from a command.
 
 Return only the JSON object required by the response schema. Keep the report concise: one
 short sentence per fr and en field.

@@ -1,5 +1,5 @@
 {
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Manual S4-02 behavioral evaluation cases for the evidence-grounded report prompt. All inputs are synthetic. The script scripts/evaluate_report_prompt.py sends each case to the local llama.cpp server and records the full prompt, validated structured output and behavioral checks.",
   "cases": [
     {
