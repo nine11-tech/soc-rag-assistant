@@ -1,10 +1,22 @@
 # S4-02 / S4-03 report coverage for the S4-05 review
 
-This campaign prepares actual local-model outputs for the three previously
-unassessed scenarios and revised outputs for the five historical evaluation
-cases. Its scope is qualitative wording review, not a hallucination-rate
+These campaigns record actual local-model outputs for the three previously
+unassessed scenarios and revision attempts for the five historical evaluation
+cases. Their scope is qualitative wording review, not a hallucination-rate
 benchmark or end-to-end API/RAG validation. Human/peer sign-off remains pending;
 this delivery does not close S4-05 / #32.
+
+## Delivery decision
+
+The saved trials expose persistent wording and generation failures. They are
+review evidence, not an approved replacement prompt. The final branch retains
+the existing `0.3.4` prompt, its case metadata and documentation unchanged from
+`dev`; experimental `0.4.0`–`0.4.3` code remains reproducible at the source
+commits recorded in each manifest. The added manual runner, complete reports,
+failed attempts and review notes provide the missing coverage for the team.
+Overall model-quality acceptance remains **needs revision** and human/peer
+approval remains pending. The related rubric draft is
+[PR #110](https://github.com/nine11-tech/soc-rag-assistant/pull/110).
 
 ## Cases and input boundary
 
@@ -21,9 +33,11 @@ this delivery does not close S4-05 / #32.
 
 The benchmark inputs come exclusively from their alert JSON files. Every event
 leaf becomes a literal dotted key with an original JSON pointer; empty
-containers remain values. No event is discarded. Gold files, reference answers,
-expected labels and benchmark allowed/forbidden-ID lists are not read by the
-runner or supplied to the model.
+containers remain values. No event is discarded. The runner does not open
+benchmark gold/reference/annotation files or use benchmark allowed/forbidden-ID
+lists. Expected answers are not forwarded to the model. The legacy case file
+also contains review expectations; only its alert, original reference IDs and
+known gaps are selected for generation.
 
 `contexts.json` records explicitly curated document IDs and the observations
 motivating each search. It is not a gold answer, a calibrated retrieval result
@@ -39,6 +53,13 @@ The frozen v20.0 artifact marks the older `T1070.001`, `T1562` and
 context `T1685.005` (Clear Windows Event Logs) and `T1685` (Disable or Modify
 Tools). This is a context correction against this checkout's verified corpus,
 not a change to benchmark gold files or the separate S4-04 source-pin work.
+
+The campaign uses base `85f081b`'s frozen manifest and artifact digest
+`81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352`.
+Checksum verification here means agreement with that existing pin; it does not
+adopt or independently certify the official-release pin correction proposed
+by S4-04. Regenerate against the team's adopted pin after that change merges;
+these reports remain tied to their recorded artifact digest.
 
 ## Rubric and revised prompt
 
@@ -83,7 +104,14 @@ the existing model pin and start the documented, pinned local llama.cpp
 runtime separately with one slot, `--ctx-size 8192`, `--threads 6`,
 `--cache-ram 0 --no-context-shift --offline --no-webui --log-disable`,
 5 GiB memory / 6 CPU limits, and publication only on `127.0.0.1:8080`.
-The source and weights are read-only. The manual runner starts no process.
+The runner reads the corpus without modifying it; model weights are mounted
+read-only into the runtime. The manual runner starts no process.
+
+The command below uses the prompt in the checked-out commit. To reproduce a
+saved experiment, check out its manifest's `metadata.source_commit` in a separate
+worktree and install that checkout first. Use a fresh output directory; do not
+rerun into any preserved campaign. The final branch's baseline prompt is not
+claimed to reproduce experimental wording.
 
 ```bash
 export LLM_PROVIDER=llama_cpp
