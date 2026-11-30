@@ -1,0 +1,17 @@
+{
+  "purpose": "Manually curated reference context for qualitative wording review; not calibrated retrieval or a blind benchmark. IDs are context, never expected model answers.",
+  "cases": {
+    "BM-009": {
+      "query": "Observed schtasks /create /sc onlogon command: scheduled-task behavior and authorization checks.",
+      "reference_ids": ["T1053.005"]
+    },
+    "BM-013": {
+      "query": "Observed outbound TCP connections to ports 445 and 3389: generic remote-service context; service identity, authentication and lateral movement remain unconfirmed.",
+      "reference_ids": ["T1021"]
+    },
+    "BM-017": {
+      "query": "Observed wevtutil cl Security and Set-MpPreference -DisableRealtimeMonitoring commands: log-clearing and defense-change context; successful effects remain unconfirmed.",
+      "reference_ids": ["T1685.005", "T1685"]
+    }
+  }
+}

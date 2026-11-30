@@ -9,7 +9,7 @@ and can be reused by the future report pipeline.
 
 | Item | Value |
 | --- | --- |
-| Current version | `PROMPT_VERSION = "0.3.4"` |
+| Current version | `PROMPT_VERSION = "0.4.0"` |
 | Format | Semantic versioning (`MAJOR.MINOR.PATCH`) |
 | Patch bump | Wording or clarity changes with no contract change |
 | Minor bump | New field, new rule or changed generation behavior |
@@ -89,6 +89,13 @@ Version `0.3.4` defines the `evidence` entry format used by S4-03: `<field>`,
 The saved `0.3.3` outputs already use these forms and remain readable.
 
 ## 3. Response contract
+
+Version `0.4.0` adds the S4-05 wording guidance: distinguish access permissions
+from successful actions, keep account legitimacy and impacts conditional,
+calibrate confidence and recommendation priority, and recommend static decoding
+without execution. Dotted input field names must be copied literally. This
+changes generation guidance, not the report shape. Historical `0.3.3` outputs
+remain unchanged and retain their recorded quality limitations.
 
 `TriageGenerationOutput` contains the LLM-generated fields of `IncidentReport`
 v0.2 (`src/api/schemas.py`) without server-generated metadata:
