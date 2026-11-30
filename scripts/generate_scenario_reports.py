@@ -133,7 +133,7 @@ def prepare_case(case_id: str, corpus: FrozenCorpus) -> dict[str, Any]:
         source = ROOT / f"data/benchmark/alerts/{case_id}.json"
         alert, pointers = flatten_events(json.loads(source.read_text(encoding="utf-8")))
         context = json.loads(CONTEXTS.read_text(encoding="utf-8"))["cases"][case_id]
-        ids, gaps = context["reference_ids"], []
+        ids, gaps = context["reference_ids"], context.get("known_gaps", [])
         selection = {"kind": "manual_qualitative_context", "query": context["query"]}
     else:
         source = LEGACY_CASES

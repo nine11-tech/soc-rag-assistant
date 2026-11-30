@@ -47,13 +47,18 @@ The review request is the S4-05 draft at commit
 [`docs/quality/soc-report-rubric.md`](https://github.com/nine11-tech/soc-rag-assistant/blob/db0a31ec4b5c811370c48586c85d93f8c0491fd3/docs/quality/soc-report-rubric.md).
 The draft is not copied over or given a human approval by this task.
 
-Prompt `0.4.0` distinguishes access rights from observed successful actions,
+Prompt `0.4.1` distinguishes access rights from observed successful actions,
 keeps legitimacy and impact conditional, calibrates confidence and priority,
 and specifies static decoding without execution. In particular, `0x1010`
 combines memory-read and limited-information-query rights, not execution
 rights. See the existing
 [Microsoft process access-rights reference](https://learn.microsoft.com/en-us/windows/win32/procthread/process-security-and-access-rights).
 No generated output is repaired or rewritten after generation.
+
+Version `0.4.1` additionally requests at most six relevant exact observations
+and bare field-name evidence entries. It names the signature and command-success
+pitfalls observed in the first run. Context gaps record properties absent from
+the actual supplied event arrays; they are not expected technique answers.
 
 The draft's unrelated-reference finding mentions an opened “standard text
 file” and “risk-free” wording. Those exact phrases are not in the preserved

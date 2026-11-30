@@ -3,15 +3,18 @@
   "cases": {
     "BM-009": {
       "query": "Observed schtasks /create /sc onlogon command: scheduled-task behavior and authorization checks.",
-      "reference_ids": ["T1053.005"]
+      "reference_ids": ["T1053.005"],
+      "known_gaps": ["Only process-creation telemetry is supplied: task-registration success, task definition, binary signature, authorization and subsequent execution are unverified."]
     },
     "BM-013": {
       "query": "Observed outbound TCP connections to ports 445 and 3389: generic remote-service context; service identity, authentication and lateral movement remain unconfirmed.",
-      "reference_ids": ["T1021"]
+      "reference_ids": ["T1021"],
+      "known_gaps": ["Only TCP connections are supplied: application protocol, authenticated session, destination activity and authorization are unverified. Ports alone do not establish SMB/RDP sessions or lateral movement."]
     },
     "BM-017": {
       "query": "Observed wevtutil cl Security and Set-MpPreference -DisableRealtimeMonitoring commands: log-clearing and defense-change context; successful effects remain unconfirmed.",
-      "reference_ids": ["T1685.005", "T1685"]
+      "reference_ids": ["T1685.005", "T1685"],
+      "known_gaps": ["Only process-creation telemetry is supplied: command success, actual log clearing, actual real-time protection state and change authorization are unverified."]
     }
   }
 }

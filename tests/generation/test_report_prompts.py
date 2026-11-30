@@ -171,7 +171,7 @@ SUPPORTED_OUTPUT: dict[str, Any] = {
 
 
 def test_prompt_version_is_exported_and_semver() -> None:
-    assert PROMPT_VERSION == "0.4.0"
+    assert PROMPT_VERSION == "0.4.1"
     assert re.fullmatch(r"\d+\.\d+\.\d+", PROMPT_VERSION)
 
 

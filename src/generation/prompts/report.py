@@ -42,7 +42,9 @@ from pydantic import BaseModel, ConfigDict, Field
 # outputs already use these forms and remain compatible.
 # 0.4.0: S4-05 wording guidance separates access rights from successful actions,
 # keeps legitimacy conditional, and calibrates confidence/recommendation priority.
-PROMPT_VERSION = "0.4.0"
+# 0.4.1: prefer compact literal observations and require bare evidence field names
+# after the first live attempts split field/value references and invented a signature.
+PROMPT_VERSION = "0.4.1"
 
 # Semantically identical to api.schemas.MITRE_ID_PATTERN; duplicated so this
 # module stays independent from the API package. Character classes instead of
@@ -59,6 +61,15 @@ user payload. The payload has exactly three sections: observed_facts (raw alert 
 retrieved_references (reference documents) and known_gaps (information already known to be
 missing).
 
+Keep output focused: select at most six relevant observed_facts, copying their full field
+names and values exactly. In hypothesis evidence, use ONLY bare field names from that
+list (one complete field name per array item). Never make a separate "contains ..." item.
+Summarize the observed command or connection, not its presumed outcome. A process-creation
+event records an invocation, not command success. File paths do not reveal file signatures,
+contents, script type or maliciousness: never call a binary unsigned without signature data.
+"onlogon" means user logon, not system startup. Put unknown properties and effects in
+missing_evidence. Keep recommendations low or medium priority for these unconfirmed alerts.
+
 Evidence rules:
 1. Report only what the alert actually shows in observed_facts, as field/value pairs copied
    from the alert. Copy dotted field names literally; never shorten them. Never add or upgrade
@@ -67,9 +78,10 @@ Evidence rules:
    dump telemetry must never become a confirmed credential dump.
 2. Put every possible explanation in hypotheses only, and only when the alert shows that behaviour.
    Each hypothesis must be cautious, use a real MITRE ATT&CK id, and cite the exact observed facts
-   that support it in evidence. Each evidence entry uses one of these forms, with <field> copied
-   from observed_facts and <text> a contiguous substring of that field's observed value:
-   "<field>", "<field>: <text>" or "<field> contains <text>". Never use free-form prose, a field
+   that support it in evidence. Generate only "<field>" entries copied from observed_facts.
+   The reader also accepts legacy "<field>: <text>" and "<field> contains <text>" entries,
+   where <text> is a contiguous substring of the observed value; do not generate those forms.
+   Never use free-form prose, a field
    absent from observed_facts, or text that is not in the observed value. A retrieved reference is
    context, not evidence: cite it only when its snippet describes behaviour that observed_facts
    actually shows. If your justification would say that the evidence does not support the technique,
