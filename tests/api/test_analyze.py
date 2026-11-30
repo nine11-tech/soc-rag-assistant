@@ -1,0 +1,384 @@
+"""Phase 1 wiring with real prompts, evidence gate and generator, and offline dependencies."""
+
+import asyncio
+import copy
+import hashlib
+import json
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
+from starlette.types import Message
+
+from api import main
+from api.analyze import GroundedAnalysis
+from api.errors import ApiTimeoutError
+from api.retriever import Retriever
+from api.schemas import AnalyzeRequest, IncidentReport, RetrieveResult
+from generation.provider import GenerationResult, OutputT, ProviderError
+from tests.generation.test_report import (
+    ALERT,
+    ATTACK_REFERENCE,
+    FakeCorpus,
+    FakeProvider,
+    supported_output,
+)
+
+
+class Search(Retriever):
+    score_semantics = "cosine_similarity"
+
+    def __init__(self) -> None:
+        self.rows = [RetrieveResult(**ATTACK_REFERENCE, score=0.9, rank=1, tags=[])]
+        self.queries: list[str] = []
+
+    def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
+        self.queries.append(query_text)
+        return self.rows
+
+
+class OfflineAnalysis:
+    def __init__(
+        self,
+        fits: Callable[[str], bool] = bool,
+        timeout: float = 2,
+        provider: FakeProvider | None = None,
+    ) -> None:
+        self.provider = provider or FakeProvider(supported_output())
+        self.search = Search()
+        self.checked: list[tuple[Mapping[str, Any], Sequence[RetrieveResult]]] = []
+        self.findings: tuple[str, ...] = ()
+        self.service = GroundedAnalysis(
+            retriever=self.search,
+            provider=self.provider,
+            corpus=FakeCorpus(),
+            check_provenance=self.check,
+            fits_embedding=fits,
+            timeout_seconds=timeout,
+        )
+
+    def check(
+        self,
+        report: IncidentReport,
+        *,
+        alert: Mapping[str, Any],
+        references: Sequence[RetrieveResult],
+    ) -> Sequence[object]:
+        self.checked.append((alert, references))
+        return self.findings
+
+
+@pytest.fixture
+def offline(monkeypatch: pytest.MonkeyPatch) -> OfflineAnalysis:
+    deps = OfflineAnalysis()
+    monkeypatch.setattr(main, "get_analysis_service", lambda: deps.service)
+    return deps
+
+
+def expected_input_hash(alert: dict[str, Any]) -> str:
+    canonical = json.dumps(alert, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+@pytest.mark.parametrize("source", ["sysmon", "json"])
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_supported_request(offline: OfflineAnalysis, source: str, language: str) -> None:
+    original = {**ALERT, "UserContext": {"values": [False, 0, None]}}
+    unrelated = offline.search.rows[0].model_copy(update={"id": "T1027", "score": 0.1})
+    offline.search.rows.append(unrelated)
+    response = TestClient(main.app).post(
+        "/analyze", json={"source": source, "alert": original, "language": language}
+    )
+    assert response.status_code == 200
+    report = response.json()
+    assert report["input_hash"] == expected_input_hash(original)
+    payload = offline.provider.calls[0]["data"]
+    assert payload["observed_facts"] == original == offline.checked[0][0]
+    assert [r.id for r in offline.checked[0][1]] == ["T1059.001"]
+    assert [ref["id"] for ref in payload["retrieved_references"]] == ["T1059.001"]
+    assert report["pipeline_version"]["model"] == "fake-model"
+    assert report["sources"] == [{"id": "T1059.001", "type": "attack", "version": "20.0"}]
+    assert all(r["requires_analyst_approval"] for r in report["recommendations"])
+    assert all(report["summary"][lang] for lang in ("fr", "en"))
+
+
+def test_supported_normalized_request(offline: OfflineAnalysis) -> None:
+    original = {
+        "time": "2026-11-01T01:00:00+01:00",
+        "host": "poste-équipe",
+        "event_id": 1,
+        "command_line": ALERT["CommandLine"],
+        "image": ALERT["Image"],
+        "user": None,
+    }
+    output = supported_output()
+    facts = [
+        {"field": field, "value": original[field]}
+        for field in ("command_line", "image", "time", "host")
+    ]
+    output["observed_facts"] = facts
+    output["hypotheses"][0]["evidence"] = ["command_line"]
+    offline.provider.output = output
+    unrelated = offline.search.rows[0].model_copy(update={"id": "T1027", "score": 0.1, "rank": 2})
+    offline.search.rows.append(unrelated)
+
+    response = TestClient(main.app).post(
+        "/analyze", json={"source": "normalized", "alert": original, "language": "both"}
+    )
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["abstained"] is False
+    assert report["observed_facts"] == facts
+    assert report["input_hash"] == expected_input_hash(original)
+    assert report["sources"] == [{"id": "T1059.001", "type": "attack", "version": "20.0"}]
+    assert report["summary"] == output["summary"]
+    assert report["hypotheses"] == output["hypotheses"]
+    assert report["recommendations"] == output["recommendations"]
+    assert len(offline.provider.calls) == 1
+    payload = offline.provider.calls[0]["data"]
+    assert payload["observed_facts"] == original
+    assert [ref["id"] for ref in payload["retrieved_references"]] == ["T1059.001"]
+    assert offline.checked == [(original, (offline.search.rows[0],))]
+
+
+@pytest.mark.parametrize(
+    ("source", "fields", "searched_value"),
+    [
+        pytest.param("json", {"CommandLine": "T1059.001"}, "T1059.001", id="bare-attack-id"),
+        pytest.param("sysmon", {"DestinationHostname": "powershell"}, "powershell", id="hostname"),
+        pytest.param(
+            "normalized",
+            {
+                "event_id": 3,
+                "time": "2026-11-01T01:00:00+01:00",
+                "network": {"destination_hostname": "powershell"},
+            },
+            "powershell",
+            id="normalized-hostname",
+        ),
+    ],
+)
+def test_high_score_without_behavior_abstains(
+    offline: OfflineAnalysis, source: str, fields: dict[str, Any], searched_value: str
+) -> None:
+    reference = offline.search.rows[0]
+    offline.search.rows[0] = reference.model_copy(
+        update={"score": 1.0, "title": f"{reference.id} {reference.title}"}
+    )
+
+    response = TestClient(main.app).post(
+        "/analyze", json={"source": source, "alert": fields, "language": "en"}
+    )
+
+    assert response.status_code == 200
+    report = response.json()
+    assert len(offline.search.queries) == 1
+    assert searched_value in offline.search.queries[0]
+    assert report["abstained"] is True
+    assert report["sources"] == []
+    assert report["hypotheses"] == []
+    assert offline.provider.calls == []
+
+
+@pytest.mark.parametrize("normalized", [True, False])
+@pytest.mark.parametrize("token_limit", [True, False])
+def test_omitted_artifact_cannot_authorize_citation(normalized: bool, token_limit: bool) -> None:
+    # Simulate an encoder that cannot fit the command even under the character limit.
+    deps = OfflineAnalysis(fits=(lambda query: "powershell" not in query) if token_limit else bool)
+    cmd = "powershell.exe" + ("" if token_limit else "x" * 1100)
+    if normalized:
+        key = "command_line"
+        alert = {"event_id": 1, "time": "2026-11-01T01:00:00+01:00", key: cmd, "image": "abc"}
+    else:
+        key = "CommandLine"
+        alert = {key: cmd, "Image": "abc", "DestinationHostname": "x | powershell.exe"}
+    original = copy.deepcopy(alert)
+    request = AnalyzeRequest.model_validate(
+        {"source": "normalized" if normalized else "json", "alert": alert, "language": "en"}
+    )
+    report = asyncio.run(deps.service.analyze(request))
+    assert len(deps.search.queries) == 1 and cmd not in deps.search.queries[0]
+    assert report.abstained and report.sources == [] and not deps.provider.calls
+    assert report.input_hash == expected_input_hash(original) and alert == original
+    assert any(f.field == key and f.value == cmd for f in report.observed_facts)
+    assert any(
+        key in gap.en and "omitted" in gap.en and "exclus" in gap.fr
+        for gap in report.missing_evidence
+    )
+    assert all(gap.en != f"Unavailable field: {key}." for gap in report.missing_evidence)
+    if normalized:
+        assert any(gap.en == "Unavailable field: host." for gap in report.missing_evidence)
+    assert report.pipeline_version.model == "none-deterministic"
+
+
+def test_empty_flat_query_preserves_nested_input(offline: OfflineAnalysis) -> None:
+    alert = {"Event": {"System": {"EventID": 1}, "EventData": {"Image": "powershell.exe"}}}
+    report = asyncio.run(
+        offline.service.analyze(
+            AnalyzeRequest.model_validate({"source": "sysmon", "alert": alert, "language": "fr"})
+        )
+    )
+    assert report.abstained and report.input_hash == expected_input_hash(alert)
+    assert not offline.search.queries and not offline.provider.calls
+    assert len(offline.checked) == 1
+
+
+@pytest.mark.parametrize(
+    "failure", ["unassessed", "provenance", "citation", "malformed", "unavailable", "deadline"]
+)
+def test_rejected_reports_use_existing_envelope(offline: OfflineAnalysis, failure: str) -> None:
+    if failure == "unassessed":
+        offline.search.score_semantics = "keyword_fraction"
+    elif failure == "provenance":
+        offline.findings = ("sensitive finding",)
+    elif failure == "citation":
+        offline.provider.output["sources"][0]["version"] = "sensitive version"
+    elif failure == "malformed":
+        offline.provider.output = {"sensitive": "output"}
+    else:
+        offline.provider.output = ProviderError(
+            "timeout" if failure == "deadline" else "unavailable"
+        )
+    response = TestClient(main.app).post(
+        "/analyze", json={"source": "json", "language": "en", "alert": ALERT}
+    )
+    assert response.status_code == (504 if failure == "deadline" else 500)
+    assert set(response.json()["error"]["message"]) == {"fr", "en"}
+    assert "sensitive" not in response.text and ALERT["CommandLine"] not in response.text
+    if failure == "unassessed":
+        assert not offline.provider.calls
+
+
+def test_busy_and_expired_worker_retains_capacity(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run() -> None:
+        deps = OfflineAnalysis(timeout=0.15)
+        started, finish = threading.Event(), threading.Event()
+        retrieve = deps.search.retrieve
+
+        def block(query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
+            started.set()
+            assert finish.wait(3)
+            return retrieve(query_text, top_k, sources)
+
+        monkeypatch.setattr(deps.search, "retrieve", block)
+        request = AnalyzeRequest.model_validate(
+            {"alert": ALERT, "language": "en", "source": "json"}
+        )
+        first = asyncio.create_task(deps.service.analyze(request))
+        try:
+            assert await asyncio.to_thread(started.wait, 1)
+            with pytest.raises(ApiTimeoutError):
+                await deps.service.analyze(request)
+            with pytest.raises(TimeoutError):
+                await first
+            with pytest.raises(ApiTimeoutError):
+                await deps.service.analyze(request)
+        finally:
+            finish.set()
+        async with asyncio.timeout(1):
+            while deps.service.slots.locked():
+                await asyncio.sleep(0.001)
+        assert deps.provider.calls == [] and len(deps.search.queries) == 1
+        assert not (await deps.service.analyze(request)).abstained
+
+    asyncio.run(run())
+
+
+async def disconnect_analysis(entered: asyncio.Event) -> None:
+    body = json.dumps({"source": "sysmon", "language": "en", "alert": ALERT}).encode()
+    messages: list[Message] = [{"type": "http.request", "body": body}]
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        if messages:
+            return messages.pop()
+        await entered.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "method": "POST",
+        "path": "/analyze",
+        "scheme": "http",
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+    }
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(main.app(scope, receive, send), 2)
+    assert not sent
+
+
+def test_asgi_disconnect_cancels_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run() -> None:
+        entered, stopped = asyncio.Event(), asyncio.Event()
+
+        class WaitingProvider(FakeProvider):
+            async def generate(
+                self, *, system_prompt: str, data: Mapping[str, Any], output_model: type[OutputT]
+            ) -> GenerationResult[OutputT]:
+                entered.set()
+                try:
+                    await asyncio.Event().wait()
+                    raise AssertionError("unexpected wakeup")
+                finally:
+                    stopped.set()
+
+        deps = OfflineAnalysis(provider=WaitingProvider(None))
+        monkeypatch.setattr(main, "get_analysis_service", lambda: deps.service)
+        await disconnect_analysis(entered)
+        assert stopped.is_set() and not deps.service.slots.locked()
+        assert not deps.checked
+
+    asyncio.run(run())
+
+
+def test_asgi_disconnect_during_retrieval_retains_capacity(
+    offline: OfflineAnalysis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def run() -> None:
+        entered, finish = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        retrieve = offline.search.retrieve
+
+        def block(query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
+            rows = retrieve(query_text, top_k, sources)
+            loop.call_soon_threadsafe(entered.set)
+            assert finish.wait(5)
+            return rows
+
+        monkeypatch.setattr(offline.search, "retrieve", block)
+        request = {"source": "sysmon", "language": "en", "alert": ALERT}
+        async with AsyncClient(
+            transport=ASGITransport(app=main.app), base_url="http://test"
+        ) as client:
+            try:
+                await disconnect_analysis(entered)
+                assert entered.is_set() and offline.service.slots.locked()
+                busy = await asyncio.wait_for(client.post("/analyze", json=request), 2)
+                assert busy.status_code == 504
+                assert busy.json()["error"]["code"] == "timeout"
+                assert len(offline.search.queries) == 1
+            finally:
+                finish.set()
+
+            async with asyncio.timeout(2):
+                while offline.service.slots.locked():
+                    await asyncio.sleep(0.001)
+            assert offline.provider.calls == []
+            assert offline.checked == []
+
+            recovered = await client.post("/analyze", json=request)
+            assert recovered.status_code == 200
+            assert recovered.json()["abstained"] is False
+            assert len(offline.search.queries) == 2
+            assert len(offline.provider.calls) == 1
+
+    asyncio.run(run())

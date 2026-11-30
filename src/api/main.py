@@ -13,11 +13,12 @@ import functools
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from observability import Trace
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
+from .analyze import AnalysisService, FakeAnalysisAdapter, analyze_connected
 from .chat import get_chat_engine
 from .errors import ApiError, ApiTimeoutError, register_error_handlers
 from .limits import RequestLimitsMiddleware
@@ -100,8 +101,12 @@ def version() -> PipelineVersion:
     return pipeline.version
 
 
+def get_analysis_service() -> AnalysisService:
+    return FakeAnalysisAdapter(pipeline)
+
+
 @app.post("/analyze", response_model=IncidentReport)
-async def analyze(request: AnalyzeRequest) -> IncidentReport:
+async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentReport:
     """Analyze one alert and return a structured incident report.
 
     The body was already checked by the middleware (size, depth, content
@@ -110,9 +115,7 @@ async def analyze(request: AnalyzeRequest) -> IncidentReport:
     """
     trace = Trace(pipeline.version.model_dump())
     with trace.stage("analyze"):
-        report = await run_with_timeout(
-            pipeline.analyze, request.alert, request.language, request.source
-        )
+        report = await analyze_connected(get_analysis_service().analyze(request), connection)
         trace.set_references([(item.type, item.id, item.version) for item in report.sources])
         return report
 

@@ -36,14 +36,8 @@ QUERY_FIELDS = [
 ]
 
 
-def build_query_from_alert(alert: dict[str, Any]) -> str:
-    """'Field: value | Field: value' from a flat sysmon/json alert, cut at MAX_QUERY_CHARS.
-
-    Explainable on purpose: query_used shows exactly what was searched, with
-    the field names the alert really used. A missing field is skipped (never
-    invented); an alert with none of these fields gives an empty text, so
-    nothing is searched.
-    """
+def flat_query_fields(alert: dict[str, Any]) -> list[tuple[str, str]]:
+    """Select flat scalar search fields in the established public query order."""
     # case-insensitive, like the pipeline
     values = {str(key).lower(): value for key, value in alert.items()}
     parts = []
@@ -53,7 +47,12 @@ def build_query_from_alert(alert: dict[str, Any]) -> str:
             continue  # missing, null, list, object...: not searched
         text = str(value).strip()
         if text:
-            parts.append(f"{name}: {text}")
+            parts.append((name, text))
+    return parts
+
+
+def build_query_from_alert(alert: dict[str, Any]) -> str:
+    parts = (f"{name}: {value}" for name, value in flat_query_fields(alert))
     return " | ".join(parts)[: get_settings().max_query_chars]
 
 
