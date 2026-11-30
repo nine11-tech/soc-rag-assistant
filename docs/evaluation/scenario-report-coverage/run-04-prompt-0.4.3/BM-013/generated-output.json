@@ -1,0 +1,119 @@
+{
+  "summary": {
+    "fr": "Une connexion TCP a été observée depuis svchost.exe (CORP\\a.user) vers 10.10.5.40 sur le port 445, puis vers 10.10.5.52 sur le port 3389. L'origine de la connexion est un processus système, et l'authentification ou l'activité de destination n'est pas vérifiée.",
+    "en": "A TCP connection was observed from svchost.exe (CORP\\a.user) to 10.10.5.40 on port 445, then to 10.10.5.52 on port 3389. The origin is a system process, and authentication or destination activity is not verified."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.0.Event.EventData.Protocol",
+      "value": "tcp"
+    },
+    {
+      "field": "events.0.Event.EventData.SourceIp",
+      "value": "10.10.5.21"
+    },
+    {
+      "field": "events.0.Event.EventData.DestinationIp",
+      "value": "10.10.5.40"
+    },
+    {
+      "field": "events.0.Event.EventData.DestinationPort",
+      "value": "445"
+    },
+    {
+      "field": "events.1.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.1.Event.EventData.Protocol",
+      "value": "tcp"
+    },
+    {
+      "field": "events.1.Event.EventData.SourceIp",
+      "value": "10.10.5.21"
+    },
+    {
+      "field": "events.1.Event.EventData.DestinationIp",
+      "value": "10.10.5.52"
+    },
+    {
+      "field": "events.1.Event.EventData.DestinationPort",
+      "value": "3389"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1021",
+      "mitre_name": "Remote Services",
+      "confidence": "medium",
+      "justification": {
+        "fr": "Une connexion vers le port 445 (SMB) et 3389 (RDP) est observée depuis un processus système avec un compte d'entreprise, ce qui correspond à l'attaque T1021 sur les services distants.",
+        "en": "A connection to port 445 (SMB) and 3389 (RDP) is observed from a system process with a domain account, aligning with MITRE T1021 on remote services."
+      },
+      "evidence": [
+        "events.0.Event.EventData.DestinationPort",
+        "events.1.Event.EventData.DestinationPort"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Impact non confirmé. Si les connexions vers le port 445 ou 3389 sont utilisées pour accéder à des ressources distantes ou pour effectuer une exécution à distance, cela pourrait permettre une exécution latérale ou un accès à des données sensibles.",
+    "en": "Impact unconfirmed. If connections to port 445 or 3389 are used to access remote resources or perform remote execution, lateral movement or access to sensitive data could occur."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier les journaux d'authentification pour confirmer si le compte CORP\\a.user a effectivement été utilisé pour se connecter à des machines via SMB ou RDP.",
+        "en": "Check authentication logs to confirm if the CORP\\a.user account was actually used to log into machines via SMB or RDP."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les processus svchost.exe pour identifier les services associés et déterminer s'ils sont normalement utilisés ou suspectés.",
+        "en": "Analyze svchost.exe processes to identify associated services and determine if they are normally used or suspected."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier si les connexions vers 10.10.5.40 et 10.10.5.52 sont liées à des sessions d'authentification ou à des activités d'exploitation.",
+        "en": "Verify if connections to 10.10.5.40 and 10.10.5.52 are linked to authentication sessions or exploitation activities."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Les protocoles d'application (ex. SMB, RDP) ne sont pas confirmés. L'authentification, l'activité de destination et la session de connexion sont inconnues. Les ports seuls ne prouvent pas une session active ou une exécution latérale.",
+      "en": "Application protocols (e.g., SMB, RDP) are not confirmed. Authentication, destination activity, and session status are unknown. Ports alone do not prove active sessions or lateral movement."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Explication possible : Les connexions vers 445 et 3389 peuvent être normales pour des mises à jour de système, des sauvegardes ou des connexions administratives autorisées.",
+      "en": "Possible explanation: Connections to ports 445 and 3389 may be normal for system updates, backups, or authorized administrative connections."
+    }
+  ],
+  "sources": [],
+  "abstained": true,
+  "abstention_reason": {
+    "fr": "Preuves insuffisantes pour confirmer une activité malveillante. Les protocoles d'application, l'authentification et l'activité de destination sont inconnus. Seules les connexions TCP sont observées, sans preuve d'authentification ou d'activité exploitative.",
+    "en": "Insufficient evidence to confirm malicious activity. Application protocols, authentication, and destination activity are unknown. Only TCP connections are observed, without proof of authentication or exploitative activity."
+  }
+}

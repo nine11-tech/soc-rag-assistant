@@ -1,0 +1,77 @@
+{
+  "report_id": "23323d6b-e6e7-40bb-bee4-91b04d5658d4",
+  "created_at": "2026-11-30T22:25:23.323664Z",
+  "input_hash": "5b1fa0f80ed2ffbd2fbcafb5a28b21e70e09c1f509b6d531fae6c1c0decc5398",
+  "summary": {
+    "fr": "Une création de processus a été enregistrée à l'heure UTC 2026-11-20 08:14:03.118.",
+    "en": "A process creation event was recorded at UTC time 2026-11-20 08:14:03.118."
+  },
+  "observed_facts": [
+    {
+      "field": "EventID",
+      "value": "1"
+    },
+    {
+      "field": "Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-11-20 08:14:03.118"
+    }
+  ],
+  "hypotheses": [],
+  "potential_impact": {
+    "fr": "Impact non confirmé. Si ce processus est lié à une activité malveillante, il pourrait entraîner une exécution de code non autorisé.",
+    "en": "Impact unconfirmed. If this process is linked to malicious activity, it could lead to unauthorized code execution."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier le nom du processus créé et son chemin d'exécution pour déterminer son origine et son usage.",
+        "en": "Verify the name of the created process and its execution path to determine its origin and usage."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les logs Sysmon pour détecter d'autres événements de création de processus ou d'accès à des fichiers associés.",
+        "en": "Analyze Sysmon logs to detect other process creation or file access events related to this activity."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Le nom du processus, le chemin d'exécution et l'identité de l'utilisateur ayant lancé le processus ne sont pas disponibles.",
+      "en": "The process name, execution path, and identity of the user who launched the process are not available."
+    },
+    {
+      "fr": "L'authentification, le succès de l'exécution ou la finalité de la commande ne sont pas confirmés.",
+      "en": "Authentication, command execution success, or command outcome are not confirmed."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Explication possible : le processus a été lancé par une tâche administrative ou un service normal du système.",
+      "en": "Possible explanation: the process was launched by a standard administrative task or system service."
+    },
+    {
+      "fr": "Explication possible : l'activité est liée à une mise à jour ou à un déploiement de logiciels autorisé.",
+      "en": "Possible explanation: the activity is related to an authorized software update or deployment."
+    }
+  ],
+  "sources": [],
+  "abstained": true,
+  "abstention_reason": {
+    "fr": "Preuves insuffisantes pour établir une activité malveillante ou une intention malicieuse. Les détails du processus et de l'utilisateur sont manquants.",
+    "en": "Insufficient evidence to establish malicious activity or malicious intent. Process and user details are missing."
+  },
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "0.4.3",
+    "corpus_version": "20.0"
+  }
+}

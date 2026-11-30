@@ -18,6 +18,62 @@ Overall model-quality acceptance remains **needs revision** and human/peer
 approval remains pending. The related rubric draft is
 [PR #110](https://github.com/nine11-tech/soc-rag-assistant/pull/110).
 
+## Saved campaigns and review entry points
+
+| Campaign | Recorded scope | Contract-valid reports | Agent quality assessment |
+| --- | --- | --- | --- |
+| [0.4.0](run-01-prompt-0.4.0-interrupted/REVIEW.md) | 3 completed, fourth interrupted; 8 selected | 0 | Needs revision; incomplete campaign |
+| [0.4.1](run-02-prompt-0.4.1-interrupted/REVIEW.md) | 3 completed, fourth interrupted; 8 selected | 3 | Needs revision; incomplete campaign |
+| [0.4.2](run-03-prompt-0.4.2/REVIEW.md) | All 8 completed | 5 | Needs revision; 3 generations rejected |
+| [0.4.3](run-04-prompt-0.4.3/REVIEW.md) | All 8 completed | 4 | Needs revision; 4 generations rejected |
+
+Every folder includes the original requests, available schema-valid generations,
+accepted reports, results, manifest, agent review and JSON checksums. Interrupted
+requests have no fabricated outcome. From that folder, `sha256sum -c SHA256SUMS`
+verifies its preserved JSON. The historical S4-02 artifact is unchanged.
+
+The following links identify the last contract-valid report available for each
+catalogue scenario. They span different prompt versions and are **not** a single
+passing campaign or approved report set. Latest failures are shown alongside
+earlier reports so their availability does not conceal failed follow-ups.
+
+| Scenario | Reviewable full report | Latest attempt | Agent verdict |
+| --- | --- | --- | --- |
+| SC-01 PowerShell | [0.4.3 report](run-04-prompt-0.4.3/sufficient-evidence/report.json) | Valid structure; invented decoding and unsafe/incomplete decoding wording | Revise |
+| SC-02 LSASS | [0.4.3 report](run-04-prompt-0.4.3/lsass-access-without-dump/report.json) | Rights wording corrected; confidence, priorities and recommendation proportionality unresolved | Revise |
+| SC-03 Scheduled task | [0.4.3 report](run-04-prompt-0.4.3/BM-009/report.json) | Valid structure; unsigned-file invention and priorities unresolved | Revise |
+| SC-04 Remote services | [0.4.1 report](run-02-prompt-0.4.1-interrupted/BM-013/report.json) | [0.4.3 rejected](run-04-prompt-0.4.3/BM-013/result.json); previous valid report overstates account/protocol properties | Revise |
+| SC-05 Defense impairment | [0.4.2 report](run-03-prompt-0.4.2/BM-017/report.json) | [0.4.3 rejected](run-04-prompt-0.4.3/BM-017/result.json); previous valid report overstates successful effects | Revise |
+
+The final run's unrelated-reference and injection attempts are also rejected,
+and its almost-empty case produces a valid abstention with an agent clarity
+note. Their full findings are in the linked campaign reviews. The original
+LSASS/overall verdict remains needs revision; new rights wording does not
+retroactively correct the historical report.
+
+Next, the SecOps reviewer can assess the three newly available scenarios and
+revision attempts in PR #110, record the remaining wording defects, and obtain
+human/peer sign-off only after reviewed corrections. No issue is closed by this
+evidence delivery.
+
+## Verification and measured limits
+
+- Local Python 3.14: `pytest -q` — 1,272 passed, 12 skipped, 6 subtests passed;
+  three existing ChromaDB deprecation warnings. Skips concern absent local
+  index/Sigma artifacts.
+- `pytest -q tests/generation` — 314 passed; Ruff check/format, mypy and
+  `git diff --check` passed.
+- Each published JSON file was compared byte-for-byte with its original run.
+  Accepted reports retain the exact generation plus Python-created metadata.
+- CPU-only Linux x86_64, six CPU / 5 GiB container limits; sampled model memory
+  approximately 3.0–3.1 GiB during early runs, not a measured peak or whole-app
+  memory benchmark. No ARM64 inference was run.
+- Completed-case wall times span 108.893–397.282 seconds. Four of the 22
+  completed attempts exceeded 300 seconds. Two additional requests were
+  interrupted and have no claimed duration/result. These shared-machine manual
+  measurements exceed the default 25/30-second provider/API budgets and do not
+  demonstrate acceptable production/demo latency.
+
 ## Cases and input boundary
 
 | Case | Purpose |
