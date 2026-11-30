@@ -9,7 +9,7 @@ and can be reused by the future report pipeline.
 
 | Item | Value |
 | --- | --- |
-| Current version | `PROMPT_VERSION = "0.4.2"` |
+| Current version | `PROMPT_VERSION = "0.4.3"` |
 | Format | Semantic versioning (`MAJOR.MINOR.PATCH`) |
 | Patch bump | Wording or clarity changes with no contract change |
 | Minor bump | New field, new rule or changed generation behavior |
@@ -96,8 +96,10 @@ calibrate confidence and recommendation priority, and recommend static decoding
 without execution. Dotted input field names must be copied literally. This
 changes generation guidance, not the report shape. Historical `0.3.3` outputs
 remain unchanged and retain their recorded quality limitations. Version `0.4.1`
-requires bare field-name evidence; `0.4.2` adds short contrasts between
-observations and unsupported effects, account validity and protocol identity.
+requires bare field-name evidence; `0.4.2` added wording contrasts, but the
+recorded outputs still overstated effects and account properties. Version
+`0.4.3` replaces negative examples with shorter field-by-field guidance,
+explicit conditional impact and hypothetical benign-alternative openings.
 
 `TriageGenerationOutput` contains the LLM-generated fields of `IncidentReport`
 v0.2 (`src/api/schemas.py`) without server-generated metadata:

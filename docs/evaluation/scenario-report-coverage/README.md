@@ -63,6 +63,11 @@ Version `0.4.2` adds brief wording contrasts after the second run still
 overstated task creation/file maliciousness and account validity/protocols.
 Each campaign records the prompt actually used; new guidance does not rewrite
 earlier generations or their verdicts.
+Version `0.4.3` removes the negative examples after continued unsupported
+effects/account-role claims and an unsupplied candidate in the full campaign.
+It instead specifies concise field-by-field guidance, explicit unknown impact,
+conditional consequences and hypothetical benign alternatives. Only separate
+follow-up model outputs can show whether that guidance resolves a finding.
 
 The draft's unrelated-reference finding mentions an opened “standard text
 file” and “risk-free” wording. Those exact phrases are not in the preserved
