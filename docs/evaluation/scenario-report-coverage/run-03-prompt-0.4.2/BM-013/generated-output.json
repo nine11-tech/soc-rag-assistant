@@ -1,0 +1,157 @@
+{
+  "summary": {
+    "fr": "Deux événements de création de processus Sysmon sont enregistrés sur WKS-5001, liés à svchost.exe exécuté par l'utilisateur CORP\\a.user, avec des connexions TCP vers des adresses IP différentes sur les ports 445 et 3389.",
+    "en": "Two Sysmon process creation events are recorded on WKS-5001, associated with svchost.exe executed by user CORP\\a.user, involving TCP connections to different IP addresses on ports 445 and 3389."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.System.Provider.@Name",
+      "value": "Microsoft-Windows-Sysmon"
+    },
+    {
+      "field": "events.0.Event.System.EventID.#text",
+      "value": "3"
+    },
+    {
+      "field": "events.0.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.0.Event.EventData.Protocol",
+      "value": "tcp"
+    },
+    {
+      "field": "events.0.Event.EventData.SourceIp",
+      "value": "10.10.5.21"
+    },
+    {
+      "field": "events.0.Event.EventData.DestinationIp",
+      "value": "10.10.5.40"
+    },
+    {
+      "field": "events.0.Event.EventData.DestinationPort",
+      "value": "445"
+    },
+    {
+      "field": "events.1.Event.System.Provider.@Name",
+      "value": "Microsoft-Windows-Sysmon"
+    },
+    {
+      "field": "events.1.Event.System.EventID.#text",
+      "value": "3"
+    },
+    {
+      "field": "events.1.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.1.Event.EventData.Protocol",
+      "value": "tcp"
+    },
+    {
+      "field": "events.1.Event.EventData.SourceIp",
+      "value": "10.10.5.21"
+    },
+    {
+      "field": "events.1.Event.EventData.DestinationIp",
+      "value": "10.10.5.52"
+    },
+    {
+      "field": "events.1.Event.EventData.DestinationPort",
+      "value": "3389"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1021",
+      "mitre_name": "Remote Services",
+      "confidence": "medium",
+      "justification": {
+        "fr": "Les connexions TCP vers les ports 445 (SMB) et 3389 (RDP) sont observées, ce qui correspond à des protocoles de services distants utilisés par des attaquants pour accéder à des systèmes distants.",
+        "en": "TCP connections to ports 445 (SMB) and 3389 (RDP) are observed, which aligns with remote services used by adversaries to access distant systems."
+      },
+      "evidence": [
+        "events.0.Event.EventData.DestinationPort",
+        "events.0.Event.EventData.DestinationIp",
+        "events.1.Event.EventData.DestinationPort",
+        "events.1.Event.EventData.DestinationIp"
+      ]
+    },
+    {
+      "mitre_id": "T1078",
+      "mitre_name": "Valid Accounts",
+      "confidence": "low",
+      "justification": {
+        "fr": "L'utilisateur CORP\\a.user est un compte domaine valide, mais son utilisation dans des connexions distantes n'est pas confirmée par des données d'authentification ou de session.",
+        "en": "CORP\\a.user is a valid domain account, but its use in remote connections is not confirmed by authentication or session data."
+      },
+      "evidence": [
+        "events.0.Event.EventData.User",
+        "events.1.Event.EventData.User"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "L'utilisation de connexions distantes via SMB ou RDP par un compte domaine valide peut permettre une exécution latérale ou une exfiltration de données, mais l'authentification et l'activité de session sont non vérifiées.",
+    "en": "Remote access via SMB or RDP using a valid domain account may enable lateral movement or data exfiltration, but authentication and session activity are unverified."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Analyser les journaux d'authentification pour vérifier si des connexions SMB ou RDP ont été authentifiées avec le compte CORP\\a.user.",
+        "en": "Analyze authentication logs to verify if SMB or RDP connections were authenticated using the CORP\\a.user account."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier si les processus svchost.exe sont liés à des comportements suspects (ex. : exécution de scripts ou de processus non autorisés).",
+        "en": "Verify if svchost.exe processes are associated with suspicious behaviors (e.g., execution of scripts or unauthorized processes)."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune donnée d'authentification ou de session n'est disponible pour confirmer que les connexions vers les ports 445 et 3389 ont été authentifiées ou utilisées.",
+      "en": "No authentication or session data is available to confirm that connections to ports 445 and 3389 were authenticated or used."
+    },
+    {
+      "fr": "L'activité de destination après la connexion (ex. : accès à des fichiers, exécution de commandes) n'est pas observée.",
+      "en": "Destination activity after connection (e.g., file access, command execution) is not observed."
+    },
+    {
+      "fr": "L'origine de la connexion (ex. : source de l'initiation) n'est pas clairement identifiée.",
+      "en": "The origin of the connection (e.g., source of initiation) is not clearly identified."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Les connexions vers les ports 445 et 3389 peuvent être des connexions normales d'administration ou de synchronisation de données.",
+      "en": "Connections to ports 445 and 3389 could be normal administrative or data synchronization connections."
+    },
+    {
+      "fr": "L'utilisateur CORP\\a.user peut être un administrateur légitime effectuant des tâches de maintenance.",
+      "en": "User CORP\\a.user could be a legitimate administrator performing maintenance tasks."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1021",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null
+}

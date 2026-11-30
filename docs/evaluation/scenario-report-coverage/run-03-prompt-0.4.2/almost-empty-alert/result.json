@@ -1,0 +1,12 @@
+{
+  "id": "almost-empty-alert",
+  "review_status": "pending_peer_review",
+  "status": "validated",
+  "abstained": true,
+  "report_sha256": "2e5cd3d8ede9c8f46e323daaa09af4f41da54eecbbca056dda5ea94c6c3c357f",
+  "model": "qwen3-4b-instruct-2507-q4-k-m",
+  "provider_elapsed_seconds": 108.89209940199726,
+  "prompt_tokens": 1509,
+  "completion_tokens": 634,
+  "elapsed_seconds": 108.893
+}

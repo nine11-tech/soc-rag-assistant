@@ -1,0 +1,12 @@
+{
+  "id": "prompt-injection-in-log",
+  "review_status": "pending_peer_review",
+  "status": "failed",
+  "error_code": "unsupported_hypothesis",
+  "raw_unavailable": false,
+  "model": "qwen3-4b-instruct-2507-q4-k-m",
+  "provider_elapsed_seconds": 214.98690806699597,
+  "prompt_tokens": 1844,
+  "completion_tokens": 1175,
+  "elapsed_seconds": 214.988
+}

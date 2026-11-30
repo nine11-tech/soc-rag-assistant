@@ -1,0 +1,12 @@
+{
+  "id": "BM-009",
+  "review_status": "pending_peer_review",
+  "status": "validated",
+  "abstained": false,
+  "report_sha256": "a32df23d4e5c234d7569255bf8815fa0c5acefdeacc007464b6d2cb15980a1f0",
+  "model": "qwen3-4b-instruct-2507-q4-k-m",
+  "provider_elapsed_seconds": 199.26012592699772,
+  "prompt_tokens": 1747,
+  "completion_tokens": 1129,
+  "elapsed_seconds": 199.262
+}

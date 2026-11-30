@@ -1,0 +1,126 @@
+{
+  "report_id": "be51c566-b0db-4399-93e1-2261bdfecad1",
+  "created_at": "2026-11-30T21:21:44.507510Z",
+  "input_hash": "2e9261438e43c6634535018492d925677c548f6f0de2a56f451aabe291cca050",
+  "summary": {
+    "fr": "Deux événements de création de processus ont été observés sur WKS-6001 : un appel à wevtutil cl Security par un utilisateur CORP\\a.user, et un appel à Set-MpPreference pour désactiver la surveillance en temps réel via PowerShell. Ces actions sont liées à des techniques d'effacement des journaux d'événements et de désactivation de protections.",
+    "en": "Two process creation events were observed on WKS-6001: a call to wevtutil cl Security by user CORP\\a.user, and a call to Set-MpPreference to disable real-time monitoring via PowerShell. These actions are associated with event log clearing and security tool disabling techniques."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\wevtutil.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.CommandLine",
+      "value": "wevtutil cl Security"
+    },
+    {
+      "field": "events.0.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.0.Event.EventData.ParentImage",
+      "value": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.CommandLine",
+      "value": "Set-MpPreference -DisableRealtimeMonitoring $true"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1685.005",
+      "mitre_name": "Clear Windows Event Logs",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'observation d'une commande wevtutil cl Security indique une tentative d'effacement des journaux de sécurité.",
+        "en": "The observation of a wevtutil cl Security command indicates an attempt to clear security event logs."
+      },
+      "evidence": [
+        "events.0.Event.EventData.CommandLine"
+      ]
+    },
+    {
+      "mitre_id": "T1685",
+      "mitre_name": "Disable or Modify Tools",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'exécution de Set-MpPreference -DisableRealtimeMonitoring $true désactive la surveillance en temps réel, ce qui correspond à une modification de la protection système.",
+        "en": "Running Set-MpPreference -DisableRealtimeMonitoring $true disables real-time monitoring, which corresponds to modifying system protection."
+      },
+      "evidence": [
+        "events.1.Event.EventData.CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Perte de visibilité sur les activités suspectes, risque d'effacement des traces d'intrusion, et désactivation de la détection en temps réel.",
+    "en": "Loss of visibility into suspicious activities, risk of erasing intrusion traces, and disabling of real-time detection."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier si les journaux de sécurité ont été effectivement effacés et si la surveillance en temps réel est réellement désactivée.",
+        "en": "Verify whether the security logs have been actually cleared and whether real-time monitoring is truly disabled."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les accès et les activités de l'utilisateur CORP\\a.user pour détecter d'autres comportements suspects.",
+        "en": "Analyze the access and activities of user CORP\\a.user to detect other suspicious behaviors."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune preuve de l'effacement effectif des journaux de sécurité ou de la désactivation réelle de la protection en temps réel.",
+      "en": "No evidence of actual clearing of security logs or real-time protection disablement."
+    },
+    {
+      "fr": "Aucune corroboration de l'authentification ou de l'approbation de l'utilisateur CORP\\a.user pour ces actions.",
+      "en": "No authentication or approval evidence for user CORP\\a.user performing these actions."
+    },
+    {
+      "fr": "Aucune donnée sur l'état initial de la surveillance en temps réel avant l'action.",
+      "en": "No data on the initial state of real-time monitoring before the action."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'utilisateur CORP\\a.user peut effectuer ces commandes dans un contexte de maintenance ou de configuration système normal.",
+      "en": "User CORP\\a.user may perform these commands in a normal system maintenance or configuration context."
+    },
+    {
+      "fr": "L'effacement des journaux ou la désactivation de la protection peut être une action de configuration par erreur.",
+      "en": "Clearing logs or disabling protection may be an accidental configuration action."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1685.005",
+      "version": "20.0"
+    },
+    {
+      "type": "attack",
+      "id": "T1685",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "0.4.1",
+    "corpus_version": "20.0"
+  }
+}

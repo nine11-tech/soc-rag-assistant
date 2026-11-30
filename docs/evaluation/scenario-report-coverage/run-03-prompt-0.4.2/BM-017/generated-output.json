@@ -1,0 +1,118 @@
+{
+  "summary": {
+    "fr": "Deux événements de création de processus ont été observés sur WKS-6001 : un appel à wevtutil pour effacer les journaux de sécurité et un appel à PowerShell pour désactiver la surveillance en temps réel. Ces actions sont liées à des techniques d'effacement des journaux et de désactivation de défenses.",
+    "en": "Two process creation events were observed on WKS-6001: a call to wevtutil to clear the Security event logs and a call to PowerShell to disable real-time monitoring. These actions are associated with log clearing and defense disabling techniques."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\wevtutil.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.CommandLine",
+      "value": "wevtutil cl Security"
+    },
+    {
+      "field": "events.0.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.0.Event.EventData.ParentImage",
+      "value": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.CommandLine",
+      "value": "Set-MpPreference -DisableRealtimeMonitoring $true"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1685.005",
+      "mitre_name": "Clear Windows Event Logs",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'invocation de wevtutil cl Security correspond à une commande connue pour effacer les journaux de sécurité, comme décrit dans la référence T1685.005.",
+        "en": "The invocation of wevtutil cl Security matches a known command to clear security event logs as described in reference T1685.005."
+      },
+      "evidence": [
+        "events.0.Event.EventData.CommandLine"
+      ]
+    },
+    {
+      "mitre_id": "T1685",
+      "mitre_name": "Disable or Modify Tools",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'exécution de Set-MpPreference -DisableRealtimeMonitoring $true désactive la surveillance en temps réel, une action typique de désactivation de défenses comme décrite dans la référence T1685.",
+        "en": "Execution of Set-MpPreference -DisableRealtimeMonitoring $true disables real-time monitoring, a typical defense disabling action as described in reference T1685."
+      },
+      "evidence": [
+        "events.1.Event.EventData.CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Les journaux de sécurité ont été effacés, ce qui nuit à la traçabilité des activités suspectes. La désactivation de la surveillance en temps réel réduit la détection des activités malveillantes, augmentant le risque d'attaque latérale ou de compromission.",
+    "en": "Security logs were cleared, impairing audit trail visibility. Disabling real-time monitoring reduces detection of malicious activities, increasing risk of lateral movement or compromise."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier si les journaux de sécurité ont effectivement été effacés et si les processus de surveillance ont été désactivés par une vérification des états de sécurité et des journaux.",
+        "en": "Verify whether security logs have actually been cleared and whether real-time monitoring has been disabled by checking security status and logs."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les activités de l'utilisateur CORP\\a.user pour détecter d'autres comportements suspects ou des tentatives de persistance.",
+        "en": "Analyze the activities of user CORP\\a.user to detect other suspicious behaviors or persistence attempts."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune preuve de l'effet réel de l'effacement des journaux ou de la désactivation de la surveillance en temps réel.",
+      "en": "No evidence of the actual effect of clearing logs or disabling real-time monitoring."
+    },
+    {
+      "fr": "L'authentification ou l'autorisation de l'utilisateur CORP\\a.user pour effectuer ces actions n'est pas confirmée.",
+      "en": "Authentication or authorization of user CORP\\a.user for these actions is not confirmed."
+    },
+    {
+      "fr": "Aucune corrélation avec d'autres événements ou comportements suspects sur le système.",
+      "en": "No correlation with other events or suspicious behaviors on the system."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'utilisateur CORP\\a.user peut effectuer ces commandes dans un contexte de maintenance ou de configuration système normal.",
+      "en": "User CORP\\a.user may perform these commands in a normal system maintenance or configuration context."
+    },
+    {
+      "fr": "Les commandes peuvent avoir été exécutées par erreur ou dans un environnement de test.",
+      "en": "The commands may have been executed by mistake or in a test environment."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1685.005",
+      "version": "20.0"
+    },
+    {
+      "type": "attack",
+      "id": "T1685",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null
+}
