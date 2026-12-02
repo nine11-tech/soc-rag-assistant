@@ -54,6 +54,16 @@ def test_resolves_structured_claims_against_trusted_inputs() -> None:
     )
 
 
+def test_retrieved_sigma_is_flagged_without_evaluated_detection() -> None:
+    report = _report()
+    report.sources.append(Source(type="sigma", id="synthetic-sigma-rule", version="test"))
+    assert check_report_provenance(
+        report,
+        alert={"CommandLine": "powershell -EncodedCommand"},
+        references=list(report.sources),
+    ) == (ProvenanceFinding("sources[1]", "sigma_not_evaluated"),)
+
+
 def test_flags_fabricated_fact_evidence_and_citation() -> None:
     report = _report()
     assert check_report_provenance(report, alert={}, references=[]) == (

@@ -237,6 +237,11 @@ def test_catalog_points_to_version_manifests() -> None:
         mitre["checksum"]["official_release_asset_digest"]
         == load_source_manifest(paths.MITRE_SOURCE_MANIFEST).artifacts[0].sha256
     )
+    sigma_selection = yaml.safe_load(paths.LEGACY_SIGMA_MANIFEST.read_text(encoding="utf-8"))
+    assert (
+        sigma_selection["attack_tag_validation"]["corpus_sha256"]
+        == mitre["checksum"]["official_release_asset_digest"]
+    )
 
     sigma = sources["sigmahq_sigma"]
     revision = sigma["source_revision"].rsplit(" ", 1)[-1]

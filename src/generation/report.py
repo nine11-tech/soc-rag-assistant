@@ -53,6 +53,19 @@ class AttackTechnique:
     version: str
 
 
+class TechniqueMetadata(Protocol):
+    """Technique fields supplied by a verified corpus lookup."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def version(self) -> str: ...
+
+
 class CorpusRegistry(Protocol):
     """Read-only ATT&CK lookup supplied by the caller.
 
@@ -67,7 +80,7 @@ class CorpusRegistry(Protocol):
         """Corpus version recorded in ``PipelineVersion.corpus_version``."""
         ...
 
-    def technique(self, mitre_id: str) -> AttackTechnique | None:
+    def technique(self, mitre_id: str) -> TechniqueMetadata | None:
         """The official entry for ``mitre_id``, or ``None`` when it is absent."""
         ...
 
@@ -404,7 +417,7 @@ def _normalize_name(value: str) -> str:
     return " ".join(value.split()).casefold()
 
 
-def _lookup_technique(corpus: CorpusRegistry, mitre_id: str) -> AttackTechnique | None:
+def _lookup_technique(corpus: CorpusRegistry, mitre_id: str) -> TechniqueMetadata | None:
     try:
         technique = corpus.technique(mitre_id)
         if technique is None:
@@ -748,6 +761,7 @@ __all__ = [
     "Reference",
     "ReportErrorCode",
     "ReportGenerationError",
+    "TechniqueMetadata",
     "fact_is_copied",
     "generate_report",
 ]
