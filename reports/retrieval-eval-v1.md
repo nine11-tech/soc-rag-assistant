@@ -48,6 +48,9 @@ refuses to claim real measurements.
 | Sigma | Five-rule selection, revision `f083329893e4f44869bf7d283c7aa001ad86a0cd`, per-artifact hashes and LICENSE exist | Rule YAML artifacts absent locally |
 | Corpus/index | No local `data/index` | No measured index version; the existing builder already defines MiniLM/Chroma defaults, but no real backend has been selected for this evaluation |
 
+The ATT&CK digest in this historical snapshot was superseded by the verified
+2026-11-28 v20.0 source pin. See `data/manifest.yml` for the current digest.
+
 ### Three distinct blockers, after checking repository procedures
 
 1. **Real Chroma retriever/index integration absent:** S3-08 normalization, S3-04
