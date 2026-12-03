@@ -11,9 +11,30 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from time import perf_counter_ns
-from typing import Literal
+from typing import Any, Literal
 
-Stage = Literal["analyze", "query_build", "retrieval"]
+Stage = Literal[
+    "analyze",
+    "normalization",
+    "query_build",
+    "retrieval",
+    "generation",
+    "validation",
+    "serialization",
+    "initialization",
+]
+STAGES = frozenset(
+    {
+        "analyze",
+        "normalization",
+        "query_build",
+        "retrieval",
+        "generation",
+        "validation",
+        "serialization",
+        "initialization",
+    }
+)
 FIELDS = frozenset(
     {
         "schema_version",
@@ -44,7 +65,9 @@ class Trace:
     Versions are SHA-256 fingerprints; resolve them using the deployment manifest.
     """
 
-    def __init__(self, versions: Mapping[str, str | None]) -> None:
+    def __init__(
+        self, versions: Mapping[str, str | None], *, events: list[dict[str, Any]] | None = None
+    ) -> None:
         self.correlation_id = str(uuid.uuid4())
         self.alert_id = str(uuid.uuid4())
         self.versions = {
@@ -53,6 +76,9 @@ class Trace:
             if key in VERSION_FIELDS and value is not None
         }
         self.references: list[dict[str, str]] = []
+        # Optional operation-local sink for evaluation; the same privacy allowlist
+        # applies to captured events and normal logging. Existing callers opt out.
+        self._events = events
 
     def set_references(self, references: Sequence[tuple[str, str, str]]) -> None:
         """Keep only canonical ATT&CK IDs / Sigma UUIDs and version fingerprints."""
@@ -70,7 +96,7 @@ class Trace:
 
     @contextmanager
     def stage(self, stage: Stage) -> Iterator[None]:
-        if stage not in {"analyze", "query_build", "retrieval"}:
+        if stage not in STAGES:
             raise ValueError("Unknown trace stage")
         start = perf_counter_ns()
         status, error_code = "ok", None
@@ -93,4 +119,7 @@ class Trace:
                 "versions": self.versions,
                 "error_code": error_code,
             }
-            LOGGER.info(json.dumps({key: event[key] for key in FIELDS}, sort_keys=True))
+            safe_event = {key: event[key] for key in FIELDS}
+            if self._events is not None:
+                self._events.append(safe_event)
+            LOGGER.info(json.dumps(safe_event, sort_keys=True))

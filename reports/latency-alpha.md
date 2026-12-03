@@ -1,0 +1,230 @@
+# S4-13 initial end-to-end latency evaluation
+
+Related to [#40](https://github.com/nine11-tech/soc-rag-assistant/issues/40).
+
+Status: **blocked, not measured**. The acceptance criterion requires real
+latency on five scenarios and a target proposed to the professor. The tools,
+frozen-input plan and target proposal are prepared; the five-scenario real
+measurement is not demonstrated. Keep the PR in Draft and the issue open.
+
+## Current evidence and dependency check
+
+The task starts independently of S4-12 at `origin/dev` commit
+`4cc8d9f562cf84a88b3936eac7dfd13847e6f775`. No S4-12 commits are included.
+The checks and preflight below were run in the S4-13 worktree on 2026-12-03;
+results from another branch are not used as validation evidence.
+
+| Component | Actual availability in this checkout |
+| --- | --- |
+| S4-07, issue #34 | Open; `src/api/analyze.py` is absent. `get_pipeline()` accepts only `fake`; `POST /analyze` calls `FakePipeline.analyze` |
+| Normalization and query | Real `to_normalized_alert`, Sysmon parser, S3-04 query builder and whole-artifact fitting are available in the S3-08 triage library |
+| Retrieval | Dense retriever implementation exists; this worktree has no `data/index/ACTIVE.json` |
+| Corpus validation | Real S4-04 library is merged; the local pinned ATT&CK export is absent, although its version manifest is tracked |
+| Generation | Real S4-01 provider and S4-03 generator are merged; they are not chained into `/analyze` |
+| Runtime/model | Not probed or started. No model download, inference request, paid service or remote campaign was attempted |
+| Multi-event input adapter | Required for the selected benchmark batches; no reviewed adapter joins them to a complete S4-07 analysis |
+
+The current `/analyze` duration measures a fake report. `/retrieve` may measure
+real dense retrieval when an index is installed, but has no report generation.
+For normalized requests, its current `retrieval` span also includes query
+construction and fitting. Neither is a real complete analysis measurement.
+The historical S4-02 generation runs and fictional observability trace are
+preserved and excluded from this campaign. Prompt evaluation cases are not
+substitutes for the five project scenarios.
+
+## Five-scenario plan and available results
+
+Select one existing synthetic benchmark batch per catalogue scenario. Preserve
+every event in each batch; do not silently take event zero or fabricate a
+flattening/merge policy. Context and gold/reference annotations are not inputs
+to the timed pipeline and must not become retrieval allowlists.
+
+| Scenario | Representative case | Source | Planned first/warm calls | Actual calls | Total/stage latency |
+| --- | --- | --- | --- | --- | --- |
+| SC-01 PowerShell | BM-001 | `data/benchmark/alerts/BM-001.json` | 1 / 3 | 0 | Not measured |
+| SC-02 LSASS access | BM-005 | `data/benchmark/alerts/BM-005.json` | 1 / 3 | 0 | Not measured |
+| SC-03 Scheduled tasks | BM-009 | `data/benchmark/alerts/BM-009.json` | 1 / 3 | 0 | Not measured |
+| SC-04 Remote services | BM-013 | `data/benchmark/alerts/BM-013.json` | 1 / 3 | 0 | Not measured |
+| SC-05 Defense impairment | BM-017 | `data/benchmark/alerts/BM-017.json` | 1 / 3 | 0 | Not measured |
+
+Plan: **20 serial attempts**, five first calls and fifteen warm calls; no
+automatic retries. Actual: **zero analysis attempts**, zero observed analysis
+errors/timeouts, and no latency samples. Zero attempts is not a zero-percent
+failure rate or a zero-millisecond latency. Preflight exit code 2 is a
+dependency blocker, not a model timeout or an abstention.
+
+The fresh [preflight manifest](latency-alpha-preflight-20261203012823/manifest.json),
+[machine summary](latency-alpha-preflight-20261203012823/summary.json) and
+[readable summary](latency-alpha-preflight-20261203012823/summary.md)
+record UTC time, commit, dirty status, LF-normalized input/source hashes,
+event counts, packages, local availability, planned settings and explicit
+unknowns. Its attempts file is empty. The working-tree source hashes identify
+the prepared tools even when HEAD still denotes the base commit before the
+delivery commit. No fabricated measurement is stored there.
+
+## Reproducible procedure
+
+1. Check out the S4-13 commit and install the pinned requirements. From the
+   repository root, run `python -m scripts.latency_alpha --output NEW_DIRECTORY`.
+   With a shared editable environment pointing at another checkout, first set
+   `PYTHONPATH` to this checkout's `src` directory (PowerShell:
+   `$env:PYTHONPATH = (Resolve-Path src).Path`).
+   The command is offline and exits 2 while blocked. An existing directory is
+   refused; without `--output`, a new UTC timestamp/UUID directory is reserved
+   under `artifacts/latency/`. Never overwrite an older run or the historical
+   generation/retrieval artifacts.
+2. Before real attempts, integrate S4-07 and review the benchmark batch adapter.
+   Verify that the selected pipeline invokes the real normalizer/query builder,
+   dense retriever, generator and reference guardrails. Supply the frozen local
+   corpus/index and an already running local runtime. Do not replace a missing
+   component with `FakePipeline`, `FakeRetriever`, saved model responses or a
+   mock provider. The preflight intentionally cannot certify readiness from
+   file presence alone; its CLI does not yet contain a runnable S4-07 adapter.
+3. Freeze the actual commit and working-tree source hashes, model SHA-256,
+   runtime image digest, prompt version, ATT&CK/Sigma manifests, index/model
+   identity, CPU/RAM/GPU, OS, package versions and inference parameters. Record
+   thread count, context, slots, output-token cap, seed, temperature, top-k,
+   language, timeout values and concurrency. Resolve version fingerprints using
+   this controlled manifest. Never export environment variables, hostnames or
+   arbitrary backend labels. Current model/index/hardware identities remain
+   null rather than inferred from a historical run.
+4. Proposed settings are top-k 5, ATT&CK/Sigma retrieval, both languages,
+   concurrency 1, temperature 0, seed 42, 2048 output tokens, 4096 context tokens,
+   one runtime slot, 25 s provider deadline and 30 s outer deadline. These are
+   **planned, not applied**. Record actual settings and any approved deviation;
+   never silently extend a timeout until a run succeeds.
+5. For each scenario, use a new application process, explicitly initialize the
+   real components, and record an `initialization` Trace span separately. Then
+   retain attempt 1 as `first_call` and attempts 2–4 as `warm` in that same
+   process/runtime. Record process/runtime restart and cache policy; this is
+   not a claim of cold OS/model caches. If an existing model runtime is reused,
+   say so. No first-call sample is discarded as warmup.
+6. Connect a reviewed async adapter to
+   `observability.latency.measure_attempt`. The adapter receives the same
+   operation-local `Trace` and wraps normalization, query building/fitting,
+   retrieval/evidence gate and generation in their respective spans, once each
+   over the complete batch. It must use existing generation/provenance/corpus
+   validators. Do not reimplement S4-07 in the evaluator. Pass `mode="real"`
+   only after these real dependencies are verified; test adapters always use
+   `mode="simulated"`. This label is caller-declared, not automatic backend
+   discovery or proof that a model ran.
+7. Persist each returned allowlisted attempt immediately to a new campaign's
+   `attempts.jsonl`, then refresh `summarize(rows, mode="real")` and
+   `render_summary(rows, mode="real")`. Keep partial campaigns explicitly
+   incomplete after cancellation. Record every failure and timeout; do not
+   retry, drop it or relabel it an abstention. After timeout, stop the campaign
+   until backend cancellation/completion is confirmed or the runtime is reset;
+   Python cannot stop a worker thread, and overlapping work invalidates the
+   next warm sample. No automated real campaign runner is claimed in this PR.
+
+## Clock, boundaries and reporting
+
+The helpers extend the existing `observability.Trace`, retaining its
+`perf_counter_ns()` monotonic clock and existing privacy allowlist. UTC wall
+time labels the campaign; it is never subtracted to compute latency. The
+optional `events` sink is operation-local and opt-in. Existing endpoint
+instrumentation keeps its current behavior.
+
+| Span | Planned measured boundary |
+| --- | --- |
+| `initialization` | Component setup/index/model initialization, separately from calls |
+| `normalization` | Complete input batch to normalized alerts |
+| `query_build` | Artifact extraction, query rendering and whole-artifact fitting |
+| `retrieval` | Real embedding/search, reference mapping and evidence gate; not just Chroma lookup |
+| `generation` | Real S4-03 generation, including prompt building, provider parsing and internal grounding/corpus checks, or its genuine deterministic abstention path |
+| `validation` | Additional public-contract revalidation in the measurement wrapper; does not isolate the generator's internal checks |
+| `serialization` | Report JSON serialization, with output discarded |
+| `analyze` total | Entire adapter call, revalidation and serialization, including instrumentation/await overhead |
+
+This proposed total is **in-process analysis through JSON**, excluding file
+loading, explicit initialization, HTTP transport, middleware/input decoding and
+the UI. It must not be advertised as client-observed endpoint response time.
+A later endpoint campaign must additionally time the actual HTTP request and
+response and record its scope separately once S4-07 exists. Total is timed
+directly; it is not calculated by adding nested or overlapping durations.
+
+Missing/duplicate stages, a caught stage error, or a sum of child durations
+exceeding the total flag an `incomplete` measurement. Other overlaps still
+require adapter review. Timeout/cancellation is cooperative: blocking sync work
+must be isolated and have its own deadlines. Failed calls retain partial stage
+durations/statuses, without inventing zero durations for unentered stages.
+
+Summaries separate scenario, first/warm phase and real/simulated mode.
+Generated reports, model abstentions and deterministic abstentions have
+separate outcome summaries (classified from trusted report metadata). Error,
+timeout and incomplete counts remain visible; successful percentiles exclude
+them and retain their denominators. Stage statistics use the same successful
+population. Median and nearest-rank p95 reuse the existing retrieval evaluator.
+With only three warm samples per scenario, p95 is the maximum and has high
+uncertainty; report individual samples and do not claim a stable SLO estimate.
+
+Trace/sample fields contain only canonical scenario labels, local attempt
+numbers, generated correlation IDs, status/error categories, durations and
+version fingerprints. No alert, command line, user/host/IP, input hash derived
+from private data, prompt, response body or raw exception is logged. Source
+hashes identify the reviewed code/manifests; input hashes cover only the known
+synthetic repository fixtures. Invalid report
+serializer warnings are suppressed before contract rejection to avoid echoing
+malformed values. Test timings and clocks are simulated and are never written
+as real campaign evidence.
+
+## Target proposal for professor validation
+
+**Proposed, unapproved and unverified:** on a frozen agreed local hardware
+configuration, target warm pipeline p95 **at most 30 seconds**, with **at least
+95% completed valid reports** and timeouts/errors reported in the denominator.
+Publish generation and deterministic-abstention populations separately so fast
+abstentions cannot establish the generation target. Track first-call latency
+and initialization separately; agree their budgets after observing real data.
+
+The initial diagnostic allocation is up to 25 s for generation and 5 s for the
+remaining pipeline, consistent with the current provider/API deadline defaults.
+Stage percentiles are not additive and this allocation is not a feasibility
+claim. No measured number currently supports acceptance of this target. The
+professor must approve hardware, scope, acceptable failure rate, inference
+budget and whether a slower alpha baseline warrants revising the target or
+runtime. No message has been sent to the professor automatically.
+
+## Verification on this branch
+
+Fresh baseline on the unmodified S4-13 worktree: **1261 passed, 5 failed,
+13 skipped, 3 warnings, 6 subtests passed**. Outside-sandbox diagnostic of the
+two affected files with a new temporary directory: **19 passed, 5 failed**.
+The failures are four Windows `WinError 5` errors during Chroma directory
+publication and the source-catalog forward-slash/backslash comparison.
+
+| Check | Final result |
+| --- | --- |
+| `python -m pytest -q tests/test_latency_alpha.py --tb=short` | 39 passed, 0 failed, 0 skipped |
+| New tests plus `tests/test_observability.py` and `tests/api/test_trace_logging.py` | 52 passed, 0 failed, 0 skipped, 2 subtests passed |
+| `python -m pytest -q --tb=short` | 1300 passed, 5 failed, 13 skipped, 3 warnings, 6 subtests passed |
+| `python -m ruff check src tests scripts` | Passed |
+| `python -m ruff format --check` | Passed |
+| `python -m mypy src tests` | Passed; 105 source files |
+| `python -m mypy src tests scripts/latency_alpha.py` | Passed; 106 source files |
+| `python -m pip check` | No broken requirements found |
+| `git diff --check` and staged diff check | Passed |
+| Preflight CLI | Native Python exit code 2; zero analysis calls; five blocked scenarios |
+
+Environment: Windows/AMD64, Python 3.12.10, pytest 9.1.1, Pydantic 2.14.1,
+Ruff 0.16.8 and mypy 2.4.0. The existing editable environment was reused with
+this worktree's `src` selected explicitly for the preflight; pytest and mypy
+use the repository's configured `src` import root.
+
+The same five failures occurred before and after S4-13:
+
+- `tests/test_knowledge_index.py::test_build_index_writes_chunks_manifest_and_provenance`
+- `tests/test_knowledge_index.py::test_rebuild_records_the_previous_active_pointer`
+- `tests/test_knowledge_index.py::test_simulated_update_preserves_document_ids_and_previous_index`
+- `tests/test_knowledge_index.py::test_dry_run_leaves_the_active_manifest_untouched`
+- `tests/test_sources.py::test_catalog_points_to_version_manifests`
+
+The 13 unchanged skips comprise 11 local-index tests, one missing-Sigma-source
+test and one symlink-privilege test. Three unchanged Chroma embedding
+configuration deprecation warnings remain. No new failing test or skip was
+observed. No results from S4-12 were used in this comparison.
+
+These checks validate the harness, not model latency. The required
+five-scenario real measurement remains blocked by S4-07 and the local
+runtime/index/corpus/batch-adapter prerequisites above. CI results must be
+checked separately on this PR; no green CI result is claimed here.
