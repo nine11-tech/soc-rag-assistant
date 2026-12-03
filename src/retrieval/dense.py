@@ -19,7 +19,7 @@ never executed, interpreted as an instruction, or used to build a citation.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -66,6 +66,11 @@ class ActiveIndex:
     vector_count: int
     distance: str
     attack_version: str | None
+    attack_sha256: str | None = None
+    status: str | None = None
+    smoke_passed: object = None
+    sigma_content: object = None
+    sigma_source: Mapping[str, object] | None = None
 
     @property
     def chroma_dir(self) -> Path:
@@ -134,7 +139,7 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
             f"the active pointer {index_version!r}"
         )
     status = manifest.get("status")
-    if status not in ACTIVE_STATUSES:
+    if not isinstance(status, str) or status not in ACTIVE_STATUSES:
         raise DenseRetrievalError(
             f"Index manifest status {status!r} is not an allowed active status "
             f"({', '.join(sorted(ACTIVE_STATUSES))})"
@@ -186,12 +191,13 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
         )
 
     sources = manifest.get("sources")
-    attack_version: str | None = None
-    if isinstance(sources, dict):
-        attack_source = sources.get("mitre_attack_enterprise")
-        if isinstance(attack_source, dict):
-            value = attack_source.get("source_version")
-            attack_version = str(value) if isinstance(value, str) and value else None
+    attack_source = sources.get("mitre_attack_enterprise") if isinstance(sources, dict) else None
+    sigma_source = sources.get("sigmahq_sigma") if isinstance(sources, dict) else None
+    if not isinstance(attack_source, dict):
+        attack_source = {}
+    attack_version = attack_source.get("source_version")
+    attack_sha256 = attack_source.get("source_sha256")
+    smoke = manifest.get("smoke_tests")
     return ActiveIndex(
         index_version=index_version,
         index_dir=index_dir,
@@ -201,7 +207,12 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
         embedding_dimension=dimension,
         vector_count=vector_count,
         distance=distance,
-        attack_version=attack_version,
+        attack_version=(attack_version or None) if isinstance(attack_version, str) else None,
+        attack_sha256=attack_sha256 if isinstance(attack_sha256, str) else None,
+        status=status,
+        smoke_passed=smoke.get("passed") if isinstance(smoke, dict) else None,
+        sigma_content=manifest.get("sigma_content"),
+        sigma_source=sigma_source if isinstance(sigma_source, dict) else None,
     )
 
 
@@ -382,9 +393,12 @@ class DenseRetriever(Retriever):
         active_path: Path = paths.ACTIVE_INDEX,
         *,
         embedder: Embedder | None = None,
+        validate_active: Callable[[ActiveIndex], None] | None = None,
     ) -> DenseRetriever:
-        """Open the index named by ACTIVE.json with the embedding model it was built with."""
+        """Select the index, optionally validate that selection, and open its collection."""
         active = load_active_index(active_path)
+        if validate_active is not None:
+            validate_active(active)
         model = embedder or MiniLmEmbedder()
         if model.model_id != active.embedding_model:
             raise DenseRetrievalError(
@@ -424,6 +438,10 @@ class DenseRetriever(Retriever):
             index_version=active.index_version,
             attack_version=active.attack_version,
         )
+
+    def fits_embedding(self, query_text: str) -> bool:
+        """Check the token budget with the encoder used for retrieval."""
+        return self._embedder.count_tokens(query_text) <= self._embedder.max_tokens
 
     def search(
         self,

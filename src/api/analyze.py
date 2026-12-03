@@ -61,7 +61,7 @@ class SearchContext:
 
 
 class GroundedAnalysis:
-    """Dependency-injected analysis; there is no production constructor or fallback."""
+    """Grounded analysis over explicitly supplied dependencies."""
 
     def __init__(
         self,
@@ -73,6 +73,7 @@ class GroundedAnalysis:
         fits_embedding: Callable[[str], bool],
         timeout_seconds: float,
         concurrency: int = 1,
+        evidence_limitations: Sequence[BilingualText] = (),
     ) -> None:
         if not math.isfinite(timeout_seconds) or timeout_seconds <= 0 or concurrency < 1:
             raise ValueError("Invalid analysis limits")
@@ -82,6 +83,7 @@ class GroundedAnalysis:
         self.check_provenance = check_provenance
         # Must use the actual encoder/tokenizer limit (including special tokens).
         self.fits_embedding = fits_embedding
+        self.evidence_limitations = tuple(evidence_limitations)
         self.timeout_seconds = timeout_seconds
         self.slots = asyncio.BoundedSemaphore(concurrency)
 
@@ -152,6 +154,9 @@ class GroundedAnalysis:
                             en=f"Present fields omitted from the search query: {fields}.",
                         )
                     )
+                report.missing_evidence.extend(
+                    limitation.model_copy() for limitation in self.evidence_limitations
+                )
                 if self.check_provenance(
                     report, alert=request.alert, references=context.references
                 ):
