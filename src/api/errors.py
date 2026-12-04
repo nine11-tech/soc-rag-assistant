@@ -35,6 +35,16 @@ ERRORS = {
         "Le type de contenu doit être application/json.",
         "The content type must be application/json.",
     ),
+    "analysis_busy": (
+        503,
+        "Une autre requête utilise la capacité d'analyse.",
+        "Another request is using the analysis capacity.",
+    ),
+    "analysis_unavailable": (
+        503,
+        "Le service d'analyse est temporairement indisponible.",
+        "The analysis service is temporarily unavailable.",
+    ),
     "timeout": (
         504,
         "L'analyse a pris trop de temps et a été interrompue.",

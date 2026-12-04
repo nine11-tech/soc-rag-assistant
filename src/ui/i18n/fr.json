@@ -52,6 +52,8 @@
   "error_invalid_alert": "Requête refusée : le format n'est pas celui attendu (structure, langue, longueur ou profondeur).",
   "error_payload_too_large": "Requête trop volumineuse : elle n'a pas été analysée.",
   "error_unsupported_media_type": "Requête refusée : le contenu doit être du JSON.",
+  "error_analysis_busy": "Une autre requête utilise la capacité d'analyse.",
+  "error_analysis_unavailable": "Le service d'analyse est temporairement indisponible.",
   "error_timeout": "L'analyse a pris trop de temps et a été interrompue. Réessayez.",
   "error_internal_error": "Erreur interne de l'API. Les détails sont dans le journal du serveur.",
   "error_not_found": "Route de l'API introuvable.",

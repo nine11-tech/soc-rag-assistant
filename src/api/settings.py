@@ -8,10 +8,49 @@ The rest of the API always calls get_settings() when it needs a limit
 changes the limits, for example in tests.
 """
 
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
+
+from generation.provider import ProviderError, ProviderSettings
+from generation.provider import load_settings as load_provider_settings
+from knowledge_base.paths import MITRE_SOURCE_MANIFEST
+
+
+@dataclass(frozen=True)
+class RealAnalysisSettings:
+    index_root: Path
+    corpus_manifest: Path
+    embedding_cache: Path
+    provider: ProviderSettings
+    timeout_seconds: float = 330.0
+    readiness_timeout_seconds: float = 5.0
+    context_tokens: int = 8192
+
+    def __post_init__(self) -> None:
+        if any(
+            not isinstance(path, Path) or "\0" in str(path)
+            for path in (self.index_root, self.corpus_manifest, self.embedding_cache)
+        ):
+            raise ValueError("Invalid real analysis asset paths")
+        if self.provider.provider != "llama_cpp":
+            raise ValueError("Real analysis requires the llama_cpp provider")
+        if (
+            isinstance(self.timeout_seconds, bool)
+            or not math.isfinite(self.timeout_seconds)
+            or self.timeout_seconds <= self.provider.timeout_seconds
+            or isinstance(self.readiness_timeout_seconds, bool)
+            or not math.isfinite(self.readiness_timeout_seconds)
+            or not 0 < self.readiness_timeout_seconds <= self.timeout_seconds
+        ):
+            raise ValueError("Invalid real analysis deadlines")
+        if type(self.context_tokens) is not int or (
+            self.context_tokens <= self.provider.max_output_tokens
+        ):
+            raise ValueError("Real analysis context must exceed the provider output limit")
 
 
 @dataclass(frozen=True)
@@ -22,6 +61,8 @@ class Settings:
     max_query_chars: int = 1000  # length of a /retrieve query (and of a query built from an alert)
     max_json_depth: int = 20  # nesting levels of a request body
     analyze_timeout_seconds: float = 30.0  # time allowed for the pipeline / chat engine / retriever
+    analysis_mode: Literal["fake", "real"] = "fake"
+    real_analysis: RealAnalysisSettings | None = None
 
 
 # Environment variable -> Settings field, and the type of its value.
@@ -35,6 +76,42 @@ ENV_VARIABLES = {
 }
 
 
+def _load_real_analysis(env: Mapping[str, str]) -> RealAnalysisSettings:
+    def required_path(name: str) -> Path:
+        value = env.get(name, "")
+        if not value.strip() or "\0" in value:
+            raise ValueError(f"{name} must specify a path")
+        return Path(value)
+
+    try:
+        provider = load_provider_settings(
+            {"LLM_PROVIDER": "llama_cpp", "LLM_TIMEOUT_SECONDS": "300", **env}
+        )
+    except ProviderError:
+        raise ValueError("Invalid local LLM configuration for real analysis") from None
+
+    try:
+        timeout = float(env.get("REAL_ANALYZE_TIMEOUT_SECONDS", "330"))
+        readiness_timeout = float(env.get("REAL_READINESS_TIMEOUT_SECONDS", "5"))
+        context_tokens = int(env.get("REAL_CONTEXT_TOKENS", "8192"))
+    except ValueError:
+        raise ValueError("Invalid real analysis numeric settings") from None
+
+    return RealAnalysisSettings(
+        index_root=required_path("REAL_INDEX_ROOT"),
+        corpus_manifest=(
+            required_path("REAL_CORPUS_MANIFEST")
+            if "REAL_CORPUS_MANIFEST" in env
+            else MITRE_SOURCE_MANIFEST
+        ),
+        embedding_cache=required_path("REAL_EMBEDDING_CACHE"),
+        provider=provider,
+        timeout_seconds=timeout,
+        readiness_timeout_seconds=readiness_timeout,
+        context_tokens=context_tokens,
+    )
+
+
 def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     """Build the settings from the environment (or from a given dict).
 
@@ -42,6 +119,9 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     instead of silently using a wrong limit.
     """
     env: Mapping[str, str] = os.environ if environ is None else environ
+    mode = env.get("ANALYSIS_MODE", "fake")
+    if mode != "fake" and mode != "real":
+        raise ValueError("ANALYSIS_MODE must be fake or real")
     values: dict[str, Any] = {}
     for name, (field, cast) in ENV_VARIABLES.items():
         raw = env.get(name)
@@ -50,10 +130,12 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         try:
             value = cast(raw.strip())
         except ValueError:
-            raise ValueError(f"{name} must be a number, got {raw!r}") from None
-        if value <= 0:
-            raise ValueError(f"{name} must be greater than 0, got {raw!r}")
+            raise ValueError(f"{name} must be a number") from None
+        if value <= 0 or (isinstance(value, float) and not math.isfinite(value)):
+            raise ValueError(f"{name} must be finite and greater than 0")
         values[field] = value
+    if mode == "real":
+        return Settings(analysis_mode="real", real_analysis=_load_real_analysis(env), **values)
     return Settings(**values)
 
 

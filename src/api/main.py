@@ -10,11 +10,14 @@ waits for an analyst (requires_analyst_approval is always True).
 
 import asyncio
 import functools
-from collections.abc import Callable
+import os
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any, TypeVar
 
 from fastapi import FastAPI, Request
 
+from generation.prompts import PROMPT_VERSION
 from observability import Trace
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
@@ -23,13 +26,15 @@ from .chat import get_chat_engine
 from .errors import ApiError, ApiTimeoutError, register_error_handlers
 from .limits import RequestLimitsMiddleware
 from .pipeline import get_pipeline
-from .retriever import build_query_from_alert, get_retriever
+from .real_runtime import RealRuntime, RealRuntimeError, initialize_real_runtime
+from .retriever import FakeRetriever, Retriever, build_query_from_alert, get_retriever
 from .schemas import (
     AnalyzeRequest,
     ChatRequest,
     ChatResponse,
     IncidentReport,
     PipelineVersion,
+    RealPipelineVersion,
     RetrieveRequest,
     RetrieveResponse,
     RetrieveResult,
@@ -37,10 +42,44 @@ from .schemas import (
 from .settings import get_settings
 from .triage_orchestrator import triage
 
+# The deterministic engines are also used by clients that call the ASGI app
+# without a lifespan. Dense retrieval is selected only after the mode is known.
+pipeline = get_pipeline()
+chat_engine = get_chat_engine()
+retriever = FakeRetriever()
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    runtime = None
+    name = os.getenv("RETRIEVER", "fake").strip().lower()
+    if name not in ("fake", "dense"):
+        raise RuntimeError("Invalid RETRIEVER configuration")
+    try:
+        if settings.analysis_mode == "real":
+            runtime = await initialize_real_runtime(settings)
+        selected: Retriever = retriever
+        if name == "dense":
+            selected = get_retriever() if runtime is None else runtime.analysis.retriever
+    except RealRuntimeError:
+        raise
+    except Exception:
+        raise RuntimeError("Cannot initialize the API runtime") from None
+    application.state.real_runtime = runtime
+    application.state.retriever = selected
+    try:
+        yield
+    finally:
+        del application.state.real_runtime
+        del application.state.retriever
+
+
 app = FastAPI(
     title="SOC Assistant API",
     version="0.1.0",
-    description="Mock-first API skeleton. Reports are fake examples, not real analysis.",
+    description="SOC triage API with deterministic fake mode and opt-in grounded analysis.",
+    lifespan=lifespan,
 )
 
 # Size / content type / depth checks before parsing (limits.py), and one
@@ -48,11 +87,14 @@ app = FastAPI(
 app.add_middleware(RequestLimitsMiddleware)
 register_error_handlers(app)
 
-# The engines are chosen once, when the app starts
-# (PIPELINE=fake and RETRIEVER=fake by default).
-pipeline = get_pipeline()
-chat_engine = get_chat_engine()
-retriever = get_retriever()
+
+def get_real_runtime(request: Request) -> RealRuntime | None:
+    if hasattr(request.app.state, "real_runtime"):
+        runtime: RealRuntime | None = request.app.state.real_runtime
+        return runtime
+    if get_settings().analysis_mode == "real":
+        raise ApiError("analysis_unavailable")
+    return None
 
 
 def flat_evidence_text(alert: dict[str, Any]) -> str:
@@ -95,10 +137,26 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/version", response_model=PipelineVersion)
-def version() -> PipelineVersion:
-    """Which model / prompt / corpus versions the current pipeline uses."""
-    return pipeline.version
+@app.get(
+    "/version",
+    response_model=RealPipelineVersion | PipelineVersion,
+    response_model_exclude_none=True,
+)
+def version(connection: Request) -> RealPipelineVersion | PipelineVersion:
+    runtime = get_real_runtime(connection)
+    if runtime is None:
+        return pipeline.version
+    return RealPipelineVersion(
+        model_alias=runtime.model_alias,
+        prompt_version=PROMPT_VERSION,
+        corpus_version=runtime.analysis.corpus.version,
+        index_version=runtime.analysis.retriever.corpus_version,
+        index_status=runtime.index_status,
+        retrieval_backend=(
+            "dense" if connection.app.state.retriever is runtime.analysis.retriever else "fake"
+        ),
+        sigma_coverage=runtime.sigma_coverage,
+    )
 
 
 def get_analysis_service() -> AnalysisService:
@@ -113,9 +171,21 @@ async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentRepor
     type), then FastAPI validates it with AnalyzeRequest: an invalid request
     gets an error and never reaches the pipeline. The alert is only data.
     """
-    trace = Trace(pipeline.version.model_dump())
+    trace = Trace({})
     with trace.stage("analyze"):
-        report = await analyze_connected(get_analysis_service().analyze(request), connection)
+        runtime = get_real_runtime(connection)
+        if runtime is None:
+            work = get_analysis_service().analyze(request)
+        else:
+            trace.set_versions(
+                {
+                    "analysis_mode": "real",
+                    "index_version": runtime.analysis.retriever.corpus_version,
+                }
+            )
+            work = runtime.analysis.analyze(request, real=True)
+        report = await analyze_connected(work, connection)
+        trace.set_versions(report.pipeline_version.model_dump())
         trace.set_references([(item.type, item.id, item.version) for item in report.sources])
         return report
 
@@ -137,7 +207,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
     response_model=RetrieveResponse,
     response_model_exclude_unset=True,
 )
-async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
+async def retrieve(request: RetrieveRequest, connection: Request) -> RetrieveResponse:
     """Search the knowledge base (ATT&CK + Sigma) for a text or an alert.
 
     Same checks as /analyze (size, depth, content type, timeout, one error
@@ -147,8 +217,25 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     through the flat query builder. Results are related documents, not proof:
     a Sigma rule found here is never a detection.
     """
+    runtime = get_real_runtime(connection)
+    selected: Retriever | None = getattr(connection.app.state, "retriever", None)
+    if selected is None:
+        if os.getenv("RETRIEVER", "fake").strip().lower() == "dense":
+            raise ApiError("analysis_unavailable")
+        selected = retriever
+
+    async def search(function: Callable[[], T]) -> T:
+        if runtime is None or selected is not runtime.analysis.retriever:
+            return await run_with_timeout(function)
+        return await analyze_connected(
+            runtime.analysis.retrieve_shared(
+                function, timeout_seconds=get_settings().analyze_timeout_seconds
+            ),
+            connection,
+        )
+
     trace = Trace(
-        {"corpus_version": retriever.corpus_version, "attack_version": retriever.attack_version}
+        {"corpus_version": selected.corpus_version, "attack_version": selected.attack_version}
     )
     results: list[RetrieveResult]
     omitted_artifacts: list[str] = []
@@ -170,12 +257,12 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     with trace.stage("retrieval"):
         if use_triage:
             assert request.alert is not None
-            triaged = await run_with_timeout(
+            triaged = await search(
                 functools.partial(
                     triage,
                     request.alert,
                     "normalized",
-                    retriever,
+                    selected,
                     top_k=request.top_k,
                     sources=request.sources,
                 )
@@ -186,17 +273,19 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
         elif not query_text.strip():
             results, evidence = apply_evidence_gate(
                 [],
-                retriever.score_semantics,
+                selected.score_semantics,
                 evidence_text=evidence_text,
                 allow_attack_identifiers=request.query is not None,
             )
         else:
-            retrieved = await run_with_timeout(
-                retriever.retrieve, query_text, request.top_k, request.sources
+            retrieved = await search(
+                functools.partial(
+                    selected.retrieve, query_text, request.top_k, list(request.sources)
+                )
             )
             results, evidence = apply_evidence_gate(
                 retrieved,
-                retriever.score_semantics,
+                selected.score_semantics,
                 evidence_text=evidence_text,
                 # Only an explicit analyst text query may use an ATT&CK id as
                 # a lookup; ids inside alert telemetry are untrusted data.
@@ -205,8 +294,8 @@ async def retrieve(request: RetrieveRequest) -> RetrieveResponse:
         trace.set_references([(item.type, item.id, item.version) for item in results])
     response: dict[str, Any] = {
         "query_used": query_text,
-        "corpus_version": retriever.corpus_version,
-        "attack_version": retriever.attack_version,
+        "corpus_version": selected.corpus_version,
+        "attack_version": selected.attack_version,
         "results": results,
         "omitted_artifacts": omitted_artifacts,
     }

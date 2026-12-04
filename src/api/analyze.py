@@ -1,14 +1,14 @@
-"""Async analysis orchestration. Only the synchronous pipeline adapter is selected by the API."""
+"""Async analysis orchestration and admission for the shared real backend."""
 
 import asyncio
 import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from starlette.requests import Request
 
-from generation.provider import LLMProvider, ProviderError
+from generation.provider import GenerationResult, LLMProvider, OutputT, ProviderError
 from generation.report import CorpusRegistry, ReportGenerationError, generate_report
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
@@ -42,6 +42,38 @@ class FakeAnalysisAdapter:
             )
 
 
+class _RealProvider:
+    """Latch unresolved inference for the lifetime of this analysis service."""
+
+    def __init__(self, provider: LLMProvider) -> None:
+        self.provider = provider
+        self.unresolved = False
+
+    async def generate(
+        self, *, system_prompt: str, data: Mapping[str, Any], output_model: type[OutputT]
+    ) -> GenerationResult[OutputT]:
+        try:
+            return await self.provider.generate(
+                system_prompt=system_prompt, data=data, output_model=output_model
+            )
+        except ProviderError as exc:
+            # These outcomes do not establish that the backend has finished the request.
+            if exc.code in {
+                "timeout",
+                "unavailable",
+                "request_rejected",
+                "invalid_response",
+                "response_too_large",
+            }:
+                self.unresolved = True
+            if exc.code == "unavailable":
+                raise ApiError("analysis_unavailable") from None
+            raise
+        except (asyncio.CancelledError, Exception):
+            self.unresolved = True
+            raise
+
+
 class ProvenanceChecker(Protocol):
     def __call__(
         self,
@@ -58,6 +90,9 @@ class SearchContext:
     decision: EvidenceDecision | None
     missing: tuple[str, ...]
     omitted: tuple[str, ...]
+
+
+T = TypeVar("T")
 
 
 class GroundedAnalysis:
@@ -79,6 +114,7 @@ class GroundedAnalysis:
             raise ValueError("Invalid analysis limits")
         self.retriever = retriever
         self.provider = provider
+        self._real_provider = _RealProvider(provider)
         self.corpus = corpus
         self.check_provenance = check_provenance
         # Must use the actual encoder/tokenizer limit (including special tokens).
@@ -113,25 +149,32 @@ class GroundedAnalysis:
         )
         return SearchContext(selected, decision, (), omitted)
 
-    async def analyze(self, request: AnalyzeRequest) -> IncidentReport:
+    async def _admit(self, *, real: bool) -> None:
         # Immediate admission bounds both running and queued work. One instance per event loop.
         if self.slots.locked():
+            if real:
+                raise ApiError("analysis_busy")
             raise ApiTimeoutError()
         await self.slots.acquire()
+
+    async def analyze(self, request: AnalyzeRequest, *, real: bool = False) -> IncidentReport:
+        if real and self._real_provider.unresolved:
+            raise ApiError("analysis_unavailable")
+        await self._admit(real=real)
         loop = asyncio.get_running_loop()
         worker: asyncio.Future[SearchContext] | None = None
         deadline = loop.time() + self.timeout_seconds
         try:
             async with asyncio.timeout_at(deadline):
                 worker = loop.run_in_executor(None, self._search, request)
-                context = await asyncio.shield(worker)
+                context = await self._await_search(worker, real=real)
                 if loop.time() >= deadline:
                     raise ApiTimeoutError()
                 if context.decision is None:
                     raise ApiError("internal_error")
                 report = await generate_report(
                     request.alert,
-                    provider=self.provider,
+                    provider=self._real_provider if real else self.provider,
                     corpus=self.corpus,
                     references=context.references,
                     known_gaps=context.missing,
@@ -165,27 +208,58 @@ class GroundedAnalysis:
                     raise ApiTimeoutError()
                 return report
         finally:
-            if worker is not None and not worker.done():
-                worker.add_done_callback(self._release_worker)
-            else:
-                if worker is not None and not worker.cancelled():
-                    worker.exception()
-                self.slots.release()
+            self._finish_search(worker)
 
-    def _release_worker(self, worker: asyncio.Future[SearchContext]) -> None:
+    async def retrieve_shared(self, work: Callable[[], T], *, timeout_seconds: float) -> T:
+        """Use the analysis capacity for the same dense backend on /retrieve."""
+        await self._admit(real=True)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_seconds
+        worker: asyncio.Future[T] | None = None
+        try:
+            async with asyncio.timeout_at(deadline):
+                worker = loop.run_in_executor(None, work)
+                result = await self._await_search(worker, real=True)
+                if loop.time() >= deadline:
+                    raise ApiTimeoutError()
+                return result
+        finally:
+            self._finish_search(worker)
+
+    async def _await_search(self, worker: asyncio.Future[T], *, real: bool) -> T:
+        try:
+            return await asyncio.shield(worker)
+        except TimeoutError:
+            raise
+        except Exception:
+            if real:
+                raise ApiError("analysis_unavailable") from None
+            raise
+
+    def _finish_search(self, worker: asyncio.Future[Any] | None) -> None:
+        if worker is not None and not worker.done():
+            worker.add_done_callback(self._release_worker)
+        elif worker is not None:
+            self._release_worker(worker)
+        else:
+            self.slots.release()
+
+    def _release_worker(self, worker: asyncio.Future[Any]) -> None:
         if not worker.cancelled():
             worker.exception()  # Consume a late backend failure without logging its contents.
         self.slots.release()
 
 
-async def analyze_connected(work: Awaitable[IncidentReport], connection: Request) -> IncidentReport:
+async def analyze_connected(work: Awaitable[T], connection: Request) -> T:
     """The body is consumed. Actively watch the remaining ASGI stream for disconnect."""
+
+    analysis = asyncio.ensure_future(work)
 
     async def disconnected() -> None:
         while (await connection.receive())["type"] != "http.disconnect":
             pass
+        analysis.cancel()
 
-    analysis = asyncio.ensure_future(work)
     watcher = asyncio.create_task(disconnected())
     try:
         done, _ = await asyncio.wait((analysis, watcher), return_when=asyncio.FIRST_COMPLETED)

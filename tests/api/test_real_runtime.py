@@ -1,0 +1,705 @@
+"""Offline startup regressions for the opt-in analysis runtime."""
+
+import asyncio
+import json
+from collections.abc import Callable
+from pathlib import Path
+from shutil import copytree
+from typing import Any
+
+import httpx
+import numpy as np
+import pytest
+from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+from fastapi.testclient import TestClient
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
+
+from api import main, real_runtime
+from api.errors import error_body
+from api.real_runtime import RealRuntimeError, check_provider_readiness, initialize_real_runtime
+from api.settings import Settings, load_settings
+from generation.prompts import PROMPT_VERSION
+from generation.provider import LlamaCppProvider, ProviderError
+from guardrails.mitre_ids import TechniqueValidator
+from guardrails.provenance import check_report_provenance
+from knowledge_base import paths
+from knowledge_base.indexing.embeddings import EmbeddingError, MiniLmEmbedder
+from retrieval.dense import DenseRetrievalError, load_active_index
+from tests.api.test_analysis_wiring import OfflineWiring, RecordingEmbedder
+from tests.api.test_analyze import expected_input_hash
+from tests.generation.test_report import ALERT
+
+
+def real_env(root: Path) -> dict[str, str]:
+    return {
+        "ANALYSIS_MODE": "real",
+        "REAL_INDEX_ROOT": str(root / "runtime"),
+        "REAL_EMBEDDING_CACHE": str(root / "cache"),
+        "LLM_MODEL": "test-model",
+    }
+
+
+def test_default_fake_ignores_real_settings() -> None:
+    assert load_settings({}) == Settings()
+    assert (
+        load_settings({"PIPELINE": "real", "REAL_INDEX_ROOT": "", "LLM_TIMEOUT_SECONDS": "nan"})
+        == Settings()
+    )
+    with pytest.raises(RealRuntimeError, match="invalid_configuration"):
+        asyncio.run(initialize_real_runtime(Settings()))
+
+
+def test_explicit_real_configuration_preserves_legacy_limits(tmp_path: Path) -> None:
+    loaded = load_settings({**real_env(tmp_path), "PIPELINE": "fake"})
+    assert loaded.analysis_mode == "real"
+    assert loaded.analyze_timeout_seconds == 30
+    real = loaded.real_analysis
+    assert real is not None
+    assert real.index_root == tmp_path / "runtime"
+    assert real.corpus_manifest == paths.MITRE_SOURCE_MANIFEST
+    assert real.embedding_cache == tmp_path / "cache"
+    assert real.timeout_seconds == 330 and real.readiness_timeout_seconds == 5
+    assert real.context_tokens == 8192 and real.provider.max_output_tokens == 2048
+    assert real.provider.provider == "llama_cpp" and real.provider.timeout_seconds == 300
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"ANALYSIS_MODE": "auto"},
+        {"REAL_INDEX_ROOT": ""},
+        {"REAL_EMBEDDING_CACHE": ""},
+        {"REAL_CORPUS_MANIFEST": " "},
+        {"REAL_ANALYZE_TIMEOUT_SECONDS": "nan"},
+        {"REAL_ANALYZE_TIMEOUT_SECONDS": "inf"},
+        {"REAL_ANALYZE_TIMEOUT_SECONDS": "300"},
+        {"REAL_READINESS_TIMEOUT_SECONDS": "inf"},
+        {"REAL_READINESS_TIMEOUT_SECONDS": "0"},
+        {"REAL_READINESS_TIMEOUT_SECONDS": "331"},
+        {"REAL_CONTEXT_TOKENS": "2048"},
+        {"REAL_CONTEXT_TOKENS": "8192.1"},
+        {"LLM_PROVIDER": "disabled"},
+        {"LLM_TIMEOUT_SECONDS": "301"},
+        {"LLM_TIMEOUT_SECONDS": "nan"},
+        {"LLM_MAX_OUTPUT_TOKENS": "8192"},
+        {"LLM_BASE_URL": "http://sensitive:credential@127.0.0.1/v1"},
+    ],
+)
+def test_invalid_real_settings(tmp_path: Path, override: dict[str, str]) -> None:
+    with pytest.raises(ValueError) as failure:
+        load_settings({**real_env(tmp_path), **override})
+    assert "sensitive" not in str(failure.value)
+
+
+def provider_transport(model: str = "test-model") -> httpx.MockTransport:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        assert request.url.path == "/v1/models"
+        return httpx.Response(200, json={"data": [{"id": model}]})
+
+    return httpx.MockTransport(respond)
+
+
+class RuntimeFixture:
+    def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        canonical = root / "canonical"
+        canonical.mkdir()
+        self.wiring = OfflineWiring(canonical, monkeypatch)
+        manifest = self.wiring.manifest
+        manifest["built_at_utc"] = "2026-11-01T00:00:00+00:00"
+        manifest["chunks"] = {"sha256": "a" * 64}
+        manifest["vector_store"].update(
+            backend="chromadb", persistence_path=str(self.wiring.index_dir / "chroma")
+        )
+        self.wiring.write_index_manifest()
+        pointer = {
+            "index_version": "selected",
+            "collection": "collection",
+            "status": manifest["status"],
+            "built_at_utc": manifest["built_at_utc"],
+            "index_dir": str(self.wiring.index_dir),
+        }
+        self.wiring.active_path.write_text(json.dumps(pointer), encoding="utf-8")
+        chroma = self.wiring.index_dir / "chroma"
+        chroma.mkdir()
+        (chroma / "chroma.sqlite3").write_bytes(b"test stub")
+        self.runtime = root / "runtime"
+        self.runtime.mkdir()
+        copytree(self.wiring.index_dir, self.runtime / "selected")
+        self.active_path = self.runtime / "ACTIVE.json"
+        self.active_path.write_text(json.dumps(pointer), encoding="utf-8")
+        self.manifest_path = self.runtime / "selected" / "manifest.json"
+        self.settings = load_settings(
+            {**real_env(root), "REAL_CORPUS_MANIFEST": str(self.wiring.corpus_manifest)}
+        )
+        monkeypatch.setattr(paths, "INDEX", canonical)
+        monkeypatch.setattr(paths, "ACTIVE_INDEX", self.wiring.active_path)
+
+    def change_manifest(self, transform: Callable[[dict[str, Any]], None]) -> None:
+        manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        transform(manifest)
+        self.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    def change_pointer(self, **updates: str) -> None:
+        pointer = json.loads(self.active_path.read_text(encoding="utf-8"))
+        self.active_path.write_text(json.dumps({**pointer, **updates}), encoding="utf-8")
+
+    def configure_build_status(self, status: str, smoke: bool) -> None:
+        self.change_manifest(
+            lambda manifest: manifest.update(status=status, smoke_tests={"passed": smoke})
+        )
+        self.change_pointer(status=status)
+        self.wiring.manifest_path.write_bytes(self.manifest_path.read_bytes())
+        self.wiring.active_path.write_bytes(self.active_path.read_bytes())
+
+
+@pytest.fixture
+def prepared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RuntimeFixture:
+    return RuntimeFixture(tmp_path, monkeypatch)
+
+
+def test_runtime_reuses_initialized_dependencies(
+    prepared: RuntimeFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A prepared copy may retain the builder's location labels or relocate them.
+    prepared.change_pointer(index_dir="selected")
+    prepared.change_manifest(
+        lambda manifest: manifest["vector_store"].update(persistence_path="selected/chroma")
+    )
+    calls: list[Path] = []
+
+    def embedder(*, offline_cache: Path) -> RecordingEmbedder:
+        calls.append(offline_cache)
+        return prepared.wiring.embedder
+
+    monkeypatch.setattr(real_runtime, "MiniLmEmbedder", embedder)
+    runtime = asyncio.run(
+        initialize_real_runtime(prepared.settings, transport=provider_transport())
+    )
+    real = prepared.settings.real_analysis
+    assert real is not None
+    assert calls == [real.embedding_cache]
+    assert prepared.wiring.opened == [(prepared.runtime / "selected" / "chroma", "collection")]
+    assert isinstance(runtime.analysis.corpus, TechniqueValidator)
+    assert runtime.analysis.check_provenance is check_report_provenance
+    assert isinstance(runtime.analysis.provider, LlamaCppProvider)
+    assert runtime.analysis.provider.settings is real.provider
+    assert runtime.analysis.timeout_seconds == real.timeout_seconds
+    assert runtime.model_alias == "test-model"
+    assert runtime.analysis.fits_embedding("powershell")
+    rows = runtime.analysis.retriever.retrieve("powershell", 1, ["attack"])
+    assert rows[0].id == "T1059.001"
+    assert prepared.wiring.embedder.texts == prepared.wiring.embedder.measured == ["powershell"]
+
+
+def test_api_lifespan_initializes_once_and_reuses_real_dependencies(
+    prepared: RuntimeFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepared.configure_build_status("active_partial", True)
+    prepared.change_manifest(
+        lambda manifest: manifest["sigma_content"].update(status="partial", full_count=2)
+    )
+    prepared.wiring.manifest_path.write_bytes(prepared.manifest_path.read_bytes())
+    monkeypatch.setattr(main, "get_settings", lambda: prepared.settings)
+    monkeypatch.setenv("RETRIEVER", "dense")
+    monkeypatch.setattr(real_runtime, "MiniLmEmbedder", lambda **_: prepared.wiring.embedder)
+    probes: list[str] = []
+    completions: list[dict[str, Any]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        probes.append(request.url.path)
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "test-model"}]})
+        assert request.method == "POST" and request.url.path == "/v1/chat/completions"
+        completions.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "model": "test-model",
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(prepared.wiring.provider.output),
+                        },
+                    }
+                ],
+            },
+        )
+
+    async def start(settings: Settings) -> real_runtime.RealRuntime:
+        return await initialize_real_runtime(settings, transport=httpx.MockTransport(respond))
+
+    monkeypatch.setattr(main, "initialize_real_runtime", start)
+    with TestClient(main.app) as client:
+        assert client.get("/health").json() == {"status": "ok"}
+        assert client.get("/version").json() == {
+            "analysis_mode": "real",
+            "model_alias": "test-model",
+            "prompt_version": PROMPT_VERSION,
+            "corpus_version": "20.0",
+            "index_version": "selected",
+            "index_status": "active_partial",
+            "retrieval_backend": "dense",
+            "chat_mode": "deterministic",
+            "sigma_coverage": {
+                "fr": "Couverture Sigma partielle. L'index contient le contenu complet de "
+                "2 règles sur 5.",
+                "en": "Partial Sigma coverage. The index contains complete content for "
+                "2 of 5 rules.",
+            },
+        }
+        refs = client.post("/retrieve", json={"query": "powershell"})
+        assert refs.status_code == 200 and refs.json()["corpus_version"] == "selected"
+        response = client.post("/analyze", json={"source": "json", "alert": ALERT})
+        assert response.status_code == 200
+        report = response.json()
+        assert report["input_hash"] == expected_input_hash(ALERT)
+        assert report["pipeline_version"] == {
+            "model": "test-model",
+            "prompt_version": PROMPT_VERSION,
+            "corpus_version": "20.0",
+        }
+        assert report["sources"][0]["id"] == "T1059.001"
+        assert all(item["requires_analyst_approval"] for item in report["recommendations"])
+        for alert in ({}, {"DestinationHostname": "powershell"}):
+            weak = client.post("/analyze", json={"source": "json", "alert": alert})
+            assert weak.status_code == 200
+            assert weak.json()["abstained"] and weak.json()["sources"] == []
+            assert weak.json()["pipeline_version"]["model"] == "none-deterministic"
+        question = {
+            "conversation_id": "test",
+            "report": report,
+            "question": "Quel est le résumé ?",
+            "language": "fr",
+        }
+        chat = client.post("/chat", json=question)
+        assert chat.status_code == 200
+        assert client.post("/chat", json=question).json() == chat.json()
+    assert probes == ["/health", "/v1/models", "/v1/chat/completions"]
+    assert len(completions) == 1
+    assert len(prepared.wiring.opened) == 1
+    assert not hasattr(main.app.state, "real_runtime")
+
+
+def test_real_api_startup_fails_closed_without_exposing_details(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(main, "get_settings", lambda: Settings(analysis_mode="real"))
+
+    async def fail(_: Settings) -> real_runtime.RealRuntime:
+        raise RuntimeError("sensitive backend credentials")
+
+    monkeypatch.setattr(main, "initialize_real_runtime", fail)
+    with (
+        pytest.raises(RuntimeError, match=r"^Cannot initialize the API runtime$") as failure,
+        TestClient(main.app),
+    ):
+        pytest.fail("real startup unexpectedly succeeded")
+    assert failure.value.__suppress_context__
+    assert "sensitive backend credentials" not in caplog.text
+    response = TestClient(main.app).post("/analyze", json={"source": "json", "alert": ALERT})
+    assert response.status_code == 503
+    assert response.json() == error_body("analysis_unavailable")
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code", "blocked"),
+    [
+        ("inactive", 500, "internal_error", False),
+        ("provenance", 500, "internal_error", False),
+        ("truncated", 500, "internal_error", False),
+        ("invalid_request", 500, "internal_error", False),
+        ("request_too_large", 500, "internal_error", False),
+        ("transport", 503, "analysis_unavailable", True),
+        ("timeout", 504, "timeout", True),
+    ],
+)
+def test_real_route_rejects_invalid_or_ambiguous_results(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    status: int,
+    code: str,
+    blocked: bool,
+) -> None:
+    wiring = OfflineWiring(tmp_path, monkeypatch)
+    valid = wiring.provider.output
+    if failure == "inactive":
+        valid["hypotheses"][0]["mitre_id"] = "T1105"
+    elif failure == "provenance":
+        valid["observed_facts"].append(valid["observed_facts"][0])
+    elif failure == "truncated":
+        wiring.provider.output = ProviderError("output_truncated")
+    elif failure == "invalid_request":
+        wiring.provider.output = ProviderError("invalid_request")
+    elif failure == "request_too_large":
+        wiring.provider.output = ProviderError("request_too_large")
+    elif failure == "transport":
+        wiring.provider.output = ProviderError("unavailable")
+    else:
+        wiring.provider.output = ProviderError("timeout")
+    service = wiring.build()
+    monkeypatch.setenv("RETRIEVER", "fake")
+    monkeypatch.setattr(main, "get_settings", lambda: Settings(analysis_mode="real"))
+
+    async def start(_: Settings) -> real_runtime.RealRuntime:
+        return real_runtime.RealRuntime(service, "configured-alias")
+
+    monkeypatch.setattr(main, "initialize_real_runtime", start)
+    payload = {"source": "json", "alert": ALERT}
+    with TestClient(main.app) as client:
+        assert client.get("/version").json()["retrieval_backend"] == "fake"
+        response = client.post("/analyze", json=payload)
+        assert response.status_code == status
+        assert response.json() == error_body(code)
+        if blocked:
+            assert client.get("/health").status_code == 200
+            response = client.post("/analyze", json=payload)
+            assert response.status_code == 503
+            assert response.json() == error_body("analysis_unavailable")
+        assert len(wiring.provider.calls) == 1
+        if failure in {"invalid_request", "request_too_large", "truncated"}:
+            wiring.provider.output = valid
+            assert client.post("/analyze", json=payload).status_code == 200
+            assert len(wiring.provider.calls) == 2
+
+
+def test_provider_http_rejection_blocks_subsequent_real_generation(
+    prepared: RuntimeFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main, "get_settings", lambda: prepared.settings)
+    monkeypatch.setenv("RETRIEVER", "fake")
+    monkeypatch.setattr(real_runtime, "MiniLmEmbedder", lambda **_: prepared.wiring.embedder)
+    requests: list[tuple[str, str]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, request.url.path))
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "test-model"}]})
+        return httpx.Response(400, json={"error": "private backend details"})
+
+    async def start(settings: Settings) -> real_runtime.RealRuntime:
+        return await initialize_real_runtime(settings, transport=httpx.MockTransport(respond))
+
+    monkeypatch.setattr(main, "initialize_real_runtime", start)
+    with TestClient(main.app) as client:
+        payload = {"source": "json", "alert": ALERT}
+        first = client.post("/analyze", json=payload)
+        assert first.status_code == 500
+        assert first.json() == error_body("internal_error")
+        second = client.post("/analyze", json=payload)
+        assert second.status_code == 503
+        assert second.json() == error_body("analysis_unavailable")
+    assert requests == [("GET", "/health"), ("GET", "/v1/models"), ("POST", "/v1/chat/completions")]
+
+
+@pytest.mark.parametrize(
+    "entry", ["version", "index", "pointer", "manifest", "chroma", "sqlite", "hardlink"]
+)
+def test_escaping_or_shared_runtime_assets_rejected(prepared: RuntimeFixture, entry: str) -> None:
+    runtime_index = prepared.runtime / "selected"
+    canonical = prepared.wiring.index_dir
+    if entry == "version":
+        prepared.change_pointer(index_version="../canonical/selected")
+    elif entry == "pointer":
+        prepared.active_path.unlink()
+        prepared.active_path.symlink_to(prepared.wiring.active_path)
+    elif entry == "manifest":
+        prepared.manifest_path.unlink()
+        prepared.manifest_path.symlink_to(prepared.wiring.manifest_path)
+    elif entry == "index":
+        runtime_index.rename(prepared.runtime / "unused")
+        runtime_index.symlink_to(canonical, target_is_directory=True)
+    elif entry == "chroma":
+        runtime_chroma = runtime_index / "chroma"
+        runtime_chroma.rename(runtime_index / "unused")
+        runtime_chroma.symlink_to(canonical / "chroma", target_is_directory=True)
+    else:
+        database = runtime_index / "chroma" / "chroma.sqlite3"
+        database.unlink()
+        source = canonical / "chroma" / database.name
+        if entry == "sqlite":
+            database.symlink_to(source)
+        else:
+            database.hardlink_to(source)
+    with pytest.raises(DenseRetrievalError):
+        load_active_index(prepared.active_path, index_root=prepared.runtime)
+    assert not prepared.wiring.opened
+
+
+@pytest.mark.parametrize("failure", ["location", "timestamp", "persistence", "chunks", "corpus"])
+def test_runtime_provenance_mismatch_is_rejected(
+    prepared: RuntimeFixture, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    if failure == "location":
+        prepared.change_pointer(index_dir="../other/selected")
+    elif failure == "timestamp":
+        prepared.change_pointer(built_at_utc="different build")
+    elif failure == "persistence":
+        prepared.change_manifest(
+            lambda manifest: manifest["vector_store"].update(persistence_path="/outside/chroma")
+        )
+    elif failure == "chunks":
+        prepared.change_manifest(lambda manifest: manifest["chunks"].update(sha256="b" * 64))
+    else:
+        prepared.change_manifest(
+            lambda manifest: manifest["sources"]["mitre_attack_enterprise"].update(
+                source_sha256="c" * 64
+            )
+        )
+        prepared.wiring.manifest_path.write_bytes(prepared.manifest_path.read_bytes())
+    monkeypatch.setattr(real_runtime, "MiniLmEmbedder", lambda **_: prepared.wiring.embedder)
+    with pytest.raises(RealRuntimeError, match=r"^grounded_analysis_unavailable$"):
+        asyncio.run(initialize_real_runtime(prepared.settings, transport=provider_transport()))
+    assert not prepared.wiring.opened
+
+
+@pytest.mark.parametrize(
+    ("status", "smoke"), [("failed_smoke", False), ("unverified", True), ("active_full", False)]
+)
+def test_real_runtime_rejects_unverified_builds_before_opening(
+    prepared: RuntimeFixture, monkeypatch: pytest.MonkeyPatch, status: str, smoke: bool
+) -> None:
+    prepared.configure_build_status(status, smoke)
+    monkeypatch.setattr(real_runtime, "MiniLmEmbedder", lambda **_: prepared.wiring.embedder)
+    with pytest.raises(RealRuntimeError, match=r"^grounded_analysis_unavailable$"):
+        asyncio.run(initialize_real_runtime(prepared.settings, transport=provider_transport()))
+    assert not prepared.wiring.opened
+
+
+def test_runtime_cannot_open_canonical_root(prepared: RuntimeFixture) -> None:
+    with pytest.raises(DenseRetrievalError, match="separate"):
+        load_active_index(prepared.wiring.active_path, index_root=paths.INDEX)
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "headers", "code"),
+    [
+        (500, b"private backend details", {}, "provider_unavailable"),
+        (302, b"{}", {}, "provider_incompatible"),
+        (200, b'{"data":[{"id":"unexpected alias"}]}', {}, "provider_incompatible"),
+        (200, b'{"data":[{"id":"test-model"},{"id":"test-model"}]}', {}, "provider_incompatible"),
+        (200, b'{"data":[{"id":123}]}', {}, "provider_incompatible"),
+        (200, b"{invalid JSON", {}, "provider_incompatible"),
+        (200, b"", {"Content-Encoding": "gzip"}, "provider_incompatible"),
+    ],
+)
+def test_provider_readiness_rejects_bad_responses(
+    tmp_path: Path, status: int, body: bytes, headers: dict[str, str], code: str
+) -> None:
+    real = load_settings(real_env(tmp_path)).real_analysis
+    assert real is not None
+    probes: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        probes.append(request.url.path)
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        return httpx.Response(status, content=body, headers=headers)
+
+    with pytest.raises(RealRuntimeError) as failure:
+        asyncio.run(check_provider_readiness(real, transport=httpx.MockTransport(respond)))
+    assert failure.value.code == code
+    assert str(failure.value) == code
+    assert probes == ["/health", "/v1/models"]
+
+
+def test_provider_readiness_retries_connection_refusal_and_loading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(real_runtime, "_READINESS_RETRY_SECONDS", 0)
+    real = load_settings(real_env(tmp_path)).real_analysis
+    assert real is not None
+    requested: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        requested.append(request.url.path)
+        if len(requested) == 1:
+            raise httpx.ConnectError("private connection failure", request=request)
+        if len(requested) in (2, 4):
+            return httpx.Response(503, json={"error": "private backend detail"})
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        return httpx.Response(200, json={"data": [{"id": "test-model"}]})
+
+    asyncio.run(check_provider_readiness(real, transport=httpx.MockTransport(respond)))
+    assert requested == ["/health", "/health", "/health", "/v1/models", "/health", "/v1/models"]
+
+
+@pytest.mark.parametrize("startup_failure", ["refused", "loading"])
+def test_persistently_unavailable_provider_expires_the_overall_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, startup_failure: str
+) -> None:
+    monkeypatch.setattr(real_runtime, "_READINESS_RETRY_SECONDS", 0.01)
+    real = load_settings(
+        {**real_env(tmp_path), "REAL_READINESS_TIMEOUT_SECONDS": "0.1"}
+    ).real_analysis
+    assert real is not None
+    requested: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        if startup_failure == "refused":
+            raise httpx.ConnectError("private connection failure", request=request)
+        return httpx.Response(503, json={"error": "private backend detail"})
+
+    async def run() -> None:
+        with pytest.raises(RealRuntimeError, match=r"^provider_timeout$"):
+            await asyncio.wait_for(
+                check_provider_readiness(real, transport=httpx.MockTransport(respond)), 1
+            )
+
+    asyncio.run(run())
+    assert len(requested) >= 2
+    assert set(requested) == {"/health"}
+
+
+def test_readiness_cancellation_propagates_during_polling(tmp_path: Path) -> None:
+    real = load_settings(real_env(tmp_path)).real_analysis
+    assert real is not None
+
+    async def run() -> None:
+        started = asyncio.Event()
+
+        def respond(_: httpx.Request) -> httpx.Response:
+            started.set()
+            return httpx.Response(503)
+
+        task = asyncio.create_task(
+            check_provider_readiness(real, transport=httpx.MockTransport(respond))
+        )
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+
+
+def test_provider_readiness_timeout_cancels_request(tmp_path: Path) -> None:
+    real = load_settings(
+        {**real_env(tmp_path), "REAL_READINESS_TIMEOUT_SECONDS": "0.02"}
+    ).real_analysis
+    assert real is not None
+    cancelled = False
+
+    async def stalled(request: httpx.Request) -> httpx.Response:
+        nonlocal cancelled
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        try:
+            await asyncio.sleep(60)
+        finally:
+            cancelled = True
+        raise AssertionError("the readiness call must expire")
+
+    with pytest.raises(RealRuntimeError, match=r"^provider_timeout$"):
+        asyncio.run(check_provider_readiness(real, transport=httpx.MockTransport(stalled)))
+    assert cancelled
+
+
+def test_provider_readiness_respects_the_response_byte_limit(tmp_path: Path) -> None:
+    real = load_settings({**real_env(tmp_path), "LLM_MAX_RESPONSE_BYTES": "8"}).real_analysis
+    assert real is not None
+    with pytest.raises(RealRuntimeError, match=r"^provider_incompatible$"):
+        asyncio.run(check_provider_readiness(real, transport=provider_transport()))
+
+
+def test_startup_failure_suppresses_backend_details_and_never_falls_back(
+    prepared: RuntimeFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def fail(**_: Any) -> RecordingEmbedder:
+        raise RuntimeError("private backend exception")
+
+    monkeypatch.setattr(real_runtime, "MiniLmEmbedder", fail)
+    with pytest.raises(RealRuntimeError, match=r"^embedding_unavailable$") as failure:
+        asyncio.run(initialize_real_runtime(prepared.settings, transport=provider_transport()))
+    assert failure.value.__suppress_context__
+    assert "private backend exception" not in caplog.text
+    assert not prepared.wiring.opened
+
+
+@pytest.fixture
+def cache(tmp_path: Path) -> Path:
+    folder = tmp_path / "onnx"
+    folder.mkdir()
+    for asset in ("config.json", "special_tokens_map.json", "tokenizer_config.json"):
+        (folder / asset).write_text("{}", encoding="utf-8")
+    (folder / "model.onnx").write_bytes(b"invalid ONNX graph")
+    (folder / "vocab.txt").write_text("[UNK]\n", encoding="utf-8")
+    Tokenizer(WordLevel({"[UNK]": 0}, unk_token="[UNK]")).save(str(folder / "tokenizer.json"))
+    return tmp_path
+
+
+@pytest.fixture
+def download_attempts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    attempts: list[str] = []
+
+    def download(self: ONNXMiniLM_L6_V2, **_: Any) -> None:
+        attempts.append(self.MODEL_DOWNLOAD_URL)
+        raise AssertionError("a download must never be attempted")
+
+    monkeypatch.setattr(ONNXMiniLM_L6_V2, "_download", download)
+    return attempts
+
+
+@pytest.mark.parametrize(
+    "problem", ["missing-cache", "incomplete", "empty", "invalid-json", "onnx"]
+)
+def test_offline_cache_errors_never_attempt_download(
+    cache: Path, download_attempts: list[str], problem: str
+) -> None:
+    if problem == "missing-cache":
+        cache /= "missing"
+    elif problem == "incomplete":
+        (cache / "onnx" / "vocab.txt").unlink()
+    elif problem == "empty":
+        (cache / "onnx" / "model.onnx").write_bytes(b"")
+    elif problem == "invalid-json":
+        (cache / "onnx" / "tokenizer.json").write_text("invalid", encoding="utf-8")
+    with pytest.raises(EmbeddingError, match="offline MiniLM assets"):
+        MiniLmEmbedder(offline_cache=cache)
+    assert not download_attempts
+
+
+def test_offline_encoder_uses_pinned_forward_path_without_download_hook(
+    cache: Path, download_attempts: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forward(self: ONNXMiniLM_L6_V2, documents: list[str]) -> Any:
+        assert cache == self.DOWNLOAD_PATH
+        return np.ones((len(documents), MiniLmEmbedder.dimension), dtype=np.float32)
+
+    monkeypatch.setattr(ONNXMiniLM_L6_V2, "_forward", forward)
+    offline = MiniLmEmbedder(offline_cache=cache)
+    (cache / "onnx" / "vocab.txt").unlink()
+    assert len(offline.embed(["text"])[0]) == MiniLmEmbedder.dimension
+    assert offline.count_tokens("text") == 1
+    assert not download_attempts
+
+
+def test_default_encoder_keeps_chromas_cache_hook(
+    cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks: list[Path] = []
+
+    def cache_hook(encoder: ONNXMiniLM_L6_V2) -> None:
+        checks.append(encoder.DOWNLOAD_PATH)
+
+    monkeypatch.setattr(ONNXMiniLM_L6_V2, "DOWNLOAD_PATH", cache)
+    monkeypatch.setattr(ONNXMiniLM_L6_V2, "_download_model_if_not_exists", cache_hook)
+    monkeypatch.setattr(
+        ONNXMiniLM_L6_V2, "_forward", lambda *_: np.ones((1, MiniLmEmbedder.dimension))
+    )
+    embedder = MiniLmEmbedder()
+    assert len(embedder.embed(["text"])[0]) == MiniLmEmbedder.dimension
+    assert checks == [cache, cache]

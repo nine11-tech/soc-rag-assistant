@@ -15,9 +15,11 @@ from starlette.types import Message
 
 from api import main
 from api.analyze import GroundedAnalysis
-from api.errors import ApiTimeoutError
+from api.errors import ApiTimeoutError, error_body
+from api.real_runtime import RealRuntime
 from api.retriever import Retriever
 from api.schemas import AnalyzeRequest, IncidentReport, RetrieveResult
+from api.settings import Settings
 from generation.provider import GenerationResult, OutputT, ProviderError
 from tests.generation.test_report import (
     ALERT,
@@ -30,6 +32,8 @@ from tests.generation.test_report import (
 
 class Search(Retriever):
     score_semantics = "cosine_similarity"
+    corpus_version = "test-index"
+    attack_version = "20.0"
 
     def __init__(self) -> None:
         self.rows = [RetrieveResult(**ATTACK_REFERENCE, score=0.9, rank=1, tags=[])]
@@ -380,5 +384,197 @@ def test_asgi_disconnect_during_retrieval_retains_capacity(
             assert recovered.json()["abstained"] is False
             assert len(offline.search.queries) == 2
             assert len(offline.provider.calls) == 1
+
+    asyncio.run(run())
+
+
+def activate_real(monkeypatch: pytest.MonkeyPatch, deps: OfflineAnalysis) -> None:
+    monkeypatch.setattr(main, "get_settings", lambda: Settings(analysis_mode="real"))
+    monkeypatch.setenv("RETRIEVER", "dense")
+
+    async def start(_: Settings) -> RealRuntime:
+        return RealRuntime(deps.service, "configured-model")
+
+    monkeypatch.setattr(main, "initialize_real_runtime", start)
+
+
+@pytest.mark.parametrize("backend", ["fake", "dense"])
+def test_retrieve_without_lifespan_respects_backend_selection(
+    monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    monkeypatch.setattr(main, "get_settings", Settings)
+    monkeypatch.setenv("RETRIEVER", backend)
+
+    def unexpected_open() -> Retriever:
+        pytest.fail("a request without lifespan tried to initialize a retriever")
+
+    monkeypatch.setattr(main, "get_retriever", unexpected_open)
+
+    async def run() -> None:
+        async with AsyncClient(
+            transport=ASGITransport(app=main.app), base_url="http://test"
+        ) as client:
+            response = await client.post("/retrieve", json={"query": "powershell"})
+        if backend == "dense":
+            assert response.status_code == 503
+            assert response.json() == error_body("analysis_unavailable")
+        else:
+            assert response.status_code == 200
+            assert response.json()["corpus_version"] == main.retriever.corpus_version
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_real_retrieval_retains_shared_capacity_without_late_generation(
+    monkeypatch: pytest.MonkeyPatch, disconnect: bool
+) -> None:
+    async def run() -> None:
+        deps = OfflineAnalysis(timeout=0.2 if not disconnect else 5)
+        activate_real(monkeypatch, deps)
+        entered, finish = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        retrieve = deps.search.retrieve
+
+        def block(query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
+            loop.call_soon_threadsafe(entered.set)
+            assert finish.wait(3)
+            return retrieve(query_text, top_k, sources)
+
+        monkeypatch.setattr(deps.search, "retrieve", block)
+        payload = {"source": "sysmon", "alert": ALERT}
+        async with (
+            main.app.router.lifespan_context(main.app),
+            AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client,
+        ):
+            first = asyncio.create_task(
+                disconnect_analysis(entered)
+                if disconnect
+                else client.post("/analyze", json=payload)
+            )
+            try:
+                await asyncio.wait_for(entered.wait(), 1)
+                response = await client.post("/retrieve", json={"query": "powershell"})
+                assert response.status_code == 503
+                assert response.json() == error_body("analysis_busy")
+                expired = await asyncio.wait_for(first, 2)
+                if expired is not None:
+                    assert expired.status_code == 504
+                    assert expired.json() == error_body("timeout")
+                response = await client.post("/analyze", json=payload)
+                assert response.status_code == 503
+                assert response.json() == error_body("analysis_busy")
+            finally:
+                finish.set()
+            async with asyncio.timeout(1):
+                while deps.service.slots.locked():
+                    await asyncio.sleep(0.001)
+            assert not deps.provider.calls
+            assert (await client.post("/analyze", json=payload)).status_code == 200
+            assert len(deps.provider.calls) == 1
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("disconnect", [True, False])
+def test_ambiguous_real_generation_blocks_even_if_admission_is_delayed(
+    monkeypatch: pytest.MonkeyPatch, disconnect: bool
+) -> None:
+    async def run() -> None:
+        sent, cancelled = asyncio.Event(), asyncio.Event()
+        admit, active = asyncio.Event(), asyncio.Event()
+        admissions: list[asyncio.Task[None]] = []
+
+        async def delayed_admission() -> None:
+            await admit.wait()
+            active.set()
+
+        class DelayedProvider(FakeProvider):
+            async def generate(
+                self, *, system_prompt: str, data: Mapping[str, Any], output_model: type[OutputT]
+            ) -> GenerationResult[OutputT]:
+                admissions.append(asyncio.create_task(delayed_admission()))
+                sent.set()
+                try:
+                    await asyncio.Event().wait()
+                    raise AssertionError("unexpected wakeup")
+                finally:
+                    cancelled.set()
+
+        deps = OfflineAnalysis(provider=DelayedProvider(None), timeout=2 if disconnect else 0.35)
+        activate_real(monkeypatch, deps)
+        payload = {"source": "sysmon", "alert": ALERT}
+        async with (
+            main.app.router.lifespan_context(main.app),
+            AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client,
+        ):
+            try:
+                if disconnect:
+                    await disconnect_analysis(sent)
+                else:
+                    waiting = asyncio.create_task(client.post("/analyze", json=payload))
+                    await asyncio.wait_for(sent.wait(), 1)
+                    busy = await client.post("/retrieve", json={"query": "powershell"})
+                    assert busy.status_code == 503 and busy.json() == error_body("analysis_busy")
+                    expired = await asyncio.wait_for(waiting, 2)
+                    assert expired.status_code == 504 and expired.json() == error_body("timeout")
+                assert cancelled.is_set() and not deps.service.slots.locked()
+                for _ in range(2):
+                    assert not active.is_set()
+                    assert (await client.get("/health")).json() == {"status": "ok"}
+                response = await client.post("/analyze", json=payload)
+                assert response.status_code == 503
+                assert response.json() == error_body("analysis_unavailable")
+                admit.set()
+                await asyncio.wait_for(active.wait(), 1)
+                response = await client.post("/analyze", json=payload)
+                assert response.status_code == 503
+                assert response.json() == error_body("analysis_unavailable")
+                assert len(admissions) == 1
+            finally:
+                admit.set()
+                await asyncio.gather(*admissions)
+
+    asyncio.run(run())
+
+
+def test_dense_retrieve_holds_the_same_real_admission_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def run() -> None:
+        deps = OfflineAnalysis()
+        activate_real(monkeypatch, deps)
+        entered, finish = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        retrieve = deps.search.retrieve
+
+        def block(query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
+            loop.call_soon_threadsafe(entered.set)
+            assert finish.wait(3)
+            return retrieve(query_text, top_k, sources)
+
+        monkeypatch.setattr(deps.search, "retrieve", block)
+        async with (
+            main.app.router.lifespan_context(main.app),
+            AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client,
+        ):
+            search = asyncio.create_task(client.post("/retrieve", json={"query": "powershell"}))
+            try:
+                await asyncio.wait_for(entered.wait(), 1)
+                busy = await client.post("/analyze", json={"source": "json", "alert": ALERT})
+                assert busy.status_code == 503
+                assert busy.json() == {
+                    "error": {
+                        "code": "analysis_busy",
+                        "message": {
+                            "fr": "Une autre requête utilise la capacité d'analyse.",
+                            "en": "Another request is using the analysis capacity.",
+                        },
+                    }
+                }
+                assert not deps.provider.calls
+            finally:
+                finish.set()
+            assert (await asyncio.wait_for(search, 2)).status_code == 200
 
     asyncio.run(run())

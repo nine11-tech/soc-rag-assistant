@@ -147,6 +147,8 @@ API_ERROR_CODES = {
     "invalid_alert",
     "payload_too_large",
     "unsupported_media_type",
+    "analysis_busy",
+    "analysis_unavailable",
     "timeout",
     "internal_error",
     "not_found",

@@ -6,7 +6,7 @@ from generation.provider import LLMProvider
 from guardrails.mitre_ids import TechniqueValidator
 from guardrails.provenance import check_report_provenance
 from knowledge_base.indexing.embeddings import Embedder
-from knowledge_base.paths import ACTIVE_INDEX, MITRE_SOURCE_MANIFEST
+from knowledge_base.paths import MITRE_SOURCE_MANIFEST
 from knowledge_base.sources import SHA256_RE
 from retrieval.dense import ActiveIndex, DenseRetrievalError, DenseRetriever
 
@@ -67,8 +67,9 @@ def build_grounded_analysis(
     embedder: Embedder,
     timeout_seconds: float,
     concurrency: int = 1,
-    active_path: Path = ACTIVE_INDEX,
+    active_path: Path | None = None,
     corpus_manifest_path: Path = MITRE_SOURCE_MANIFEST,
+    index_root: Path | None = None,
 ) -> GroundedAnalysis:
     """Validate the pinned corpus and selected index before constructing the service."""
     corpus = TechniqueValidator.from_pinned_corpus(corpus_manifest_path)
@@ -85,7 +86,7 @@ def build_grounded_analysis(
         limitations.extend(_index_limitations(active, corpus))
 
     retriever = DenseRetriever.from_active_index(
-        active_path, embedder=embedder, validate_active=validate_active
+        active_path, embedder=embedder, validate_active=validate_active, index_root=index_root
     )
     return GroundedAnalysis(
         retriever=retriever,

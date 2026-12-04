@@ -28,7 +28,16 @@ FIELDS = frozenset(
         "timestamp",
     }
 )
-VERSION_FIELDS = frozenset({"model", "prompt_version", "corpus_version", "attack_version"})
+VERSION_FIELDS = frozenset(
+    {
+        "model",
+        "prompt_version",
+        "corpus_version",
+        "attack_version",
+        "analysis_mode",
+        "index_version",
+    }
+)
 LOGGER = logging.getLogger("soc_assistant.trace")
 
 
@@ -47,12 +56,16 @@ class Trace:
     def __init__(self, versions: Mapping[str, str | None]) -> None:
         self.correlation_id = str(uuid.uuid4())
         self.alert_id = str(uuid.uuid4())
-        self.versions = {
-            key: fingerprint(value)
+        self.versions: dict[str, str] = {}
+        self.set_versions(versions)
+        self.references: list[dict[str, str]] = []
+
+    def set_versions(self, versions: Mapping[str, str | None]) -> None:
+        self.versions.update(
+            (key, fingerprint(value))
             for key, value in versions.items()
             if key in VERSION_FIELDS and value is not None
-        }
-        self.references: list[dict[str, str]] = []
+        )
 
     def set_references(self, references: Sequence[tuple[str, str, str]]) -> None:
         """Keep only canonical ATT&CK IDs / Sigma UUIDs and version fingerprints."""
@@ -78,7 +91,13 @@ class Trace:
             yield
         except BaseException as exc:
             status = "error"
-            error_code = "timeout" if isinstance(exc, TimeoutError) else "execution_error"
+            code = getattr(exc, "code", None)
+            if isinstance(exc, TimeoutError):
+                error_code = "timeout"
+            elif code in ("analysis_busy", "analysis_unavailable"):
+                error_code = code
+            else:
+                error_code = "execution_error"
             raise
         finally:
             event = {
