@@ -1,5 +1,9 @@
 # S2-08 Pilot Review Report
 
+Source-pin update (2026-11-28): This report preserves the ATT&CK checksum and
+tag commit recorded during its original review. The current v20.0 pin is in
+`data/manifest.yml` and `data/sources/mitre_attack/v20.0/manifest.yml`.
+
 ## Scope and status
 
 Draft application of `docs/evaluation/annotation-guide.md` v0.1 to S2-07 cases BM-001 and BM-002. Sources inspected: evaluation protocols, benchmark README/manifest/gold, each alert/context/reference file, and `scripts/build_gold_benchmark.py`. The pilot annotations remain analyst work products pending independent double review. At `HEAD` `8bca211`, both pilot files say no independent review has occurred and contain no second-review judgment or resolution record. Khalid's A-01/A-02/A-03/A-05 policy guidance is recorded in the arbitration register; it is not evidence of that second review. His later SecOps review approved all 20 gold entries on 2026-10-28, but does not constitute the pending double review of these pilot annotations or approval of the metrics protocol.
