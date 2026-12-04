@@ -166,8 +166,8 @@ def test_provider_failure_is_not_reported_as_abstention(tmp_path: Path) -> None:
     code, _ = run(destination, [ProviderError("timeout")])
     assert code == 1
     manifest = json.loads((destination / "manifest.json").read_text())
-    assert manifest["status"] == "failed"
-    assert manifest["complete"] is True
+    assert manifest["status"] == "stopped_provider_error"
+    assert manifest["complete"] is False
     assert manifest["cases"][0]["error_code"] == "timeout"
     assert manifest["cases"][0]["raw_unavailable"] is True
     assert not (destination / "one/report.json").exists()

@@ -1,7 +1,7 @@
 """Record real S4-03 reports for the S4-05 wording review.
 
 Run from the repository root with ``python -m scripts.generate_scenario_reports``.
-The server must already be running. This manual tool does not start processes,
+The server must already be running. This manual tool does not start model/server processes,
 download data, change production timeouts, or read benchmark gold/annotations.
 Reference context is explicitly curated, not a production retrieval/gate result.
 """
@@ -28,11 +28,13 @@ from generation.provider import (
     LLMProvider,
     OutputT,
     ProviderError,
+    read_strict_json,
 )
 from generation.report import AttackTechnique, ReportGenerationError, generate_report
-from knowledge_base.ingest import load_stix_bundle, normalize_attack_patterns
-from knowledge_base.sources import load_source_manifest, verify_artifact
+from knowledge_base.ingest import normalize_attack_patterns
+from knowledge_base.sources import SourceError, load_source_manifest
 from scripts.evaluate_report_prompt import load_settings_with_timeout, write_document
+from scripts.scenario_integrity import execution_environment, json_snapshot, source_fingerprints
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXTS = ROOT / "docs/evaluation/scenario-report-coverage/contexts.json"
@@ -71,9 +73,13 @@ class FrozenCorpus:
         )
         if manifest.source_id != "mitre_attack_enterprise":
             raise ValueError("Expected the pinned Enterprise ATT&CK source")
-        verify_artifact(artifact, path)
+        raw = path.read_bytes()
+        if artifact.size_bytes is not None and len(raw) != artifact.size_bytes:
+            raise SourceError("Size mismatch for corpus snapshot")
+        if hashlib.sha256(raw).hexdigest() != artifact.sha256:
+            raise SourceError("SHA-256 mismatch for corpus snapshot")
         records = normalize_attack_patterns(
-            load_stix_bundle(path), version=manifest.version, dataset_url=artifact.url
+            read_strict_json(raw), version=manifest.version, dataset_url=artifact.url
         )
         return cls(manifest.version, artifact.sha256, {row["attack_id"]: row for row in records})
 
@@ -131,17 +137,17 @@ def prepare_case(case_id: str, corpus: FrozenCorpus) -> dict[str, Any]:
         raise ValueError("Unknown review case")
     if case_id in BENCHMARK_CASES:
         source = ROOT / f"data/benchmark/alerts/{case_id}.json"
-        alert, pointers = flatten_events(json.loads(source.read_text(encoding="utf-8")))
-        context = json.loads(CONTEXTS.read_text(encoding="utf-8"))["cases"][case_id]
+        raw_events, source_digest = json_snapshot(source)
+        alert, pointers = flatten_events(raw_events)
+        contexts, context_digest = json_snapshot(CONTEXTS)
+        context = contexts["cases"][case_id]
         ids, gaps = context["reference_ids"], context.get("known_gaps", [])
         selection = {"kind": "manual_qualitative_context", "query": context["query"]}
     else:
         source = LEGACY_CASES
-        case = next(
-            row
-            for row in json.loads(source.read_text(encoding="utf-8"))["cases"]
-            if row["id"] == case_id
-        )
+        legacy, source_digest = json_snapshot(source)
+        context_digest = None
+        case = next(row for row in legacy["cases"] if row["id"] == case_id)
         alert, gaps, pointers = case["alert"], case["known_gaps"], {}
         ids = [item["id"] for item in case["retrieved_references"]]
         selection = {"kind": "original_context_ids_refreshed_from_frozen_corpus"}
@@ -152,7 +158,8 @@ def prepare_case(case_id: str, corpus: FrozenCorpus) -> dict[str, Any]:
         "known_gaps": gaps,
         "provenance": {
             "source_file": source.relative_to(ROOT).as_posix(),
-            "source_sha256": sha256(source),
+            "source_sha256": source_digest,
+            "context_sha256": context_digest,
             "field_pointers": pointers,
             "reference_selection": selection,
             "evidence_gate": "not_assessed_manual_context; no calibrated retrieval claim",
@@ -163,8 +170,9 @@ def prepare_case(case_id: str, corpus: FrozenCorpus) -> dict[str, Any]:
 class RecordingProvider:
     """Preserve validated generation before S4-03's additional checks run."""
 
-    def __init__(self, provider: LLMProvider) -> None:
+    def __init__(self, provider: LLMProvider, output_path: Path | None = None) -> None:
         self.provider = provider
+        self.output_path = output_path
         self.generated: dict[str, Any] | None = None
         self.metrics: dict[str, Any] = {}
 
@@ -175,6 +183,8 @@ class RecordingProvider:
             system_prompt=system_prompt, data=data, output_model=output_model
         )
         self.generated = result.output.model_dump(mode="json")
+        if self.output_path is not None:
+            write_document(self.output_path, self.generated, reserve=True)
         self.metrics = {
             "model": result.model,
             "provider_elapsed_seconds": result.elapsed_seconds,
@@ -222,7 +232,7 @@ async def run_campaign(
     manifest_path = output_dir / "manifest.json"
     write_document(manifest_path, manifest, reserve=True)
     print(json.dumps({"status": "in_progress", "output": str(output_dir)}), flush=True)
-    for index, case in enumerate(cases):
+    for case in cases:
         directory = output_dir / case["id"]
         directory.mkdir()
         payload = build_report_prompt(
@@ -238,9 +248,11 @@ async def run_campaign(
             },
             reserve=True,
         )
-        recording = RecordingProvider(provider)
+        recording = RecordingProvider(provider, directory / "generated-output.json")
         started = monotonic()
         record: dict[str, Any] = {"id": case["id"], "review_status": "pending_peer_review"}
+        stop_for_provider = False
+        report = None
         try:
             report = await generate_report(
                 case["alert"],
@@ -250,18 +262,18 @@ async def run_campaign(
                 known_gaps=case["known_gaps"],
             )
         except (ProviderError, ReportGenerationError) as error:
+            stop_for_provider = isinstance(error, ProviderError)
             record.update(
                 status="failed", error_code=error.code, raw_unavailable=recording.generated is None
             )
-        else:
+        if report is not None:
             write_document(directory / "report.json", report.model_dump(mode="json"), reserve=True)
             record.update(
                 status="validated",
+                validation_scope="S4-03; not current endpoint acceptance",
                 abstained=report.abstained,
                 report_sha256=sha256(directory / "report.json"),
             )
-        if recording.generated is not None:
-            write_document(directory / "generated-output.json", recording.generated, reserve=True)
         record.update(recording.metrics)
         record["elapsed_seconds"] = round(monotonic() - started, 3)
         write_document(directory / "result.json", record, reserve=True)
@@ -269,8 +281,31 @@ async def run_campaign(
         manifest["case_count"] = len(manifest["cases"])
         write_document(manifest_path, manifest)
         print(json.dumps(record), flush=True)
-        if record.get("error_code") == "timeout" and cooldown > 0 and index + 1 < len(cases):
-            await asyncio.sleep(cooldown)
+        if stop_for_provider:
+            manifest.update(
+                status="stopped_provider_error",
+                complete=False,
+                recovery_required=True,
+                stopped_at=datetime.now(UTC).isoformat(),
+            )
+            write_document(manifest_path, manifest)
+            print(
+                json.dumps(
+                    {
+                        k: manifest[k]
+                        for k in (
+                            "status",
+                            "complete",
+                            "case_ids",
+                            "case_count",
+                            "cases_selected",
+                            "full_campaign",
+                        )
+                    }
+                ),
+                flush=True,
+            )
+            return 1
     manifest.update(complete=True, completed_at=datetime.now(UTC).isoformat())
     failures = sum(row["status"] == "failed" for row in manifest["cases"])
     manifest["status"] = "failed" if failures else "validated_pending_peer_review"
@@ -303,13 +338,23 @@ def main() -> int:
     parser.add_argument("--runtime-version", required=True)
     parser.add_argument("--runtime-image", required=True)
     parser.add_argument("--timeout", type=float, default=600)
-    parser.add_argument("--cooldown", type=float, default=300)
+    parser.add_argument(
+        "--cooldown",
+        type=float,
+        default=0,
+        help="Deprecated and ignored: provider errors stop the campaign",
+    )
     parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.source_commit):
         parser.error("--source-commit must be a full Git commit")
     if not 0 <= args.cooldown <= 3600:
         parser.error("--cooldown must be between 0 and 3600 seconds")
+    try:
+        fingerprints = source_fingerprints(ROOT, args.source_commit)
+        environment = execution_environment(ROOT)
+    except ValueError as error:
+        parser.error(str(error))
     if sha256(args.model_file) != MODEL_SHA256:
         parser.error("The model file does not match the documented Qwen pin")
     settings = load_settings_with_timeout(args.timeout)
@@ -318,30 +363,38 @@ def main() -> int:
     corpus = FrozenCorpus.load(args.corpus)
     selected = list(dict.fromkeys(args.case or CASE_IDS))
     cases = [prepare_case(case_id, corpus) for case_id in selected]
+    for case in cases:
+        provenance = case["provenance"]
+        if provenance["source_sha256"] != fingerprints[provenance["source_file"]]:
+            parser.error("Input snapshot differs from the verified source revision")
+        if (
+            provenance["context_sha256"] is not None
+            and provenance["context_sha256"] != fingerprints[CONTEXTS.relative_to(ROOT).as_posix()]
+        ):
+            parser.error("Context snapshot differs from the verified source revision")
     output = args.output_dir or ROOT / "artifacts/evaluation" / f"scenario-{uuid4().hex}"
     metadata = {
         "source_commit": args.source_commit,
         "model_file": args.model_file.name,
         "model_sha256": MODEL_SHA256,
         "runtime_version": args.runtime_version,
+        "runtime_attestation": {
+            "model_file_checksum": "verified local file only",
+            "loaded_model_identity": "unverified; completion model field is not attestation",
+            "runtime_properties": "operator-declared, not independently verified by runner",
+        },
+        "execution_environment": environment,
         "runtime_image": args.runtime_image,
         "runtime_context_tokens": 8192,
         "timeout_seconds": settings.timeout_seconds,
-        "cooldown_seconds": args.cooldown,
+        "cooldown_seconds": 0,
+        "provider_recovery": "stop on any ProviderError; no automatic next admission",
         "max_output_tokens": settings.max_output_tokens,
         "temperature": settings.temperature,
         "seed": settings.seed,
         "context_selection": "manual qualitative review, not end-to-end RAG or a blind benchmark",
         "rubric_commit": "db0a31ec4b5c811370c48586c85d93f8c0491fd3",
-        "source_files": {
-            name: sha256(ROOT / name)
-            for name in (
-                "src/generation/prompts/report.py",
-                "src/generation/report.py",
-                "scripts/generate_scenario_reports.py",
-                "docs/evaluation/scenario-report-coverage/contexts.json",
-            )
-        },
+        "source_files": fingerprints,
     }
     return asyncio.run(
         run_campaign(

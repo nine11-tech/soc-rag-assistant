@@ -18,6 +18,13 @@ Overall model-quality acceptance remains **needs revision** and human/peer
 approval remains pending. The related rubric draft is
 [PR #110](https://github.com/nine11-tech/soc-rag-assistant/pull/110).
 
+## Recorded human review and current status
+
+SecOps reviewer Khalid has reviewed all five scenarios and requested revision;
+see [the decision register](REVIEW_STATUS.md). Human review is now recorded,
+but human **approval is not granted**. Issue #32 remains open. This PR delivers
+historical wording evidence and a safer manual runner, not accepted reports.
+
 ## Saved campaigns and review entry points
 
 | Campaign | Recorded scope | Contract-valid reports | Agent quality assessment |
@@ -51,14 +58,14 @@ note. Their full findings are in the linked campaign reviews. The original
 LSASS/overall verdict remains needs revision; new rights wording does not
 retroactively correct the historical report.
 
-Next, the SecOps reviewer can assess the three newly available scenarios and
-revision attempts in PR #110, record the remaining wording defects, and obtain
-human/peer sign-off only after reviewed corrections. No issue is closed by this
-evidence delivery.
+The recorded SecOps review covers the three newly available scenarios and
+confirms the remaining wording defects. A future corrected generation needs
+new review before human/peer sign-off. No issue is closed by this evidence
+delivery; #32 remains explicitly pending.
 
 ## Verification and measured limits
 
-- Local Python 3.14: `pytest -q` — 1,272 passed, 12 skipped, 6 subtests passed;
+- Original delivery (Python 3.14): `pytest -q` — 1,272 passed, 12 skipped, 6 subtests passed;
   three existing ChromaDB deprecation warnings. Skips concern absent local
   index/Sigma artifacts.
 - `pytest -q tests/generation` — 314 passed; Ruff check/format, mypy and
@@ -73,6 +80,12 @@ evidence delivery.
   interrupted and have no claimed duration/result. These shared-machine manual
   measurements exceed the default 25/30-second provider/API budgets and do not
   demonstrate acceptable production/demo latency.
+
+Review corrections on synchronized `dev`: **1,300 passed, 12 skipped,
+6 subtests passed**; 330 generation tests, Ruff check/format, mypy and diff
+checks passed. No new real-model run was needed for these tool/documentation
+corrections. The historical validation outcomes are not recomputed or relabeled
+as acceptance against the adopted corpus or current endpoint.
 
 ## Cases and input boundary
 
@@ -110,12 +123,23 @@ context `T1685.005` (Clear Windows Event Logs) and `T1685` (Disable or Modify
 Tools). This is a context correction against this checkout's verified corpus,
 not a change to benchmark gold files or the separate S4-04 source-pin work.
 
-The campaign uses base `85f081b`'s frozen manifest and artifact digest
-`81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352`.
-Checksum verification here means agreement with that existing pin; it does not
-adopt or independently certify the official-release pin correction proposed
-by S4-04. Regenerate against the team's adopted pin after that change merges;
-these reports remain tied to their recorded artifact digest.
+The preserved campaigns used base `85f081b` and digest
+`81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352`, with
+recorded source revision `3a9dc7798bf78b53b77fc2f821002f7167c00be3`.
+The branch is now synchronized with `dev`, including merged #108/#109.
+The adopted pin is revision `5bbae6aa5bf4197aa7abd44b4864d8043d4fed98`, digest
+`2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278`.
+Both manifests use the label v20.0; that label alone does not make the artifacts
+interchangeable. The current runner verifies the adopted pin from its checkout.
+
+The old runs remain valid records of what the old code/inputs produced, useful
+for identifying wording failures. They are **historical wording evidence only**:
+no current-corpus revalidation, current endpoint acceptance, or transfer of old
+citation validation to the new digest is claimed. Their corpus bytes are not
+bundled and may not be obtainable from today's official URL. Replaying them
+requires an independently retained file matching the old digest. A new run on
+the adopted pin is a separate experiment, not a reproduction or correction of
+these runs. Existing reports/manifests/checksums are intentionally unchanged.
 
 ## Rubric and revised prompt
 
@@ -165,7 +189,10 @@ read-only into the runtime. The manual runner starts no process.
 
 The command below uses the prompt in the checked-out commit. To reproduce a
 saved experiment, check out its manifest's `metadata.source_commit` in a separate
-worktree and install that checkout first. Use a fresh output directory; do not
+worktree and install that checkout first. Alternatively use the durable
+[source snapshots](source-snapshots/README.md), which survive squash merging
+and branch deletion. They contain code and pinned dependency declarations,
+not installed dependencies, weights or corpus bytes. Use a fresh output directory; do not
 rerun into any preserved campaign. The final branch's baseline prompt is not
 claimed to reproduce experimental wording.
 
@@ -180,7 +207,7 @@ python -m scripts.generate_scenario_reports \
   --source-commit "$(git rev-parse HEAD)" \
   --runtime-version 'llama.cpp build 12429 commit 9fba51d2c, GNU 15.2.0, Linux x86_64' \
   --runtime-image 'ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280' \
-  --timeout 600 --cooldown 300
+  --timeout 600
 ```
 
 The 600-second deadline is the existing manual-evaluation-only override;
@@ -199,10 +226,20 @@ generation under the S4-01 error contract; such failures are recorded rather
 than fabricated or converted into abstentions. S4-03 rejection retains the
 schema-valid generation but produces no successful report.
 
-The campaign manifest stays incomplete until all selected cases finish.
-Interrupted snapshots preserve completed cases; restarts create a fresh
-campaign. A timeout can leave the server busy, so the configured cooldown runs
-before the next case. There are no automatic retries or remote/fake fallbacks.
+The runner stops immediately after **any ProviderError**, including ambiguous
+transport failures. It records `stopped_provider_error`, `complete=false` and
+`recovery_required=true`, even if the failed request was the last selected case.
+No next request is admitted. The deprecated `--cooldown` option is ignored;
+waiting a fixed duration or observing idle slots does not establish recovery.
+An operator must establish termination and an unambiguous runtime/admission
+boundary (for example stop/remove the dedicated runtime and restart it) before
+starting a fresh campaign. No automatic retries or remote/fake fallbacks occur.
+
+Schema-valid output is saved immediately after provider return, before S4-03
+mapping and before the full report file. Writes are atomic per file, not a
+transaction across the whole case: an interruption may leave a generation or
+report with an incomplete manifest. Only recorded completed cases are claimed.
+`validated` means S4-03 validation, not complete current-endpoint acceptance.
 
 ## Review and publication
 
@@ -218,3 +255,32 @@ generation and review support a revised verdict.
 The original `docs/evaluation/s4-02-prompt-results.json` and all historical
 runs stay unchanged. A new successful generation does not retrospectively
 make the original LSASS report factually correct.
+
+## Current runner integrity and traceability
+
+Before inference, `--source-commit` must match all executing checkout source
+files, dependency/config declarations and consumed case/context files. Imported
+project modules must originate in that checkout. The CLI uses bounded read-only
+Git subprocesses for this check; it never starts a model/server process. Actual
+Python/platform and installed distribution versions are recorded. These are
+point-in-time fingerprints, not attestation of an adversarially mutable machine.
+Historical `source_commit` fields were operator declarations with the recorded
+four-file fingerprints. The durable snapshots match those fingerprints, but
+unrecorded historical imports/dependencies cannot be retroactively verified.
+
+Alerts, contexts, legacy cases and corpus JSON reject duplicate keys and
+non-finite numbers. Each JSON input is read once, then parsed and hashed from
+the same bytes; corpus size/digest validation uses that snapshot before STIX
+normalization. Committed input/context snapshots are checked against the source
+fingerprints before generation.
+
+The model-file checksum verifies only the supplied local file. Runtime image,
+build description and context settings are operator-declared. The completion's
+model name does not prove which weights the server loaded; loaded-model identity
+is explicitly unverified. The runner does not certify runtime isolation or the
+operator's runtime claims.
+
+BM-009, BM-013 and BM-017 were used during iterative prompt development. They
+are **development-exposed cases** for S5, not an independent held-out benchmark.
+Any S5 scoring must declare that exposure and avoid presenting these trials as
+unbiased generalization evidence.
