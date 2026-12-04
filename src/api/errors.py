@@ -30,6 +30,11 @@ ERRORS = {
         "The request does not match the expected format (structure, language, length or depth).",
     ),
     "payload_too_large": (413, "La requête est trop volumineuse.", "The request is too large."),
+    "context_budget_exceeded": (
+        413,
+        "Le contexte de l'analyse dépasse la capacité du modèle.",
+        "The analysis context exceeds the model's capacity.",
+    ),
     "unsupported_media_type": (
         415,
         "Le type de contenu doit être application/json.",

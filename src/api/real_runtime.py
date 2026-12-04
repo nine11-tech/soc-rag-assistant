@@ -6,7 +6,12 @@ from typing import Literal
 
 import httpx
 
-from generation.provider import LlamaCppProvider, read_strict_json
+from generation.provider import (
+    LlamaCppProvider,
+    ProviderError,
+    probe_input_tokens,
+    read_strict_json,
+)
 from knowledge_base.indexing.embeddings import MiniLmEmbedder
 
 from .analysis_wiring import build_grounded_analysis
@@ -53,9 +58,11 @@ class RealRuntime:
 async def check_provider_readiness(
     settings: RealAnalysisSettings, *, transport: httpx.AsyncBaseTransport | None = None
 ) -> None:
-    """Check local health and the advertised model alias within one deadline."""
+    """Check health, alias, context, slot count and native counting within one deadline."""
     provider = settings.provider
-    deadline = settings.readiness_timeout_seconds
+    origin = provider.base_url.removesuffix("/v1")
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings.readiness_timeout_seconds
 
     async def read_probe(client: httpx.AsyncClient, url: str) -> object:
         async with client.stream("GET", url, headers={"Accept-Encoding": "identity"}) as response:
@@ -80,38 +87,57 @@ async def check_provider_readiness(
 
     try:
         async with (
-            asyncio.timeout(deadline),
+            asyncio.timeout_at(deadline),
             httpx.AsyncClient(
-                transport=transport, trust_env=False, follow_redirects=False, timeout=deadline
+                transport=transport,
+                trust_env=False,
+                follow_redirects=False,
+                timeout=settings.readiness_timeout_seconds,
             ) as client,
         ):
             while True:
                 try:
-                    health = await read_probe(
-                        client, f"{provider.base_url.removesuffix('/v1')}/health"
-                    )
+                    health = await read_probe(client, f"{origin}/health")
                     if not isinstance(health, dict) or not isinstance(health.get("status"), str):
                         raise RealRuntimeError("provider_incompatible")
                     if health["status"] != "ok":
                         raise RealRuntimeError("provider_unavailable")
                     payload = await read_probe(client, f"{provider.base_url}/models")
-                    break
+                    models = payload.get("data") if isinstance(payload, dict) else None
+                    if not isinstance(models, list) or any(
+                        not isinstance(model, dict) or not isinstance(model.get("id"), str)
+                        for model in models
+                    ):
+                        raise RealRuntimeError("provider_incompatible")
+                    if sum(model["id"] == provider.model for model in models) != 1:
+                        raise RealRuntimeError("provider_incompatible")
+                    props = await read_probe(client, f"{origin}/props")
+                    if not isinstance(props, dict):
+                        raise RealRuntimeError("provider_incompatible")
+                    config = props.get("default_generation_settings")
+                    context = config.get("n_ctx") if isinstance(config, dict) else None
+                    slots = props.get("total_slots")
+                    if (
+                        type(context) is not int
+                        or context != settings.context_tokens
+                        or type(slots) is not int
+                        or slots != 1
+                    ):
+                        raise RealRuntimeError("provider_incompatible")
+                    await probe_input_tokens(client, provider)
+                    if loop.time() >= deadline:
+                        raise TimeoutError
+                    return
                 except (_ProviderStarting, httpx.ConnectError):
                     await asyncio.sleep(_READINESS_RETRY_SECONDS)
     except (TimeoutError, httpx.TimeoutException):
         raise RealRuntimeError("provider_timeout") from None
     except RealRuntimeError:
         raise
+    except ProviderError:
+        raise RealRuntimeError("provider_incompatible") from None
     except Exception:
         raise RealRuntimeError("provider_unavailable") from None
-
-    models = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(models, list) or any(
-        not isinstance(model, dict) or not isinstance(model.get("id"), str) for model in models
-    ):
-        raise RealRuntimeError("provider_incompatible")
-    if sum(model["id"] == provider.model for model in models) != 1:
-        raise RealRuntimeError("provider_incompatible")
 
 
 def _build_runtime(settings: RealAnalysisSettings, provider: LlamaCppProvider) -> RealRuntime:
@@ -144,7 +170,9 @@ async def initialize_real_runtime(
     real = settings.real_analysis
     await check_provider_readiness(real, transport=transport)
     try:
-        provider = LlamaCppProvider(real.provider, transport=transport)
+        provider = LlamaCppProvider(
+            real.provider, transport=transport, context_tokens=real.context_tokens
+        )
     except Exception:
         raise RealRuntimeError("invalid_configuration") from None
     return await asyncio.to_thread(_build_runtime, real, provider)

@@ -94,7 +94,7 @@ class Trace:
             code = getattr(exc, "code", None)
             if isinstance(exc, TimeoutError):
                 error_code = "timeout"
-            elif code in ("analysis_busy", "analysis_unavailable"):
+            elif code in ("analysis_busy", "analysis_unavailable", "context_budget_exceeded"):
                 error_code = code
             else:
                 error_code = "execution_error"

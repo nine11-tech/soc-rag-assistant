@@ -51,6 +51,7 @@
   "error_invalid_json": "Requête refusée : le JSON n'est pas valide.",
   "error_invalid_alert": "Requête refusée : le format n'est pas celui attendu (structure, langue, longueur ou profondeur).",
   "error_payload_too_large": "Requête trop volumineuse : elle n'a pas été analysée.",
+  "error_context_budget_exceeded": "Le contexte de l'analyse dépasse la capacité du modèle.",
   "error_unsupported_media_type": "Requête refusée : le contenu doit être du JSON.",
   "error_analysis_busy": "Une autre requête utilise la capacité d'analyse.",
   "error_analysis_unavailable": "Le service d'analyse est temporairement indisponible.",

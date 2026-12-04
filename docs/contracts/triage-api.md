@@ -1213,6 +1213,7 @@ du rapport accepté. Les chaînes de version sont représentées par des emprein
 | 400 | `invalid_json` | corps vide, JSON cassé ou UTF-8 invalide |
 | 422 | `invalid_alert` | JSON valide mais structure incorrecte : champ manquant ou mal typé, `source`/`language` inconnus, question trop longue, imbrication trop profonde, rapport invalide dans `/chat`, requête `/retrieve` invalide (section 8.1) |
 | 413 | `payload_too_large` | corps plus grand que la limite de la route (taille annoncée **ou** octets réellement reçus) |
+| 413 | `context_budget_exceeded` | en mode réel, jetons du prompt et sortie réservée dépassent le contexte du modèle |
 | 415 | `unsupported_media_type` | `Content-Type` autre que `application/json` (`; charset=utf-8` accepté) |
 | 503 | `analysis_busy` | le créneau partagé du mode réel est occupé |
 | 503 | `analysis_unavailable` | moteur temporairement indisponible ou reprise de l'inférence non confirmée |
@@ -1221,10 +1222,11 @@ du rapport accepté. Les chaînes de version sont représentées par des emprein
 | 404 | `not_found` | route inconnue |
 | 405 | `method_not_allowed` | mauvaise méthode HTTP sur une route existante |
 
-Messages fixes des deux erreurs du mode réel :
+Messages fixes des erreurs propres au mode réel :
 
 | Code | Français | English |
 | --- | --- | --- |
+| `context_budget_exceeded` | Le contexte de l'analyse dépasse la capacité du modèle. | The analysis context exceeds the model's capacity. |
 | `analysis_busy` | Une autre requête utilise la capacité d'analyse. | Another request is using the analysis capacity. |
 | `analysis_unavailable` | Le service d'analyse est temporairement indisponible. | The analysis service is temporarily unavailable. |
 
@@ -1245,10 +1247,23 @@ la fin d'une requête précise. Chaque requête admise peut déclencher au plus 
 
 Les valeurs expérimentales du mode réel sont `REAL_ANALYZE_TIMEOUT_SECONDS=330`,
 `LLM_TIMEOUT_SECONDS=300`, `REAL_CONTEXT_TOKENS=8192` et `LLM_MAX_OUTPUT_TOKENS=2048`.
-Le délai de l'analyse couvre la recherche, la génération et la validation. `ANALYZE_TIMEOUT_SECONDS`
-reste le délai du mode factice, du chat et de `/retrieve`. La configuration du contexte indique
-la fenêtre attendue du moteur. La vérification avant envoi du nombre de jetons du prompt rendu
-reste à mettre en place. La génération tronquée est rejetée.
+Le délai de l'analyse couvre la recherche, le précontrôle, la génération et la validation.
+`ANALYZE_TIMEOUT_SECONDS` reste le délai du mode factice, du chat et de `/retrieve`.
+
+Le démarrage réel vérifie l'alias annoncé via `GET /v1/models`, puis le contexte configuré et
+l'unique créneau via `GET /props`. Il teste ensuite `POST /v1/chat/completions/input_tokens` avec
+une requête synthétique.
+L'analyse avec preuve suffisante envoie à cette route les mêmes octets qu'à la génération.
+Elle exige `input_tokens + LLM_MAX_OUTPUT_TOKENS <= REAL_CONTEXT_TOKENS`. La limite
+`payload_too_large` s'applique séparément aux octets du corps HTTP. L'abstention déterministe
+évite les deux appels pendant l'analyse.
+
+Le précontrôle et la génération partagent le délai du fournisseur. Un précontrôle incompatible
+ou indisponible renvoie `analysis_unavailable`. Une expiration renvoie `timeout`. Les échecs
+et annulations avant l'envoi de la génération laissent la prochaine analyse disponible.
+L'état d'inférence reste incertain en cas d'échec ambigu après l'envoi possible de la génération.
+Une réponse complète dont l'usage du prompt manque ou diffère du compte natif est rejetée avec
+`internal_error`. La génération tronquée est aussi rejetée.
 
 Limites, réglables par variables d'environnement ([`src/api/settings.py`](../../src/api/settings.py)) ; l'interface lit les mêmes variables :
 

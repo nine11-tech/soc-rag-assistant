@@ -8,7 +8,14 @@ from typing import Any, Protocol, TypeVar
 
 from starlette.requests import Request
 
-from generation.provider import GenerationResult, LLMProvider, OutputT, ProviderError
+from generation.provider import (
+    GenerationExecution,
+    GenerationResult,
+    LlamaCppProvider,
+    LLMProvider,
+    OutputT,
+    ProviderError,
+)
 from generation.report import CorpusRegistry, ReportGenerationError, generate_report
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
@@ -52,13 +59,22 @@ class _RealProvider:
     async def generate(
         self, *, system_prompt: str, data: Mapping[str, Any], output_model: type[OutputT]
     ) -> GenerationResult[OutputT]:
+        execution = None
         try:
+            if isinstance(self.provider, LlamaCppProvider):
+                execution = GenerationExecution()
+                return await self.provider.generate(
+                    system_prompt=system_prompt,
+                    data=data,
+                    output_model=output_model,
+                    execution=execution,
+                )
             return await self.provider.generate(
                 system_prompt=system_prompt, data=data, output_model=output_model
             )
         except ProviderError as exc:
             # These outcomes do not establish that the backend has finished the request.
-            if exc.code in {
+            if (execution is None or execution.generation_may_have_been_sent) and exc.code in {
                 "timeout",
                 "unavailable",
                 "request_rejected",
@@ -66,11 +82,14 @@ class _RealProvider:
                 "response_too_large",
             }:
                 self.unresolved = True
-            if exc.code == "unavailable":
+            if exc.code in {"unavailable", "preflight_unavailable"}:
                 raise ApiError("analysis_unavailable") from None
+            if exc.code == "context_budget_exceeded":
+                raise ApiError("context_budget_exceeded") from None
             raise
         except (asyncio.CancelledError, Exception):
-            self.unresolved = True
+            if execution is None or execution.generation_may_have_been_sent:
+                self.unresolved = True
             raise
 
 

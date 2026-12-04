@@ -30,6 +30,10 @@ from tests.api.test_analysis_wiring import OfflineWiring, RecordingEmbedder
 from tests.api.test_analyze import expected_input_hash
 from tests.generation.test_report import ALERT
 
+TOKEN_PATH = "/v1/chat/completions/input_tokens"
+CHAT_PATH = "/v1/chat/completions"
+PROPS = {"default_generation_settings": {"n_ctx": 8192}, "total_slots": 1}
+
 
 def real_env(root: Path) -> dict[str, str]:
     return {
@@ -92,15 +96,23 @@ def test_invalid_real_settings(tmp_path: Path, override: dict[str, str]) -> None
     assert "sensitive" not in str(failure.value)
 
 
-def provider_transport(model: str = "test-model") -> httpx.MockTransport:
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert request.method == "GET"
-        if request.url.path == "/health":
-            return httpx.Response(200, json={"status": "ok"})
-        assert request.url.path == "/v1/models"
-        return httpx.Response(200, json={"data": [{"id": model}]})
+def readiness_response(request: httpx.Request, model: str = "test-model") -> httpx.Response:
+    if request.url.path == TOKEN_PATH:
+        assert request.method == "POST"
+        body = json.loads(request.content)
+        assert json.loads(body["messages"][1]["content"]) == {"synthetic": True}
+        return httpx.Response(200, json={"input_tokens": 78})
+    assert request.method == "GET"
+    if request.url.path == "/health":
+        return httpx.Response(200, json={"status": "ok"})
+    if request.url.path == "/props":
+        return httpx.Response(200, json=PROPS)
+    assert request.url.path == "/v1/models"
+    return httpx.Response(200, json={"data": [{"id": model}]})
 
-    return httpx.MockTransport(respond)
+
+def provider_transport(model: str = "test-model") -> httpx.MockTransport:
+    return httpx.MockTransport(lambda request: readiness_response(request, model))
 
 
 class RuntimeFixture:
@@ -211,16 +223,17 @@ def test_api_lifespan_initializes_once_and_reuses_real_dependencies(
 
     def respond(request: httpx.Request) -> httpx.Response:
         probes.append(request.url.path)
-        if request.url.path == "/health":
-            return httpx.Response(200, json={"status": "ok"})
-        if request.url.path == "/v1/models":
-            return httpx.Response(200, json={"data": [{"id": "test-model"}]})
-        assert request.method == "POST" and request.url.path == "/v1/chat/completions"
+        if request.url.path == TOKEN_PATH and probes.count(TOKEN_PATH) == 2:
+            return httpx.Response(200, json={"input_tokens": 1452})
+        if request.url.path != CHAT_PATH:
+            return readiness_response(request)
+        assert request.method == "POST"
         completions.append(json.loads(request.content))
         return httpx.Response(
             200,
             json={
                 "model": "test-model",
+                "usage": {"prompt_tokens": 1452, "completion_tokens": 100},
                 "choices": [
                     {
                         "finish_reason": "stop",
@@ -282,7 +295,7 @@ def test_api_lifespan_initializes_once_and_reuses_real_dependencies(
         chat = client.post("/chat", json=question)
         assert chat.status_code == 200
         assert client.post("/chat", json=question).json() == chat.json()
-    assert probes == ["/health", "/v1/models", "/v1/chat/completions"]
+    assert probes == ["/health", "/v1/models", "/props", TOKEN_PATH, TOKEN_PATH, CHAT_PATH]
     assert len(completions) == 1
     assert len(prepared.wiring.opened) == 1
     assert not hasattr(main.app.state, "real_runtime")
@@ -381,10 +394,10 @@ def test_provider_http_rejection_blocks_subsequent_real_generation(
 
     def respond(request: httpx.Request) -> httpx.Response:
         requests.append((request.method, request.url.path))
-        if request.url.path == "/health":
-            return httpx.Response(200, json={"status": "ok"})
-        if request.url.path == "/v1/models":
-            return httpx.Response(200, json={"data": [{"id": "test-model"}]})
+        if request.url.path == TOKEN_PATH and requests.count(("POST", TOKEN_PATH)) == 2:
+            return httpx.Response(200, json={"input_tokens": 1452})
+        if request.url.path != CHAT_PATH:
+            return readiness_response(request)
         return httpx.Response(400, json={"error": "private backend details"})
 
     async def start(settings: Settings) -> real_runtime.RealRuntime:
@@ -399,7 +412,114 @@ def test_provider_http_rejection_blocks_subsequent_real_generation(
         second = client.post("/analyze", json=payload)
         assert second.status_code == 503
         assert second.json() == error_body("analysis_unavailable")
-    assert requests == [("GET", "/health"), ("GET", "/v1/models"), ("POST", "/v1/chat/completions")]
+    assert requests == [
+        ("GET", "/health"),
+        ("GET", "/v1/models"),
+        ("GET", "/props"),
+        ("POST", TOKEN_PATH),
+        ("POST", TOKEN_PATH),
+        ("POST", CHAT_PATH),
+    ]
+
+
+@pytest.mark.parametrize("failure", ["budget", "missing", "malformed", "transport"])
+def test_real_preflight_failure_does_not_send_generation_or_block_next_analysis(
+    prepared: RuntimeFixture, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    monkeypatch.setattr(main, "get_settings", lambda: prepared.settings)
+    monkeypatch.setattr(real_runtime, "MiniLmEmbedder", lambda **_: prepared.wiring.embedder)
+    probes: list[bytes] = []
+    completions: list[bytes] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            probes.append(request.content)
+            if len(probes) == 1:
+                return readiness_response(request)
+            if len(probes) == 2:
+                if failure == "budget":
+                    return httpx.Response(200, json={"input_tokens": 6145})
+                if failure == "missing":
+                    return httpx.Response(404)
+                if failure == "malformed":
+                    return httpx.Response(200, json={"input_tokens": True})
+                raise httpx.ConnectError("private backend details", request=request)
+            return httpx.Response(200, json={"input_tokens": 1452})
+        if request.url.path != CHAT_PATH:
+            return readiness_response(request)
+        completions.append(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "model": "test-model",
+                "usage": {"prompt_tokens": 1452, "completion_tokens": 100},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(prepared.wiring.provider.output),
+                        },
+                    }
+                ],
+            },
+        )
+
+    async def start(settings: Settings) -> real_runtime.RealRuntime:
+        return await initialize_real_runtime(settings, transport=httpx.MockTransport(respond))
+
+    monkeypatch.setattr(main, "initialize_real_runtime", start)
+    with TestClient(main.app) as client:
+        payload = {"source": "json", "alert": ALERT}
+        first = client.post("/analyze", json=payload)
+        if failure == "budget":
+            assert first.status_code == 413
+            assert first.json() == {
+                "error": {
+                    "code": "context_budget_exceeded",
+                    "message": {
+                        "fr": "Le contexte de l'analyse dépasse la capacité du modèle.",
+                        "en": "The analysis context exceeds the model's capacity.",
+                    },
+                },
+            }
+        else:
+            assert first.status_code == 503
+            assert first.json() == error_body("analysis_unavailable")
+        assert not completions
+        assert client.post("/analyze", json=payload).status_code == 200
+    assert len(probes) == 3 and completions == [probes[-1]]
+
+
+@pytest.mark.parametrize(
+    ("path", "status", "payload"),
+    [
+        ("/props", 200, {"default_generation_settings": {"n_ctx": 4096}, "total_slots": 1}),
+        ("/props", 200, {"default_generation_settings": {"n_ctx": 8192}, "total_slots": 2}),
+        ("/props", 200, {"default_generation_settings": {"n_ctx": 8192}, "total_slots": True}),
+        ("/props", 200, {}),
+        ("/props", 404, {}),
+        (TOKEN_PATH, 404, {}),
+        (TOKEN_PATH, 200, {"input_tokens": "78"}),
+    ],
+)
+def test_readiness_requires_context_one_slot_and_native_counting(
+    tmp_path: Path, path: str, status: int, payload: dict[str, Any]
+) -> None:
+    real = load_settings(real_env(tmp_path)).real_analysis
+    assert real is not None
+    paths: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == path:
+            return httpx.Response(status, json=payload)
+        return readiness_response(request)
+
+    with pytest.raises(RealRuntimeError, match=r"^provider_incompatible$"):
+        asyncio.run(check_provider_readiness(real, transport=httpx.MockTransport(respond)))
+    assert paths[-1] == path
+    assert CHAT_PATH not in paths
 
 
 @pytest.mark.parametrize(
@@ -522,18 +642,24 @@ def test_provider_readiness_retries_connection_refusal_and_loading(
     requested: list[str] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
-        assert request.method == "GET"
         requested.append(request.url.path)
         if len(requested) == 1:
             raise httpx.ConnectError("private connection failure", request=request)
         if len(requested) in (2, 4):
             return httpx.Response(503, json={"error": "private backend detail"})
-        if request.url.path == "/health":
-            return httpx.Response(200, json={"status": "ok"})
-        return httpx.Response(200, json={"data": [{"id": "test-model"}]})
+        return readiness_response(request)
 
     asyncio.run(check_provider_readiness(real, transport=httpx.MockTransport(respond)))
-    assert requested == ["/health", "/health", "/health", "/v1/models", "/health", "/v1/models"]
+    assert requested == [
+        "/health",
+        "/health",
+        "/health",
+        "/v1/models",
+        "/health",
+        "/v1/models",
+        "/props",
+        TOKEN_PATH,
+    ]
 
 
 @pytest.mark.parametrize("startup_failure", ["refused", "loading"])
@@ -586,7 +712,8 @@ def test_readiness_cancellation_propagates_during_polling(tmp_path: Path) -> Non
     asyncio.run(run())
 
 
-def test_provider_readiness_timeout_cancels_request(tmp_path: Path) -> None:
+@pytest.mark.parametrize("wait_on", ["/v1/models", TOKEN_PATH])
+def test_provider_readiness_timeout_cancels_request(tmp_path: Path, wait_on: str) -> None:
     real = load_settings(
         {**real_env(tmp_path), "REAL_READINESS_TIMEOUT_SECONDS": "0.02"}
     ).real_analysis
@@ -595,8 +722,8 @@ def test_provider_readiness_timeout_cancels_request(tmp_path: Path) -> None:
 
     async def stalled(request: httpx.Request) -> httpx.Response:
         nonlocal cancelled
-        if request.url.path == "/health":
-            return httpx.Response(200, json={"status": "ok"})
+        if request.url.path != wait_on:
+            return readiness_response(request)
         try:
             await asyncio.sleep(60)
         finally:

@@ -8,6 +8,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
@@ -20,7 +21,13 @@ from api.real_runtime import RealRuntime
 from api.retriever import Retriever
 from api.schemas import AnalyzeRequest, IncidentReport, RetrieveResult
 from api.settings import Settings
-from generation.provider import GenerationResult, OutputT, ProviderError
+from generation.provider import (
+    GenerationResult,
+    LlamaCppProvider,
+    OutputT,
+    ProviderError,
+    ProviderSettings,
+)
 from tests.generation.test_report import (
     ALERT,
     ATTACK_REFERENCE,
@@ -534,6 +541,87 @@ def test_ambiguous_real_generation_blocks_even_if_admission_is_delayed(
             finally:
                 admit.set()
                 await asyncio.gather(*admissions)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("phase", ["preflight", "generation"])
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_native_preflight_recovery_depends_on_generation_transmission(
+    monkeypatch: pytest.MonkeyPatch, phase: str, disconnect: bool
+) -> None:
+    async def run() -> None:
+        entered, cancelled = asyncio.Event(), asyncio.Event()
+        calls: list[str] = []
+        count_path = "/v1/chat/completions/input_tokens"
+        chat_path = "/v1/chat/completions"
+        stalled_path = count_path if phase == "preflight" else chat_path
+
+        async def respond(request: httpx.Request) -> httpx.Response:
+            path = request.url.path
+            calls.append(path)
+            if path == stalled_path and not entered.is_set():
+                entered.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+            if path == count_path:
+                return httpx.Response(200, json={"input_tokens": 80})
+            return httpx.Response(
+                200,
+                json={
+                    "model": "test-model",
+                    "usage": {"prompt_tokens": 80, "completion_tokens": 40},
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(supported_output()),
+                            },
+                        }
+                    ],
+                },
+            )
+
+        deps = OfflineAnalysis()
+        deps.service = GroundedAnalysis(
+            retriever=deps.search,
+            provider=LlamaCppProvider(
+                ProviderSettings(
+                    provider="llama_cpp",
+                    model="test-model",
+                    timeout_seconds=1 if disconnect else 0.2,
+                ),
+                context_tokens=8192,
+                transport=httpx.MockTransport(respond),
+            ),
+            corpus=FakeCorpus(),
+            check_provenance=deps.check,
+            fits_embedding=bool,
+            timeout_seconds=2,
+        )
+        activate_real(monkeypatch, deps)
+        payload = {"source": "sysmon", "alert": ALERT}
+        async with (
+            main.app.router.lifespan_context(main.app),
+            AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client,
+        ):
+            if disconnect:
+                await disconnect_analysis(entered)
+            else:
+                expired = await client.post("/analyze", json=payload)
+                assert expired.status_code == 504 and expired.json() == error_body("timeout")
+            assert cancelled.is_set()
+            response = await client.post("/analyze", json=payload)
+            if phase == "preflight":
+                assert response.status_code == 200
+                assert calls == [count_path, count_path, chat_path]
+            else:
+                assert response.status_code == 503
+                assert response.json() == error_body("analysis_unavailable")
+                assert calls == [count_path, chat_path]
 
     asyncio.run(run())
 

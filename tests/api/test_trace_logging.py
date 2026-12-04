@@ -10,6 +10,7 @@ from starlette.requests import Request
 
 from api import main
 from api.errors import ApiTimeoutError, _on_unexpected_error
+from generation.provider import ProviderError
 from observability.tracing import fingerprint
 from tests.api.test_analyze import OfflineAnalysis, activate_real
 from tests.generation.test_report import ALERT
@@ -161,3 +162,22 @@ def test_real_trace_sanitizes_backend_failure_and_subsequent_unavailability(
     assert all("model" not in event["versions"] and not event["references"] for event in events)
     assert "private backend token and completion" not in caplog.text + first.text + second.text
     assert all(row.exc_info is None for row in caplog.records)
+
+
+def test_context_budget_trace_has_only_sanitized_attribution(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deps = OfflineAnalysis()
+    deps.provider.output = ProviderError("context_budget_exceeded")
+    activate_real(monkeypatch, deps)
+    caplog.set_level(logging.INFO, logger="soc_assistant.trace")
+    with TestClient(main.app) as client:
+        alert = {**ALERT, "private": "private alert evidence"}
+        response = client.post("/analyze", json={"source": "json", "alert": alert})
+    assert response.status_code == 413
+    event = next(
+        json.loads(row.message) for row in caplog.records if row.name == "soc_assistant.trace"
+    )
+    assert event["error_code"] == "context_budget_exceeded"
+    assert not event["references"] and "model" not in event["versions"]
+    assert "private alert evidence" not in caplog.text + response.text
