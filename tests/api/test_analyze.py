@@ -15,12 +15,13 @@ from httpx import ASGITransport, AsyncClient
 from starlette.types import Message
 
 from api import main
-from api.analyze import GroundedAnalysis
+from api.analyze import GroundedAnalysis, SearchContext
 from api.errors import ApiTimeoutError, error_body
 from api.real_runtime import RealRuntime
 from api.retriever import Retriever
 from api.schemas import AnalyzeRequest, IncidentReport, RetrieveResult
 from api.settings import Settings
+from generation import provider as generation_provider
 from generation.provider import (
     GenerationResult,
     LlamaCppProvider,
@@ -28,6 +29,7 @@ from generation.provider import (
     ProviderError,
     ProviderSettings,
 )
+from generation.report import ReportGenerationError
 from tests.generation.test_report import (
     ALERT,
     ATTACK_REFERENCE,
@@ -35,6 +37,18 @@ from tests.generation.test_report import (
     FakeProvider,
     supported_output,
 )
+
+SENSITIVE_ALERT = {**ALERT, "UserContext": "private-marker-alert"}
+
+
+def assert_diagnostics(caplog: pytest.LogCaptureFixture, *categories: str) -> None:
+    assert [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name == "uvicorn.error"
+    ] == [("ERROR", f"Real analysis rejected: {category}") for category in categories]
+    assert "private-marker-" not in caplog.text
+    assert all(not record.exc_info and not record.stack_info for record in caplog.records)
 
 
 class Search(Retriever):
@@ -241,7 +255,9 @@ def test_empty_flat_query_preserves_nested_input(offline: OfflineAnalysis) -> No
 @pytest.mark.parametrize(
     "failure", ["unassessed", "provenance", "citation", "malformed", "unavailable", "deadline"]
 )
-def test_rejected_reports_use_existing_envelope(offline: OfflineAnalysis, failure: str) -> None:
+def test_rejected_reports_use_existing_envelope(
+    offline: OfflineAnalysis, caplog: pytest.LogCaptureFixture, failure: str
+) -> None:
     if failure == "unassessed":
         offline.search.score_semantics = "keyword_fraction"
     elif failure == "provenance":
@@ -260,6 +276,8 @@ def test_rejected_reports_use_existing_envelope(offline: OfflineAnalysis, failur
     assert response.status_code == (504 if failure == "deadline" else 500)
     assert set(response.json()["error"]["message"]) == {"fr", "en"}
     assert "sensitive" not in response.text and ALERT["CommandLine"] not in response.text
+    assert_diagnostics(caplog)
+    assert "sensitive" not in caplog.text and ALERT["CommandLine"] not in caplog.text
     if failure == "unassessed":
         assert not offline.provider.calls
 
@@ -405,6 +423,274 @@ def activate_real(monkeypatch: pytest.MonkeyPatch, deps: OfflineAnalysis) -> Non
     monkeypatch.setattr(main, "initialize_real_runtime", start)
 
 
+@pytest.mark.parametrize(
+    ("code", "status", "public_code", "unresolved"),
+    [
+        ("output_truncated", 500, "internal_error", False),
+        ("invalid_output", 500, "internal_error", False),
+        ("invalid_response", 500, "internal_error", True),
+        ("unavailable", 503, "analysis_unavailable", True),
+        ("preflight_unavailable", 503, "analysis_unavailable", False),
+        ("context_budget_exceeded", 413, "context_budget_exceeded", False),
+        ("timeout", 504, "timeout", True),
+    ],
+)
+def test_real_provider_diagnostics(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    code: str,
+    status: int,
+    public_code: str,
+    unresolved: bool,
+) -> None:
+    calls: list[str] = []
+    count_path = "/v1/chat/completions/input_tokens"
+    chat_path = "/v1/chat/completions"
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == count_path:
+            if code == "preflight_unavailable":
+                return httpx.Response(503, text="private-marker-preflight-body")
+            return httpx.Response(
+                200, json={"input_tokens": 8192 if code == "context_budget_exceeded" else 80}
+            )
+        assert request.url.path == chat_path
+        if code == "unavailable":
+            return httpx.Response(503, text="private-marker-unavailable-body")
+        if code == "timeout":
+            raise httpx.ReadTimeout("private-marker-provider-exception", request=request)
+        if code == "invalid_response":
+            return httpx.Response(200, text="private-marker-invalid-envelope")
+        return httpx.Response(
+            200,
+            json={
+                "model": "test-model",
+                "usage": {"prompt_tokens": 80, "completion_tokens": 40},
+                "choices": [
+                    {
+                        "finish_reason": "length" if code == "output_truncated" else "stop",
+                        "message": {"role": "assistant", "content": "private-marker-model-output"},
+                    }
+                ],
+            },
+        )
+
+    deps = OfflineAnalysis()
+    deps.service = GroundedAnalysis(
+        retriever=deps.search,
+        provider=LlamaCppProvider(
+            ProviderSettings(provider="llama_cpp", model="test-model"),
+            context_tokens=8192,
+            transport=httpx.MockTransport(respond),
+        ),
+        corpus=FakeCorpus(),
+        check_provenance=deps.check,
+        fits_embedding=bool,
+        timeout_seconds=2,
+    )
+    activate_real(monkeypatch, deps)
+    payload = {"source": "sysmon", "alert": SENSITIVE_ALERT}
+    with TestClient(main.app) as client:
+        response = client.post("/analyze", json=payload)
+        assert (response.status_code, response.json()) == (status, error_body(public_code))
+        assert "private-marker-" not in response.text
+        assert deps.service._real_provider.unresolved is unresolved
+        assert not deps.service.slots.locked()
+        if unresolved:
+            blocked = client.post("/analyze", json=payload)
+            assert (blocked.status_code, blocked.json()) == (
+                503,
+                error_body("analysis_unavailable"),
+            )
+            assert "private-marker-" not in blocked.text
+
+    expected_calls = [count_path]
+    if code not in {"preflight_unavailable", "context_budget_exceeded"}:
+        expected_calls.append(chat_path)
+    assert calls == expected_calls
+    assert_diagnostics(caplog, f"stage=provider code={code}")
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "public_code", "category"),
+    [
+        ("facts", 500, "internal_error", "stage=report_validation code=invalid_observed_facts"),
+        ("input", 422, "invalid_alert", "stage=report_validation code=invalid_input"),
+        ("provenance", 500, "internal_error", "stage=provenance code=provenance_rejected"),
+        ("unexpected", 500, "internal_error", "stage=analysis code=unexpected_error"),
+        ("retrieval", 503, "analysis_unavailable", "stage=analysis code=unexpected_error"),
+        ("missing", 500, "internal_error", "stage=analysis code=missing_evidence_decision"),
+        ("unknown", 500, "internal_error", "stage=provider code=unknown_error_code"),
+        ("malformed", 500, "internal_error", "stage=provider code=unknown_error_code"),
+        (
+            "malformed_report",
+            500,
+            "internal_error",
+            "stage=report_validation code=unknown_error_code",
+        ),
+    ],
+)
+def test_real_analysis_diagnostics(
+    offline: OfflineAnalysis,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+    status: int,
+    public_code: str,
+    category: str,
+) -> None:
+    def broken_search(request: AnalyzeRequest) -> SearchContext:
+        raise RuntimeError("private-marker-retrieval-exception")
+
+    if failure == "facts":
+        offline.provider.output["observed_facts"][0]["value"] = "private-marker-observed-fact"
+    elif failure == "input":
+        offline.provider.output = ReportGenerationError("invalid_input")
+    elif failure == "provenance":
+        offline.findings = ("private-marker-provenance-finding",)
+    elif failure == "unexpected":
+        offline.provider.output = RuntimeError("private-marker-exception-message")
+    elif failure == "retrieval":
+        monkeypatch.setattr(offline.service, "_search", broken_search)
+    elif failure == "missing":
+        monkeypatch.setattr(offline.service, "_search", lambda _: SearchContext((), None, (), ()))
+    elif failure == "malformed_report":
+        offline.provider.output = ReportGenerationError("invalid_model_output")
+        monkeypatch.setattr(offline.provider.output, "code", ["private-marker-report-code"])
+    else:
+        offline.provider.output = ProviderError("invalid_output")
+        code = "private-marker-provider-code"
+        monkeypatch.setattr(
+            offline.provider.output, "code", code if failure == "unknown" else [code]
+        )
+
+    activate_real(monkeypatch, offline)
+    payload = {"source": "sysmon", "alert": SENSITIVE_ALERT}
+    with TestClient(main.app) as client:
+        response = client.post("/analyze", json=payload)
+        if failure in {"unknown", "malformed"}:
+            assert offline.service._real_provider.unresolved
+            blocked = client.post("/analyze", json=payload)
+            assert blocked.status_code == 503
+            assert blocked.json() == error_body("analysis_unavailable")
+            assert "private-marker-" not in blocked.text
+            assert len(offline.provider.calls) == 1
+
+    assert (response.status_code, response.json()) == (status, error_body(public_code))
+    assert "private-marker-" not in response.text
+    assert not offline.service.slots.locked()
+    assert_diagnostics(caplog, category)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        pytest.param("private-marker-native-code", id="unknown-string"),
+        pytest.param(["private-marker-native-code"], id="malformed-list"),
+    ],
+)
+@pytest.mark.parametrize("phase", ["preflight", "generation"])
+def test_unknown_native_provider_code_latches_only_after_possible_submission(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    code: object,
+    phase: str,
+) -> None:
+    error = ProviderError("invalid_output")
+    monkeypatch.setattr(error, "code", code)
+    error.args = ("private-marker-native-exception",)
+    calls: list[str] = []
+    count_path = "/v1/chat/completions/input_tokens"
+    chat_path = "/v1/chat/completions"
+
+    count_input_tokens = generation_provider._count_input_tokens
+
+    async def inject_preflight_failure(
+        client: httpx.AsyncClient, settings: ProviderSettings, body: bytes
+    ) -> int:
+        count = await count_input_tokens(client, settings, body)
+        if calls == [count_path]:
+            raise error
+        return count
+
+    if phase == "preflight":
+        # Inject after native token counting has completed, before generation can be sent.
+        monkeypatch.setattr(generation_provider, "_count_input_tokens", inject_preflight_failure)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == count_path:
+            return httpx.Response(200, json={"input_tokens": 80})
+        assert request.url.path == chat_path
+        if phase == "generation":
+            raise error
+        return httpx.Response(
+            200,
+            json={
+                "model": "test-model",
+                "usage": {"prompt_tokens": 80, "completion_tokens": 40},
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": json.dumps(supported_output())},
+                    }
+                ],
+            },
+        )
+
+    deps = OfflineAnalysis()
+    deps.service = GroundedAnalysis(
+        retriever=deps.search,
+        provider=LlamaCppProvider(
+            ProviderSettings(provider="llama_cpp", model="test-model"),
+            context_tokens=8192,
+            transport=httpx.MockTransport(respond),
+        ),
+        corpus=FakeCorpus(),
+        check_provenance=deps.check,
+        fits_embedding=bool,
+        timeout_seconds=2,
+    )
+    activate_real(monkeypatch, deps)
+    payload = {"source": "sysmon", "alert": SENSITIVE_ALERT}
+
+    with TestClient(main.app) as client:
+        response = client.post("/analyze", json=payload)
+        assert (response.status_code, response.json()) == (500, error_body("internal_error"))
+        assert "private-marker-" not in response.text
+        assert not deps.service.slots.locked()
+        assert deps.service._real_provider.unresolved is (phase == "generation")
+
+        follow_up = client.post("/analyze", json=payload)
+        if phase == "generation":
+            assert follow_up.status_code == 503
+            assert follow_up.json() == error_body("analysis_unavailable")
+            assert "private-marker-" not in follow_up.text
+            assert calls == [count_path, chat_path]
+        else:
+            assert follow_up.status_code == 200
+            assert follow_up.json()["abstained"] is False
+            assert calls == [count_path, count_path, chat_path]
+        assert not deps.service.slots.locked()
+
+    assert_diagnostics(caplog, "stage=provider code=unknown_error_code")
+
+
+def test_real_success_and_abstention_do_not_log_rejections(
+    offline: OfflineAnalysis, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    activate_real(monkeypatch, offline)
+    with TestClient(main.app) as client:
+        for alert, abstained in ((SENSITIVE_ALERT, False), ({}, True)):
+            response = client.post("/analyze", json={"source": "sysmon", "alert": alert})
+            assert response.status_code == 200
+            assert response.json()["abstained"] is abstained
+            assert response.json()["input_hash"] == expected_input_hash(alert)
+    assert len(offline.provider.calls) == 1
+    assert_diagnostics(caplog)
+
+
 @pytest.mark.parametrize("backend", ["fake", "dense"])
 def test_retrieve_without_lifespan_respects_backend_selection(
     monkeypatch: pytest.MonkeyPatch, backend: str
@@ -485,7 +771,7 @@ def test_real_retrieval_retains_shared_capacity_without_late_generation(
 
 @pytest.mark.parametrize("disconnect", [True, False])
 def test_ambiguous_real_generation_blocks_even_if_admission_is_delayed(
-    monkeypatch: pytest.MonkeyPatch, disconnect: bool
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, disconnect: bool
 ) -> None:
     async def run() -> None:
         sent, cancelled = asyncio.Event(), asyncio.Event()
@@ -543,6 +829,10 @@ def test_ambiguous_real_generation_blocks_even_if_admission_is_delayed(
                 await asyncio.gather(*admissions)
 
     asyncio.run(run())
+    if disconnect:
+        assert_diagnostics(caplog)
+    else:
+        assert_diagnostics(caplog, "stage=analysis code=timeout")
 
 
 @pytest.mark.parametrize("phase", ["preflight", "generation"])

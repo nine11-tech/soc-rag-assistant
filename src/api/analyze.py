@@ -1,14 +1,16 @@
 """Async analysis orchestration and admission for the shared real backend."""
 
 import asyncio
+import logging
 import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol, TypeVar, get_args
 
 from starlette.requests import Request
 
 from generation.provider import (
+    ErrorCode,
     GenerationExecution,
     GenerationResult,
     LlamaCppProvider,
@@ -16,7 +18,12 @@ from generation.provider import (
     OutputT,
     ProviderError,
 )
-from generation.report import CorpusRegistry, ReportGenerationError, generate_report
+from generation.report import (
+    CorpusRegistry,
+    ReportErrorCode,
+    ReportGenerationError,
+    generate_report,
+)
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
 from .errors import ApiError, ApiTimeoutError
@@ -32,6 +39,21 @@ from .schemas import (
 )
 from .settings import get_settings
 from .triage_orchestrator import QUERY_SEPARATOR, fit_search_fields, triage
+
+# Uvicorn's default error handler remains active with --no-access-log.
+_logger = logging.getLogger("uvicorn.error")
+_provider_codes: frozenset[str] = frozenset(get_args(ErrorCode))
+_report_codes: frozenset[str] = frozenset(get_args(ReportErrorCode))
+
+
+def _safe_code(value: object, allowed: frozenset[str]) -> str:
+    if type(value) is str and value in allowed:
+        return value
+    return "unknown_error_code"
+
+
+def _log_rejection(stage: str, code: str) -> None:
+    _logger.error("Real analysis rejected: stage=%s code=%s", stage, code)
 
 
 class AnalysisService(Protocol):
@@ -73,18 +95,22 @@ class _RealProvider:
                 system_prompt=system_prompt, data=data, output_model=output_model
             )
         except ProviderError as exc:
+            code = _safe_code(exc.code, _provider_codes)
             # These outcomes do not establish that the backend has finished the request.
-            if (execution is None or execution.generation_may_have_been_sent) and exc.code in {
+            if (execution is None or execution.generation_may_have_been_sent) and code in {
                 "timeout",
                 "unavailable",
                 "request_rejected",
                 "invalid_response",
                 "response_too_large",
+                "unknown_error_code",
             }:
                 self.unresolved = True
-            if exc.code in {"unavailable", "preflight_unavailable"}:
+            if code in {"unavailable", "preflight_unavailable"}:
+                _log_rejection("provider", code)
                 raise ApiError("analysis_unavailable") from None
-            if exc.code == "context_budget_exceeded":
+            if code == "context_budget_exceeded":
+                _log_rejection("provider", code)
                 raise ApiError("context_budget_exceeded") from None
             raise
         except (asyncio.CancelledError, Exception):
@@ -186,10 +212,17 @@ class GroundedAnalysis:
         try:
             async with asyncio.timeout_at(deadline):
                 worker = loop.run_in_executor(None, self._search, request)
-                context = await self._await_search(worker, real=real)
+                try:
+                    context = await self._await_search(worker, real=real)
+                except ApiError as exc:
+                    if real and exc.code == "analysis_unavailable":
+                        _log_rejection("analysis", "unexpected_error")
+                    raise
                 if loop.time() >= deadline:
                     raise ApiTimeoutError()
                 if context.decision is None:
+                    if real:
+                        _log_rejection("analysis", "missing_evidence_decision")
                     raise ApiError("internal_error")
                 report = await generate_report(
                     request.alert,
@@ -222,10 +255,30 @@ class GroundedAnalysis:
                 if self.check_provenance(
                     report, alert=request.alert, references=context.references
                 ):
+                    if real:
+                        _log_rejection("provenance", "provenance_rejected")
                     raise ApiError("internal_error")
                 if loop.time() >= deadline:
                     raise ApiTimeoutError()
                 return report
+        except ProviderError as exc:
+            if real:
+                _log_rejection("provider", _safe_code(exc.code, _provider_codes))
+            raise
+        except ReportGenerationError as exc:
+            if real:
+                _log_rejection("report_validation", _safe_code(exc.code, _report_codes))
+            raise
+        except TimeoutError:
+            if real:
+                _log_rejection("analysis", "timeout")
+            raise
+        except ApiError:
+            raise
+        except Exception:
+            if real:
+                _log_rejection("analysis", "unexpected_error")
+            raise
         finally:
             self._finish_search(worker)
 
@@ -289,11 +342,11 @@ async def analyze_connected(work: Awaitable[T], connection: Request) -> T:
     except TimeoutError:
         raise ApiTimeoutError() from None
     except ProviderError as exc:
-        if exc.code == "timeout":
+        if _safe_code(exc.code, _provider_codes) == "timeout":
             raise ApiTimeoutError() from None
         raise ApiError("internal_error") from None
     except ReportGenerationError as exc:
-        if exc.code == "invalid_input":
+        if _safe_code(exc.code, _report_codes) == "invalid_input":
             raise ApiError("invalid_alert") from None
         raise ApiError("internal_error") from None
     except ApiError:
