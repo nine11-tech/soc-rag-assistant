@@ -1,0 +1,18 @@
+--- a/src/api/analyze.py
++++ b/src/api/analyze.py
+@@ -9,6 +9,7 @@
+ 
+ from starlette.requests import Request
+ 
++from generation.compact import generate_compact_report as generate_report
+ from generation.provider import (
+     ErrorCode,
+     GenerationExecution,
+@@ -22,7 +23,6 @@
+     CorpusRegistry,
+     ReportErrorCode,
+     ReportGenerationError,
+-    generate_report,
+ )
+ from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
+ 
