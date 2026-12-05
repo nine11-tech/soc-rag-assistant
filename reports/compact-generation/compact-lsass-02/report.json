@@ -1,0 +1,144 @@
+{
+  "report_id": "0a4787f5-915a-4bc3-a642-8e7ea04aee1d",
+  "created_at": "2026-12-05T16:06:20.021932Z",
+  "input_hash": "c4b82ea9854976e1bbf3b4890847c7115a524f096b29c1fbdaa289e843e8bef7",
+  "summary": {
+    "fr": "Une tentative d'accès à lsass.exe via rundll32.exe a été observée, avec un accès autorisé à des données sensibles. L'interaction est liée à une technique de récupération de données de mémoire, mais aucune preuve directe de lecture réussie n",
+    "en": "A attempted access to lsass.exe via rundll32.exe was observed, with authorized access to sensitive data. The interaction is linked to memory data extraction, but no direct evidence of successful reading is available."
+  },
+  "observed_facts": [
+    {
+      "field": "_comment",
+      "value": "SYNTHETIC alert for tests and demos. Fake host, user, GUIDs and call trace."
+    },
+    {
+      "field": "EventID",
+      "value": "10"
+    },
+    {
+      "field": "Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-10-02 22:41:07.903"
+    },
+    {
+      "field": "Computer",
+      "value": "WS-LAB-017.lab.local"
+    },
+    {
+      "field": "SourceProcessGUID",
+      "value": "{00000000-0000-0000-0000-000000000010}"
+    },
+    {
+      "field": "SourceProcessId",
+      "value": "6120"
+    },
+    {
+      "field": "SourceThreadId",
+      "value": "6124"
+    },
+    {
+      "field": "SourceImage",
+      "value": "C:\\Windows\\System32\\rundll32.exe"
+    },
+    {
+      "field": "TargetProcessGUID",
+      "value": "{00000000-0000-0000-0000-000000000011}"
+    },
+    {
+      "field": "TargetProcessId",
+      "value": "692"
+    },
+    {
+      "field": "TargetImage",
+      "value": "C:\\Windows\\System32\\lsass.exe"
+    },
+    {
+      "field": "GrantedAccess",
+      "value": "0x1010"
+    },
+    {
+      "field": "CallTrace",
+      "value": "C:\\Windows\\SYSTEM32\\ntdll.dll+9d204|C:\\Windows\\System32\\KERNELBASE.dll+2c13e|C:\\Windows\\System32\\comsvcs.dll+5a2b1|C:\\Windows\\System32\\rundll32.exe+3b7a"
+    },
+    {
+      "field": "SourceUser",
+      "value": "LAB\\user07"
+    },
+    {
+      "field": "TargetUser",
+      "value": "NT AUTHORITY\\SYSTEM"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1003.001",
+      "mitre_name": "LSASS Memory",
+      "confidence": "low",
+      "justification": {
+        "fr": "L'appel à lsass.exe via rundll32.exe est un comportement connu dans le cadre de tentatives de récupération de données de mémoire. Cependant, l'absence de dump de mémoire et de preuves d'accès réussi réduit la confiance dans l'activité réel.",
+        "en": "Calling lsass.exe via rundll32.exe is a known behavior in memory data extraction attempts. However, the absence of memory dumps and proof of successful access reduces confidence in actual activity."
+      },
+      "evidence": [
+        "SourceImage",
+        "TargetImage",
+        "GrantedAccess",
+        "CallTrace"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Si une lecture réussie de la mémoire de lsass a eu lieu, cela pourrait permettre d'extraire des informations de sécurité telles que des mots de passe ou des clés de chiffrement.",
+    "en": "If successful reading of lsass memory occurred, it could enable extraction of sensitive information such as passwords or encryption keys."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier si des dumps de mémoire de lsass ont été générés dans les logs de sécurité ou dans les fichiers de journal système.",
+        "en": "Check if lsass memory dumps were generated in security logs or system event logs."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les processus en cours d'exécution pour détecter d'autres appels à rundll32.exe ou à des modules de sécurité sensibles.",
+        "en": "Analyze running processes for additional calls to rundll32.exe or to sensitive security modules."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucun dump de mémoire de lsass n'est observé. L'accès accordé ne confirme pas une lecture réussie.",
+      "en": "No lsass memory dump is observed. Granted access does not confirm successful memory reading."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'appel à rundll32.exe peut être une fonctionnalité normale de mise à jour ou de gestion de configuration système.",
+      "en": "The call to rundll32.exe may be a normal system update or configuration management function."
+    },
+    {
+      "fr": "L'accès à lsass.exe peut être une opération de diagnostic ou de maintenance système autorisée.",
+      "en": "Access to lsass.exe may be a legitimate diagnostic or system maintenance operation."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1003.001",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "compact-0.2.1",
+    "corpus_version": "20.0"
+  }
+}
