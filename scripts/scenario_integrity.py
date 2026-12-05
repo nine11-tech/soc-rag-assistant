@@ -31,9 +31,28 @@ def git_blob(root: Path, commit: str, name: str) -> bytes:
         raise ValueError("Source revision could not be verified") from None
 
 
+def git_object_type(root: Path, revision: str) -> bytes:
+    try:
+        return subprocess.run(
+            ["git", "-C", str(root), "cat-file", "-t", revision],
+            check=True,
+            capture_output=True,
+            timeout=10,
+        ).stdout.strip()
+    except (subprocess.SubprocessError, OSError):
+        raise ValueError("Source revision could not be verified") from None
+
+
 def source_fingerprints(
-    root: Path, commit: str, reader: Callable[[Path, str, str], bytes] | None = None
+    root: Path,
+    commit: str,
+    reader: Callable[[Path, str, str], bytes] | None = None,
+    *,
+    revision_reader: Callable[[Path, str], bytes] | None = None,
+    snapshots: dict[str, bytes] | None = None,
 ) -> dict[str, str]:
+    if (revision_reader or git_object_type)(root, commit) != b"commit":
+        raise ValueError("--source-commit must identify a Git commit object")
     read = reader or git_blob
     files = [
         p
@@ -61,10 +80,12 @@ def source_fingerprints(
         if raw != read(root, commit, name):
             raise ValueError("Executing source or configuration differs from --source-commit")
         result[name] = hashlib.sha256(raw).hexdigest()
+        if snapshots is not None:
+            snapshots[name] = raw
     return result
 
 
-def execution_environment(root: Path) -> dict[str, Any]:
+def execution_environment(root: Path, fingerprints: dict[str, str]) -> dict[str, Any]:
     prefixes = {
         "api",
         "generation",
@@ -75,13 +96,29 @@ def execution_environment(root: Path) -> dict[str, Any]:
         "scripts",
     }
     for name, module in tuple(sys.modules.items()):
+        if name == "__main__":
+            name = getattr(getattr(module, "__spec__", None), "name", name)
         file = getattr(module, "__file__", None)
+        if name.split(".")[0] not in prefixes or not file:
+            continue
+        relative = Path(*name.split("."))
+        base = root if name.split(".")[0] == "scripts" else root / "src"
+        candidates = (base / relative.with_suffix(".py"), base / relative / "__init__.py")
+        resolved = Path(file).resolve()
+        matched = next(
+            (
+                path
+                for path in candidates
+                if path.relative_to(root).as_posix() in fingerprints and resolved == path.absolute()
+            ),
+            None,
+        )
         if (
-            name.split(".")[0] in prefixes
-            and file
-            and not Path(file).resolve().is_relative_to(root.resolve())
+            matched is None
+            or hashlib.sha256(resolved.read_bytes()).hexdigest()
+            != fingerprints[matched.relative_to(root).as_posix()]
         ):
-            raise ValueError("Imported project code is outside the executing checkout")
+            raise ValueError("Imported project module does not match its verified source file")
     return {
         "python": sys.version,
         "platform": platform.platform(),

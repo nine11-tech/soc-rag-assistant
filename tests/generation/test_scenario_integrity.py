@@ -5,6 +5,7 @@ import io
 import json
 import tarfile
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -77,7 +78,146 @@ def test_source_commit_rejects_changed_executing_code(tmp_path: Path) -> None:
     (tmp_path / "src").mkdir()
     (tmp_path / "src/module.py").write_bytes(b"modified\n")
     with pytest.raises(ValueError, match="differs"):
-        integrity.source_fingerprints(tmp_path, "a" * 40, lambda *_: b"committed\n")
+        integrity.source_fingerprints(
+            tmp_path,
+            "a" * 40,
+            lambda *_: b"committed\n",
+            revision_reader=lambda *_: b"commit",
+        )
+
+
+@pytest.mark.parametrize("kind", [b"tree", b"blob", b"tag"])
+def test_source_revision_must_be_commit_object(tmp_path: Path, kind: bytes) -> None:
+    def read(*_: Any) -> bytes:
+        pytest.fail("Non-commit revisions must fail before reading source files")
+
+    with pytest.raises(ValueError, match="commit object"):
+        integrity.source_fingerprints(tmp_path, "a" * 40, read, revision_reader=lambda *_: kind)
+
+
+@pytest.mark.parametrize("location", ["alternative", "outside", "changed", "correct"])
+def test_loaded_module_is_bound_to_its_verified_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, location: str
+) -> None:
+    tracked = tmp_path / "src/generation/prompts/report.py"
+    tracked.parent.mkdir(parents=True)
+    tracked.write_bytes(b"verified prompt")
+    fingerprints = {
+        "src/generation/prompts/report.py": hashlib.sha256(tracked.read_bytes()).hexdigest()
+    }
+    loaded = tracked
+    if location in {"alternative", "outside"}:
+        loaded = tmp_path / location / "report.py"
+        loaded.parent.mkdir()
+        loaded.write_bytes(b"modified prompt")
+    elif location == "changed":
+        tracked.write_bytes(b"changed after verification")
+    module = ModuleType("generation.prompts.report")
+    module.__file__ = str(loaded)
+    monkeypatch.setattr(integrity.sys, "modules", {module.__name__: module})
+    monkeypatch.setattr(integrity.importlib.metadata, "distributions", lambda: [])
+    monkeypatch.setattr(integrity.platform, "platform", lambda: "offline-test")
+    if location == "correct":
+        assert integrity.execution_environment(tmp_path, fingerprints)["dependencies"] == {}
+    else:
+        with pytest.raises(ValueError, match="verified source file"):
+            integrity.execution_environment(tmp_path, fingerprints)
+
+
+def test_verified_manifest_snapshot_survives_path_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = (Path(__file__).parents[1] / "fixtures/synthetic_attack_stix.json").read_bytes()
+    corpus, pin = corpus_pin(tmp_path, raw)
+    name = "data/sources/mitre_attack/v20.0/manifest.yml"
+    tracked = tmp_path / name
+    tracked.parent.mkdir(parents=True)
+    tracked.write_bytes(pin.read_bytes())
+    committed = {name: tracked.read_bytes()}
+    for filename in (
+        "pyproject.toml",
+        "requirements.txt",
+        "requirements-dev.txt",
+        "constraints.txt",
+        "docs/evaluation/scenario-report-coverage/contexts.json",
+        "tests/generation/evaluation_cases.json",
+    ):
+        path = tmp_path / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"{}")
+        committed[filename] = b"{}"
+    snapshots: dict[str, bytes] = {}
+    fingerprints = integrity.source_fingerprints(
+        tmp_path,
+        "a" * 40,
+        lambda _, __, filename: committed[filename],
+        revision_reader=lambda *_: b"commit",
+        snapshots=snapshots,
+    )
+    replacement = yaml.safe_load(pin.read_bytes())
+    replacement["artifacts"][0]["sha256"] = "0" * 64
+    tracked.write_text(yaml.safe_dump(replacement))
+
+    def no_reopen(path: Path) -> bytes:
+        assert path != tracked, "Verified manifest must not be reopened"
+        return raw
+
+    monkeypatch.setattr(Path, "read_bytes", no_reopen)
+    result = runner.FrozenCorpus.load(corpus, tracked, manifest_bytes=snapshots[name])
+    assert result.technique("T1059.001") is not None
+    assert hashlib.sha256(snapshots[name]).hexdigest() == fingerprints[name]
+
+
+def test_replacement_manifest_cannot_authorize_replacement_corpus(tmp_path: Path) -> None:
+    raw = (Path(__file__).parents[1] / "fixtures/synthetic_attack_stix.json").read_bytes()
+    corpus, pin = corpus_pin(tmp_path, raw)
+    verified = pin.read_bytes()
+    changed = raw.replace(b"T1059", b"T9998")
+    corpus_pin(tmp_path, changed)
+    with pytest.raises(runner.SourceError, match="SHA-256 mismatch"):
+        runner.FrozenCorpus.load(corpus, pin, manifest_bytes=verified)
+
+
+def test_cli_consumes_verified_manifest_despite_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = (Path(__file__).parents[1] / "fixtures/synthetic_attack_stix.json").read_bytes()
+    corpus, pin = corpus_pin(tmp_path, raw)
+    verified = pin.read_bytes()
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner, "CORPUS_MANIFEST", pin)
+
+    def verify(root: Path, commit: str, *, snapshots: dict[str, bytes]) -> dict[str, str]:
+        name = pin.relative_to(root).as_posix()
+        snapshots[name] = verified
+        corpus_pin(tmp_path, raw.replace(b"T1059", b"T9998"))
+        return {name: hashlib.sha256(verified).hexdigest()}
+
+    monkeypatch.setattr(runner, "source_fingerprints", verify)
+    monkeypatch.setattr(runner, "execution_environment", lambda *_: {})
+    monkeypatch.setattr(runner, "sha256", lambda _: runner.MODEL_SHA256)
+    monkeypatch.setattr(
+        runner, "load_settings_with_timeout", lambda _: SimpleNamespace(provider="llama_cpp")
+    )
+    monkeypatch.setattr(
+        integrity.sys,
+        "argv",
+        [
+            "generate_scenario_reports",
+            "--corpus",
+            str(corpus),
+            "--model-file",
+            "model.gguf",
+            "--source-commit",
+            "a" * 40,
+            "--runtime-version",
+            "synthetic",
+            "--runtime-image",
+            "synthetic",
+        ],
+    )
+    with pytest.raises(runner.SourceError, match="SHA-256 mismatch"):
+        runner.main()
 
 
 def test_generation_survives_report_write_failure(

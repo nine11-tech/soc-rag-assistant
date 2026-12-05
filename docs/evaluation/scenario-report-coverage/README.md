@@ -236,9 +236,11 @@ boundary (for example stop/remove the dedicated runtime and restart it) before
 starting a fresh campaign. No automatic retries or remote/fake fallbacks occur.
 
 Schema-valid output is saved immediately after provider return, before S4-03
-mapping and before the full report file. Writes are atomic per file, not a
-transaction across the whole case: an interruption may leave a generation or
-report with an incomplete manifest. Only recorded completed cases are claimed.
+mapping and before the full report file. Completed replacements are atomic per
+file, not a transaction across the whole case. A write first reserves its
+destination; interruption before replacement can leave an empty JSON file.
+Interruption may also leave a generation or report with an incomplete manifest.
+Empty/reserved files are not valid artifacts. Only recorded completed cases are claimed.
 `validated` means S4-03 validation, not complete current-endpoint acceptance.
 
 ## Review and publication
@@ -260,7 +262,10 @@ make the original LSASS report factually correct.
 
 Before inference, `--source-commit` must match all executing checkout source
 files, dependency/config declarations and consumed case/context files. Imported
-project modules must originate in that checkout. The CLI uses bounded read-only
+project modules must resolve to their corresponding verified source file and
+match its fingerprint; an alternative file inside the checkout is rejected.
+The revision must be a Git commit object, not a tree, blob or tag object.
+The CLI uses bounded read-only
 Git subprocesses for this check; it never starts a model/server process. Actual
 Python/platform and installed distribution versions are recorded. These are
 point-in-time fingerprints, not attestation of an adversarially mutable machine.
@@ -273,6 +278,8 @@ non-finite numbers. Each JSON input is read once, then parsed and hashed from
 the same bytes; corpus size/digest validation uses that snapshot before STIX
 normalization. Committed input/context snapshots are checked against the source
 fingerprints before generation.
+The corpus YAML manifest is parsed from the exact source-verified byte snapshot;
+its path is not reopened during corpus initialization.
 
 The model-file checksum verifies only the supplied local file. Runtime image,
 build description and context settings are operator-declared. The completion's

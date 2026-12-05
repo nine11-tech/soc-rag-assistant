@@ -32,7 +32,7 @@ from generation.provider import (
 )
 from generation.report import AttackTechnique, ReportGenerationError, generate_report
 from knowledge_base.ingest import normalize_attack_patterns
-from knowledge_base.sources import SourceError, load_source_manifest
+from knowledge_base.sources import SourceError, parse_source_manifest
 from scripts.evaluate_report_prompt import load_settings_with_timeout, write_document
 from scripts.scenario_integrity import execution_environment, json_snapshot, source_fingerprints
 
@@ -66,8 +66,17 @@ class FrozenCorpus:
     records: Mapping[str, Any]
 
     @classmethod
-    def load(cls, path: Path, manifest_path: Path = CORPUS_MANIFEST) -> FrozenCorpus:
-        manifest = load_source_manifest(manifest_path)
+    def load(
+        cls,
+        path: Path,
+        manifest_path: Path = CORPUS_MANIFEST,
+        *,
+        manifest_bytes: bytes | None = None,
+    ) -> FrozenCorpus:
+        manifest = parse_source_manifest(
+            manifest_path.read_bytes() if manifest_bytes is None else manifest_bytes,
+            manifest_path,
+        )
         artifact = next(
             item for item in manifest.artifacts if item.path == "enterprise-attack.json"
         )
@@ -351,8 +360,9 @@ def main() -> int:
     if not 0 <= args.cooldown <= 3600:
         parser.error("--cooldown must be between 0 and 3600 seconds")
     try:
-        fingerprints = source_fingerprints(ROOT, args.source_commit)
-        environment = execution_environment(ROOT)
+        snapshots: dict[str, bytes] = {}
+        fingerprints = source_fingerprints(ROOT, args.source_commit, snapshots=snapshots)
+        environment = execution_environment(ROOT, fingerprints)
     except ValueError as error:
         parser.error(str(error))
     if sha256(args.model_file) != MODEL_SHA256:
@@ -360,7 +370,10 @@ def main() -> int:
     settings = load_settings_with_timeout(args.timeout)
     if settings.provider != "llama_cpp":
         parser.error("Set LLM_PROVIDER=llama_cpp for an explicit local generation run")
-    corpus = FrozenCorpus.load(args.corpus)
+    corpus = FrozenCorpus.load(
+        args.corpus,
+        manifest_bytes=snapshots[CORPUS_MANIFEST.relative_to(ROOT).as_posix()],
+    )
     selected = list(dict.fromkeys(args.case or CASE_IDS))
     cases = [prepare_case(case_id, corpus) for case_id in selected]
     for case in cases:
