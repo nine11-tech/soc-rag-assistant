@@ -19,7 +19,7 @@ from typing import Any
 
 import httpx
 
-from api.schemas import Source
+from api.schemas import BilingualText, Source
 from generation.compact import generate_compact_report
 from generation.provider import LlamaCppProvider, ProviderError, ProviderSettings, read_strict_json
 from generation.report import ReportGenerationError, generate_report
@@ -64,6 +64,10 @@ class RecordingTransport(httpx.AsyncBaseTransport):
 async def probe(args: argparse.Namespace) -> int:
     input_bytes = args.input.read_bytes()
     data = read_strict_json(input_bytes)
+    gaps = [
+        BilingualText.model_validate(gap, strict=True) if isinstance(gap, dict) else gap
+        for gap in data.get("known_gaps", [])
+    ]
     with args.model_file.open("rb") as model_file:
         model_digest = hashlib.file_digest(model_file, "sha256").hexdigest()
     if model_digest != MODEL_SHA256:
@@ -121,7 +125,11 @@ async def probe(args: argparse.Namespace) -> int:
             provider=provider,
             corpus=corpus,
             references=references,
-            known_gaps=data.get("known_gaps", []),
+            known_gaps=(
+                gaps
+                if args.strategy == "compact"
+                else [gap.en if isinstance(gap, BilingualText) else gap for gap in gaps]
+            ),
         )
         save(args.output / "report.json", report.model_dump(mode="json"))
         findings = check_report_provenance(

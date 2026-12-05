@@ -38,7 +38,7 @@ with the S4-07 regression suite. Integration requires an explicit real-mode
 strategy selector owned by S4-07, with fake mode unchanged. Keep the original
 injected provider and all admission, deadline, evidence-gate and provenance checks.
 Use the entry point rather than injecting `CompactProvider` alone: generated
-all results record strategy version `compact-0.4.0`, including caller gate-only
+all results record strategy version `compact-0.5.0`, including caller gate-only
 abstentions. `model=none-deterministic` still identifies every no-inference path.
 No API integration is automatically enabled. S4-07 must also report its selected
 strategy accurately in service-level version metadata; this module does not
@@ -133,3 +133,35 @@ its full regression suite, including native context preflight, cancellation,
 admission, shared deadlines, fake mode and final provenance. No new inference
 should be used as acceptance until this scope is agreed. The S4-07 branch was
 not modified, and the original archived results remain tied to their old versions.
+
+## Bilingual caller gaps and SecOps wording
+
+`known_gaps` now accepts `api.schemas.BilingualText` pairs as well as existing
+string context. For a deterministic output, registered gap messages use explicit
+French/English pairs, and recognized field identifiers use bilingual labels.
+Arbitrary free-text strings need a caller-supplied pair on a no-inference path;
+otherwise the helper raises sanitized `ReportGenerationError("invalid_input")`
+instead of copying English into `fr`. This is a stricter draft caller requirement
+that S4-07 must handle before activation. It does not automatically translate
+arbitrary text. Conflicting translations and blank language fields are rejected.
+
+```python
+from api.schemas import BilingualText
+
+known_gaps = [BilingualText(
+    fr="Le contenu décodé de la commande n'est pas disponible.",
+    en="The decoded command content is unavailable.",
+)]
+```
+
+Localization applies only to Python-built no-inference output. Model-generated
+prose is not rewritten or relabeled. The original S4-03 generator and public
+API schema are unchanged; this extension belongs only to the opt-in helper.
+
+Current guidance explicitly distinguishes PowerShell process start and encoded
+arguments from decoded/embedded scripts and effects; it calls for static decoding
+without execution. LSASS guidance names the access mask and unconfirmed read/dump
+rather than implying access to sensitive data. These are prompt instructions,
+not proof that a future model obeys them. See `compact-review-status.md` for the
+actual human review of archived outputs. New real outputs require separate review;
+no historical model output is edited to make it appear corrected.
