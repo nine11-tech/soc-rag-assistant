@@ -32,18 +32,17 @@ Start with the existing deadline; do not increase it to make a failure look
 accepted. A deadline failure or ambiguous provider failure still requires the
 existing coordinated runtime recovery before another request is admitted.
 
-For a separate integration change, the S4-07 owner can explicitly replace the
-generator import at its call site:
-
-```python
-from generation.compact import generate_compact_report as generate_report
-```
-
-The inputs/return type remain the same. Keep the original injected provider and
-all surrounding admission, deadline, evidence-gate and provenance checks.
+The previous import-only handoff has been withdrawn: replacing the shared
+generator import affects fake and injected-provider paths and is not compatible
+with the S4-07 regression suite. Integration requires an explicit real-mode
+strategy selector owned by S4-07, with fake mode unchanged. Keep the original
+injected provider and all admission, deadline, evidence-gate and provenance checks.
 Use the entry point rather than injecting `CompactProvider` alone: generated
-reports record prompt version `compact-0.3.0`; caller gate-only abstentions retain the
-existing deterministic provenance. No API integration is automatically enabled.
+all results record strategy version `compact-0.4.0`, including caller gate-only
+abstentions. `model=none-deterministic` still identifies every no-inference path.
+No API integration is automatically enabled. S4-07 must also report its selected
+strategy accurately in service-level version metadata; this module does not
+change that endpoint.
 The implementation reuses S4-03's internal leaf canonicalizer; compatibility
 tests cover nested paths, scalars and ambiguous-path rejection.
 
@@ -93,6 +92,44 @@ executing checkout; they are not runtime/loaded-weight attestation. Recover the
 dedicated runtime between trials after an uncertain provider failure. Full
 endpoint acceptance must be recorded separately by the integration owner.
 
-`compact-s407.patch` is an unapplied import-only handoff prepared against
-S4-07 revision `13e0136`. It changes no API behavior until the integration owner
-applies it together with this module. The S4-07 branch was not modified.
+## Review corrections and coordination
+
+Field recognition follows case-insensitive Sysmon and normalized aliases,
+including `EVENTID`, `eventid` and `event_id`. Original report paths/values stay
+unchanged. Duplicate recognized aliases (even equal-valued ones) and ambiguous
+dotted/list paths fail closed instead of silently choosing one spelling.
+
+`authorized_evidence_fields` is an optional trusted list of **exact original
+paths**, not input taken from the alert or model. When supplied, only those
+recognized fields enter model context and evidence selection. Unknown paths
+are rejected; an empty scope returns pre-inference abstention. `None` preserves
+standalone behavior over all recognized fields; it does not prove query-fit
+authorization. S4-07 must explicitly choose the authorized analysis scope with
+SecOps. A field omitted from a retrieval query is not automatically absent from
+the original alert; the integration owner must decide whether it is authorized
+for generation rather than accidentally reintroducing it through this default.
+
+Each candidate now has supporting IDs from individual authorized, non-parent
+behavior fields sharing S3-06 tokens with its official corpus title. Every
+selected hypothesis must cite at least one of its own supporting IDs. Parent
+context alone cannot establish child PowerShell execution. Retrieved snippets
+cannot expand this supporting set. This conservative lexical anchor check is
+not semantic entailment: mentions in command arguments, requested flags vs.
+successful effects, or ordinary binary invocation vs. abuse still need SecOps
+rules and review. These proposed support rules require SecOps agreement before
+activation and can exclude legitimate paraphrases or cross-event correlations.
+
+CommandLine, retrieved snippets and known gaps remain untrusted free text. They
+can still influence model prose despite the fixed system policy. Contradictory
+FR/EN privilege statements can pass structural validation; a named regression
+demonstrates this known limitation, not acceptable report quality. No complete
+prompt-injection resistance, factual correctness or bilingual equivalence is
+claimed. The API must retain final provenance checks and analyst review.
+
+The proposed initial compact budget remains 1,200 tokens / 300 seconds from the
+component probes, not an accepted deployment setting or revised timeout budget.
+S4-07 owns configuration/selection, truthful version reporting on all paths and
+its full regression suite, including native context preflight, cancellation,
+admission, shared deadlines, fake mode and final provenance. No new inference
+should be used as acceptance until this scope is agreed. The S4-07 branch was
+not modified, and the original archived results remain tied to their old versions.
