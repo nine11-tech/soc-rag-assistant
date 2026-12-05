@@ -40,7 +40,7 @@ from generation.compact import generate_compact_report as generate_report
 The inputs/return type remain the same. Keep the original injected provider and
 all surrounding admission, deadline, evidence-gate and provenance checks.
 Use the entry point rather than injecting `CompactProvider` alone: generated
-reports record prompt version `compact-0.1.0`; gate-only abstentions retain the
+reports record prompt version `compact-0.1.1`; gate-only abstentions retain the
 existing deterministic provenance. No API integration is automatically enabled.
 The implementation reuses S4-03's internal leaf canonicalizer; compatibility
 tests cover nested paths, scalars and ambiguous-path rejection.
@@ -51,6 +51,9 @@ It does **not** establish that a selected fact semantically supports a technique
 that arbitrary prose is true, or that French and English have identical meaning.
 Human wording review remains required, including process invocation vs. effects,
 LSASS access vs. dumping, confidence and recommendation priority.
+Mutually exclusive schema branches require either nonempty hypotheses with a
+null abstention reason or empty hypotheses with a reason. The original S4-03
+consistency check remains in place after decoding.
 
 Before adopting this strategy, record real pinned-model runs through the unchanged
 validators and provenance checker, then have the S4-07 owner repeat them through

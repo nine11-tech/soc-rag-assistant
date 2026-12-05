@@ -189,11 +189,20 @@ def test_unchecked_provider_cannot_bypass_compact_contract(change: str) -> None:
     assert error.value.code == "invalid_output"
 
 
-def test_normal_report_consistency_check_remains_authoritative() -> None:
+def test_bound_schema_rejects_contradictory_abstention() -> None:
     document = compact_output()
     document["abstention_reason"] = {"fr": "Preuves insuffisantes", "en": "Insufficient evidence"}
-    with pytest.raises(ReportGenerationError, match="internally inconsistent"):
+    with pytest.raises(ProviderError) as error:
         run(document)
+    assert error.value.code == "invalid_output"
+
+
+def test_original_s4_03_text_check_remains_authoritative() -> None:
+    document = compact_output()
+    document["summary"]["fr"] = " "
+    with pytest.raises(ReportGenerationError) as error:
+        run(document)
+    assert error.value.code == "invalid_model_output"
 
 
 def test_model_abstention_preserves_facts_and_has_no_citations() -> None:
@@ -279,7 +288,7 @@ def test_actual_http_request_uses_bound_schema_and_no_repeated_generated_facts()
         )
     )
     assert not report.abstained and len(bodies) == 1
-    properties = bodies[0]["response_format"]["json_schema"]["schema"]["properties"]
+    properties = bodies[0]["response_format"]["json_schema"]["schema"]["oneOf"][0]["properties"]
     assert not {"observed_facts", "sources", "abstained"} & properties.keys()
 
 
