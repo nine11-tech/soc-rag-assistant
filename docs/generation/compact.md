@@ -22,8 +22,10 @@ check must still run in the API after generation. Unevaluated Sigma rules cannot
 authorize a generated citation. There are no retries, fake success responses,
 remote fallbacks or changes to timeout/recovery behavior.
 
-The compact schema limits arrays and sentence lengths. These are upper bounds,
-not proof of a token count or a latency guarantee. Raising the VM RAM does not
+The compact schema limits arrays; the provider bounds total generated tokens.
+Per-string maximum lengths are deliberately avoided: a grammar cap cut a French
+sentence mid-word in a preserved trial. Concision is prompted, not guaranteed.
+These limits are not a latency guarantee. Raising the VM RAM does not
 by itself reduce the number of decoding steps. Measure input tokens, output
 tokens, prompt-evaluation time, decode time and overall elapsed time separately.
 Start with the existing deadline; do not increase it to make a failure look
@@ -40,7 +42,7 @@ from generation.compact import generate_compact_report as generate_report
 The inputs/return type remain the same. Keep the original injected provider and
 all surrounding admission, deadline, evidence-gate and provenance checks.
 Use the entry point rather than injecting `CompactProvider` alone: generated
-reports record prompt version `compact-0.2.1`; gate-only abstentions retain the
+reports record prompt version `compact-0.3.0`; caller gate-only abstentions retain the
 existing deterministic provenance. No API integration is automatically enabled.
 The implementation reuses S4-03's internal leaf canonicalizer; compatibility
 tests cover nested paths, scalars and ambiguous-path rejection.
@@ -68,6 +70,11 @@ preserved for human review, not interpreted by this opt-in strategy.
 Process-access (`EventID=10` / normalized `event_id=10`) inputs are restricted to
 low-confidence candidates: an access event alone cannot confirm dumping. This
 strategy does not elevate confidence from unverified supplementary prose.
+If this pre-inference bound leaves no supporting context, the existing S4-03
+deterministic abstention is returned without a model call. It records
+`model=none-deterministic` and this strategy's prompt version. No failed model
+request is converted into abstention. Unknown context scores remain unknown;
+the existing retrieval gate's scores and thresholds are not recalibrated.
 
 Before adopting this strategy, record real pinned-model runs through the unchanged
 validators and provenance checker, then have the S4-07 owner repeat them through

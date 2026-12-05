@@ -329,14 +329,13 @@ def test_sigma_only_context_cannot_authorize_a_hypothesis() -> None:
     from tests.generation.test_report import SIGMA_REFERENCE
 
     provider = StubProvider(compact_output())
-    with pytest.raises(ProviderError) as error:
-        asyncio.run(
-            generate_compact_report(
-                ALERT, provider=provider, corpus=FakeCorpus(), references=[SIGMA_REFERENCE]
-            )
+    report = asyncio.run(
+        generate_compact_report(
+            ALERT, provider=provider, corpus=FakeCorpus(), references=[SIGMA_REFERENCE]
         )
-    assert error.value.code == "invalid_output"
-    assert provider.calls[0]["schema"]["properties"]["hypotheses"]["maxItems"] == 0
+    )
+    assert report.abstained and report.sources == [] and provider.calls == []
+    assert report.pipeline_version.model == "none-deterministic"
 
 
 def test_unrelated_reference_and_injected_message_cannot_authorize_hypothesis() -> None:
@@ -348,15 +347,30 @@ def test_unrelated_reference_and_injected_message_cannot_authorize_hypothesis() 
         "User": "powershell",
     }
     provider = StubProvider(compact_output())
-    with pytest.raises(ProviderError) as error:
-        asyncio.run(
-            generate_compact_report(
-                alert, provider=provider, corpus=FakeCorpus(), references=[ATTACK_REFERENCE]
-            )
+    report = asyncio.run(
+        generate_compact_report(
+            alert, provider=provider, corpus=FakeCorpus(), references=[ATTACK_REFERENCE]
         )
-    assert error.value.code == "invalid_output"
-    assert provider.calls[0]["schema"]["properties"]["hypotheses"]["maxItems"] == 0
-    assert provider.calls[0]["data"]["references"] == []
+    )
+    assert report.abstained and report.hypotheses == [] and provider.calls == []
+    assert report.pipeline_version.model == "none-deterministic"
+    assert "Unknown" in report.potential_impact.en
+
+
+def test_pre_inference_abstention_preserves_generator_gaps() -> None:
+    provider = StubProvider(AssertionError("must not call"))
+    report = asyncio.run(
+        generate_compact_report(
+            {"Image": "notepad.exe"},
+            provider=provider,
+            corpus=FakeCorpus(),
+            references=[ATTACK_REFERENCE],
+            known_gaps=(g for g in ["Execution effects are unknown."]),
+        )
+    )
+    assert provider.calls == [] and report.abstained
+    assert any(g.en == "Execution effects are unknown." for g in report.missing_evidence)
+    assert report.pipeline_version.prompt_version == COMPACT_VERSION
 
 
 def test_process_access_candidates_cannot_claim_medium_confidence() -> None:
