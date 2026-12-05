@@ -12,6 +12,8 @@ modifying the historical reports, metadata, results or their checksums.
 | Injection abstention -04 | Facts preserved, abstention and empty citations are appropriate; French missing-evidence text is English. | Translation needs correction |
 
 The current helper corrects deterministic gap localization without a model call.
+The separate `reports/compact-review-corrections/abstention-0.5.0/` reconstruction
+demonstrates the translation with zero provider calls; its human review is pending.
 The prompt also includes the specific PowerShell/LSASS wording constraints.
 These code changes are not new model evidence and do not revise the saved outputs'
 verdicts. New PowerShell/LSASS generation and SecOps review remain outstanding
