@@ -95,16 +95,31 @@ def test_source_revision_must_be_commit_object(tmp_path: Path, kind: bytes) -> N
         integrity.source_fingerprints(tmp_path, "a" * 40, read, revision_reader=lambda *_: kind)
 
 
-@pytest.mark.parametrize("location", ["alternative", "outside", "changed", "correct"])
+@pytest.mark.parametrize(
+    "module_name, filename",
+    [
+        ("generation.prompts.report", "src/generation/prompts/report.py"),
+        ("ui", "src/ui/__init__.py"),
+        ("ui.helpers", "src/ui/helpers.py"),
+        ("observability", "src/observability/__init__.py"),
+        ("observability.tracing", "src/observability/tracing.py"),
+        ("future_package.module", "src/future_package/module.py"),
+        ("standalone", "src/standalone.py"),
+        ("scripts.new_tool", "scripts/new_tool.py"),
+    ],
+)
+@pytest.mark.parametrize("location", ["alternative", "outside", "changed", "correct", "missing"])
 def test_loaded_module_is_bound_to_its_verified_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, location: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    location: str,
+    module_name: str,
+    filename: str,
 ) -> None:
-    tracked = tmp_path / "src/generation/prompts/report.py"
+    tracked = tmp_path / filename
     tracked.parent.mkdir(parents=True)
     tracked.write_bytes(b"verified prompt")
-    fingerprints = {
-        "src/generation/prompts/report.py": hashlib.sha256(tracked.read_bytes()).hexdigest()
-    }
+    fingerprints = {filename: hashlib.sha256(tracked.read_bytes()).hexdigest()}
     loaded = tracked
     if location in {"alternative", "outside"}:
         loaded = tmp_path / location / "report.py"
@@ -112,8 +127,9 @@ def test_loaded_module_is_bound_to_its_verified_file(
         loaded.write_bytes(b"modified prompt")
     elif location == "changed":
         tracked.write_bytes(b"changed after verification")
-    module = ModuleType("generation.prompts.report")
-    module.__file__ = str(loaded)
+    module = ModuleType(module_name)
+    if location != "missing":
+        module.__file__ = str(loaded)
     monkeypatch.setattr(integrity.sys, "modules", {module.__name__: module})
     monkeypatch.setattr(integrity.importlib.metadata, "distributions", lambda: [])
     monkeypatch.setattr(integrity.platform, "platform", lambda: "offline-test")
@@ -122,6 +138,40 @@ def test_loaded_module_is_bound_to_its_verified_file(
     else:
         with pytest.raises(ValueError, match="verified source file"):
             integrity.execution_environment(tmp_path, fingerprints)
+
+
+def test_main_module_resolves_through_its_script_spec(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from importlib.machinery import ModuleSpec
+
+    path = tmp_path / "scripts/tool.py"
+    path.parent.mkdir()
+    path.write_bytes(b"verified")
+    module = ModuleType("__main__")
+    module.__file__ = str(path)
+    module.__spec__ = ModuleSpec("scripts.tool", loader=None)
+    monkeypatch.setattr(integrity.sys, "modules", {"__main__": module})
+    monkeypatch.setattr(integrity.platform, "platform", lambda: "offline-test")
+    monkeypatch.setattr(integrity.importlib.metadata, "distributions", lambda: [])
+    fingerprints = {"scripts/tool.py": hashlib.sha256(path.read_bytes()).hexdigest()}
+    assert integrity.execution_environment(tmp_path, fingerprints)["dependencies"] == {}
+    path.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="verified source file"):
+        integrity.execution_environment(tmp_path, fingerprints)
+
+
+def test_uninventoried_local_module_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "src/unverified.py"
+    path.parent.mkdir()
+    path.write_bytes(b"not verified")
+    module = ModuleType("unverified")
+    module.__file__ = str(path)
+    monkeypatch.setattr(integrity.sys, "modules", {module.__name__: module})
+    with pytest.raises(ValueError, match="verified source file"):
+        integrity.execution_environment(tmp_path, {})
 
 
 def test_verified_manifest_snapshot_survives_path_replacement(

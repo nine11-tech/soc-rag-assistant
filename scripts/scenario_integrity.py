@@ -86,37 +86,37 @@ def source_fingerprints(
 
 
 def execution_environment(root: Path, fingerprints: dict[str, str]) -> dict[str, Any]:
-    prefixes = {
-        "api",
-        "generation",
-        "ingestion",
-        "knowledge_base",
-        "retrieval",
-        "guardrails",
-        "scripts",
-    }
+    root = root.resolve()
+    sources: dict[str, set[Path]] = {}
+    for filename in fingerprints:
+        path = Path(filename)
+        if path.suffix != ".py" or path.parts[0] not in {"src", "scripts"}:
+            continue
+        parts = list(path.with_suffix("").parts)
+        if parts[0] == "src":
+            parts.pop(0)
+        if parts[-1] == "__init__":
+            parts.pop()
+        if parts:
+            sources.setdefault(".".join(parts), set()).add(root / path)
+    prefixes = {name.split(".")[0] for name in sources}
     for name, module in tuple(sys.modules.items()):
         if name == "__main__":
             name = getattr(getattr(module, "__spec__", None), "name", name)
         file = getattr(module, "__file__", None)
-        if name.split(".")[0] not in prefixes or not file:
+        if not file:
+            if name in sources:
+                raise ValueError("Imported project module has no verified source file")
+            # Namespace containers have no executable source file to hash.
             continue
-        relative = Path(*name.split("."))
-        base = root if name.split(".")[0] == "scripts" else root / "src"
-        candidates = (base / relative.with_suffix(".py"), base / relative / "__init__.py")
         resolved = Path(file).resolve()
-        matched = next(
-            (
-                path
-                for path in candidates
-                if path.relative_to(root).as_posix() in fingerprints and resolved == path.absolute()
-            ),
-            None,
-        )
+        local_source = any(resolved.is_relative_to(root / folder) for folder in ("src", "scripts"))
+        if name.split(".")[0] not in prefixes and not local_source:
+            continue
         if (
-            matched is None
+            resolved not in sources.get(name, set())
             or hashlib.sha256(resolved.read_bytes()).hexdigest()
-            != fingerprints[matched.relative_to(root).as_posix()]
+            != fingerprints[resolved.relative_to(root).as_posix()]
         ):
             raise ValueError("Imported project module does not match its verified source file")
     return {

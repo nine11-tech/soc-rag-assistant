@@ -264,6 +264,10 @@ Before inference, `--source-commit` must match all executing checkout source
 files, dependency/config declarations and consumed case/context files. Imported
 project modules must resolve to their corresponding verified source file and
 match its fingerprint; an alternative file inside the checkout is rejected.
+Coverage is derived from every Python module/package in the verified `src/`
+and `scripts/` inventory, including UI, observability, standalone modules and
+future packages. It does not use a fixed package list. Uninventoried local
+source modules are rejected; namespace containers have no executable file to hash.
 The revision must be a Git commit object, not a tree, blob or tag object.
 The CLI uses bounded read-only
 Git subprocesses for this check; it never starts a model/server process. Actual
