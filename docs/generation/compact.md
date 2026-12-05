@@ -6,7 +6,7 @@ provider, API report schema, S4-02 prompt and S4-03 validators are unchanged.
 
 The model receives canonical alert facts identified as `f0`, `f1`, etc., and
 caller-selected ATT&CK references verified against the trusted corpus. Its
-per-request JSON Schema permits only these evidence IDs and candidate techniques.
+per-request JSON Schema permits only behavior-bearing evidence IDs and candidate techniques.
 It writes a compact bilingual analysis with up to two hypotheses. It does not
 generate field/value copies, official names, citation versions or approval flags.
 Python supplies those deterministic fields from the original facts and registry.
@@ -40,7 +40,7 @@ from generation.compact import generate_compact_report as generate_report
 The inputs/return type remain the same. Keep the original injected provider and
 all surrounding admission, deadline, evidence-gate and provenance checks.
 Use the entry point rather than injecting `CompactProvider` alone: generated
-reports record prompt version `compact-0.1.1`; gate-only abstentions retain the
+reports record prompt version `compact-0.2.0`; gate-only abstentions retain the
 existing deterministic provenance. No API integration is automatically enabled.
 The implementation reuses S4-03's internal leaf canonicalizer; compatibility
 tests cover nested paths, scalars and ambiguous-path rejection.
@@ -54,6 +54,16 @@ LSASS access vs. dumping, confidence and recommendation priority.
 Mutually exclusive schema branches require either nonempty hypotheses with a
 null abstention reason or empty hypotheses with a reason. The original S4-03
 consistency check remains in place after decoding.
+
+Before binding candidates, the adapter reuses S3-06's lexical token rules:
+behavior-bearing fields must share a distinctive token with the official title,
+or an identifier-like token with its context. Identity fields, arbitrary messages
+and destination hostnames cannot authorize a technique. This is an additional
+conservative generation bound, not a new retrieval score or threshold calibration.
+It can exclude a semantically related candidate that lacks lexical overlap.
+Process-access (`EventID=10` / normalized `event_id=10`) inputs are restricted to
+low-confidence candidates: an access event alone cannot confirm dumping. This
+strategy does not elevate confidence from unverified supplementary prose.
 
 Before adopting this strategy, record real pinned-model runs through the unchanged
 validators and provenance checker, then have the S4-07 owner repeat them through
