@@ -23,3 +23,24 @@ The five catalogue scenarios, S4-05 / #32, free-text factual accuracy, full
 FR/EN equivalence, endpoint acceptance and demo latency remain pending. The
 existing 86 archived checksums are preserved. No new inference is authorized or
 claimed by this review record.
+
+## Conditional generation-policy agreement
+
+Khalid's subsequent policy review on [PR #115](https://github.com/nine11-tech/soc-rag-assistant/pull/115)
+is a conditional agreement on trust boundaries, not approval of report wording
+or endpoint behavior. S4-07 must explicitly authorize surviving query-fit paths,
+pass bilingual gaps/registered messages and preserve input validation and all
+runtime controls. Lexical anchors are a prefilter, not semantic proof.
+
+Following Chaoui's supplied coordination message, `compact-0.5.1` binds the low
+confidence constraint directly to every T1003.001 schema variant, independent
+of event identity/representation. Other techniques retain their prior confidence
+options outside the EventID 10 cap. Normalized target_image/granted_access aliases
+and collisions have focused coverage. Full and compact prompt text are unchanged
+from the preceding revision. No new inference or activation was performed.
+
+Chaoui reports independently reviewed integration patches with 1,661 tests;
+those patches have not yet been supplied on the published S4-07 branch for an
+exact comparison here. These reported counts are not this branch's verification
+results. The S4-07 branch remains untouched; patch reconciliation and full
+integration acceptance remain pending.

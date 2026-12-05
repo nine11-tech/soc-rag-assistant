@@ -38,7 +38,7 @@ with the S4-07 regression suite. Integration requires an explicit real-mode
 strategy selector owned by S4-07, with fake mode unchanged. Keep the original
 injected provider and all admission, deadline, evidence-gate and provenance checks.
 Use the entry point rather than injecting `CompactProvider` alone: generated
-all results record strategy version `compact-0.5.0`, including caller gate-only
+all results record strategy version `compact-0.5.1`, including caller gate-only
 abstentions. `model=none-deterministic` still identifies every no-inference path.
 No API integration is automatically enabled. S4-07 must also report its selected
 strategy accurately in service-level version metadata; this module does not
@@ -69,6 +69,11 @@ preserved for human review, not interpreted by this opt-in strategy.
 Process-access (`EventID=10` / normalized `event_id=10`) inputs are restricted to
 low-confidence candidates: an access event alone cannot confirm dumping. This
 strategy does not elevate confidence from unverified supplementary prose.
+In addition, every `T1003.001` hypothesis is structurally capped at low confidence
+regardless of EventID spelling, representation, value or absence. Compact
+evidence cannot independently establish a corroborated read or dump. Other
+authorized techniques retain low/medium/high choices outside the EventID 10 cap;
+a mixed candidate set does not extend the LSASS-only cap to those techniques.
 If this pre-inference bound leaves no supporting context, the existing S4-03
 deterministic abstention is returned without a model call. It records
 `model=none-deterministic` and this strategy's prompt version. No failed model
@@ -108,6 +113,11 @@ authorization. S4-07 must explicitly choose the authorized analysis scope with
 SecOps. A field omitted from a retrieval query is not automatically absent from
 the original alert; the integration owner must decide whether it is authorized
 for generation rather than accidentally reintroducing it through this default.
+SecOps' conditional integration agreement requires S4-07 to pass the exact
+query-fit paths that survived fitting, never the `None` default. Fields omitted
+from the query remain original report facts but cannot re-enter generation
+context/evidence. Canonical query labels must be mapped unambiguously to original
+paths, including casing and normalized aliases, without renaming the report facts.
 
 Each candidate now has supporting IDs from individual authorized, non-parent
 behavior fields sharing S3-06 tokens with its official corpus title. Every
@@ -148,10 +158,12 @@ arbitrary text. Conflicting translations and blank language fields are rejected.
 ```python
 from api.schemas import BilingualText
 
-known_gaps = [BilingualText(
-    fr="Le contenu décodé de la commande n'est pas disponible.",
-    en="The decoded command content is unavailable.",
-)]
+known_gaps = [
+    BilingualText(
+        fr="Le contenu décodé de la commande n'est pas disponible.",
+        en="The decoded command content is unavailable.",
+    )
+]
 ```
 
 Localization applies only to Python-built no-inference output. Model-generated

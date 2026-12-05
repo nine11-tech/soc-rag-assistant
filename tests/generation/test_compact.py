@@ -256,8 +256,8 @@ def test_input_instructions_cannot_alter_schema_or_system_prompt() -> None:
     assert call["system"] == COMPACT_PROMPT
     assert "f4" not in call["data"]["facts"]
     assert any(f.field == "Message" and f.value == alert["Message"] for f in report.observed_facts)
-    hypothesis = call["schema"]["$defs"]["_Hypothesis"]["properties"]
-    assert hypothesis["mitre_id"]["enum"] == ["T1059.001"]
+    hypothesis = call["schema"]["$defs"]["_Hypothesis"]["oneOf"][0]["properties"]
+    assert hypothesis["mitre_id"]["const"] == "T1059.001"
     assert hypothesis["evidence"]["items"]["enum"] == ["f1", "f2"]
 
 
@@ -606,3 +606,71 @@ def test_localized_gap_does_not_rewrite_model_prose() -> None:
     document = compact_output()
     report = run(document, known_gaps=[BilingualText(fr="Inconnu.", en="Unknown.")])
     assert [g.model_dump() for g in report.missing_evidence] == document["missing_evidence"]
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {},
+        {"EventID": 10},
+        {"EVENTID": "10"},
+        {"event_id": 1},
+        {"eventid": 10.0},
+        {"event_id": "unknown"},
+    ],
+)
+@pytest.mark.parametrize("confidence", ["low", "medium", "high"])
+def test_lsass_cap_applies_by_technique_with_other_techniques_authorized(
+    event: dict[str, Any], confidence: str
+) -> None:
+    alert = {
+        "image": "powershell.exe",
+        "target_image": "lsass.exe",
+        "granted_access": "0x1010",
+        **event,
+    }
+    document = compact_output()
+    document["hypotheses"][0].update(mitre_id="T1003.001", confidence=confidence, evidence=["f1"])
+    provider = StubProvider(document)
+    refs = [ATTACK_REFERENCE, {"type": "attack", "id": "T1003.001", "version": "20.0"}]
+    work = generate_compact_report(alert, provider=provider, corpus=FakeCorpus(), references=refs)
+    if confidence == "low":
+        report = asyncio.run(work)
+        assert report.hypotheses[0].confidence == "low"
+        assert report.hypotheses[0].evidence == ["target_image"]
+    else:
+        with pytest.raises(ProviderError) as error:
+            asyncio.run(work)
+        assert error.value.code == "invalid_output"
+
+
+@pytest.mark.parametrize("access_event", [False, True])
+def test_mixed_technique_schema_confidence_matrix(access_event: bool) -> None:
+    from jsonschema import Draft202012Validator
+
+    from generation.compact import _bound_output
+
+    schema = _bound_output(
+        ["f0"], {"T1003.001": ["f0"], "T1059.001": ["f0"]}, access_event=access_event
+    ).model_json_schema()
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    for identifier in ("T1003.001", "T1059.001"):
+        for confidence in ("low", "medium", "high"):
+            document = compact_output()
+            document["hypotheses"][0].update(
+                mitre_id=identifier, confidence=confidence, evidence=["f0"]
+            )
+            allowed = confidence == "low" or (identifier != "T1003.001" and not access_event)
+            assert validator.is_valid(document) is allowed
+
+
+@pytest.mark.parametrize(
+    "alias,canonical", [("target_image", "TargetImage"), ("granted_access", "GrantedAccess")]
+)
+def test_normalized_access_alias_collisions_fail_closed(alias: str, canonical: str) -> None:
+    alert = {"image": "rundll32.exe", alias: "lsass.exe", canonical: "different"}
+    provider = StubProvider(AssertionError("must not call"))
+    with pytest.raises(ReportGenerationError) as error:
+        asyncio.run(generate_compact_report(alert, provider=provider, corpus=FakeCorpus()))
+    assert error.value.code == "invalid_input" and provider.calls == []
