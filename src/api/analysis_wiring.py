@@ -12,6 +12,7 @@ from retrieval.dense import ActiveIndex, DenseRetrievalError, DenseRetriever
 
 from .analyze import GroundedAnalysis
 from .schemas import BilingualText
+from .settings import ReportGeneration
 
 
 def _index_limitations(active: ActiveIndex, corpus: TechniqueValidator) -> list[BilingualText]:
@@ -70,6 +71,7 @@ def build_grounded_analysis(
     active_path: Path | None = None,
     corpus_manifest_path: Path = MITRE_SOURCE_MANIFEST,
     index_root: Path | None = None,
+    report_generation: ReportGeneration = "full",
 ) -> GroundedAnalysis:
     """Validate the pinned corpus and selected index before constructing the service."""
     corpus = TechniqueValidator.from_pinned_corpus(corpus_manifest_path)
@@ -97,4 +99,5 @@ def build_grounded_analysis(
         timeout_seconds=timeout_seconds,
         concurrency=concurrency,
         evidence_limitations=limitations,
+        report_generation=report_generation,
     )

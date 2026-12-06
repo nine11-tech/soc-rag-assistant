@@ -13,11 +13,13 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from generation.provider import ProviderError, ProviderSettings
 from generation.provider import load_settings as load_provider_settings
 from knowledge_base.paths import MITRE_SOURCE_MANIFEST
+
+ReportGeneration = Literal["full", "compact"]
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,7 @@ class RealAnalysisSettings:
     timeout_seconds: float = 330.0
     readiness_timeout_seconds: float = 5.0
     context_tokens: int = 8192
+    report_generation: ReportGeneration = "full"
 
     def __post_init__(self) -> None:
         if any(
@@ -83,10 +86,15 @@ def _load_real_analysis(env: Mapping[str, str]) -> RealAnalysisSettings:
             raise ValueError(f"{name} must specify a path")
         return Path(value)
 
+    report_generation = env.get("REAL_REPORT_GENERATION", "full")
+    if report_generation != "full" and report_generation != "compact":
+        raise ValueError("REAL_REPORT_GENERATION must be full or compact")
+
+    provider_defaults = {"LLM_PROVIDER": "llama_cpp", "LLM_TIMEOUT_SECONDS": "300"}
+    if report_generation == "compact":
+        provider_defaults["LLM_MAX_OUTPUT_TOKENS"] = "1200"
     try:
-        provider = load_provider_settings(
-            {"LLM_PROVIDER": "llama_cpp", "LLM_TIMEOUT_SECONDS": "300", **env}
-        )
+        provider = load_provider_settings({**provider_defaults, **env})
     except ProviderError:
         raise ValueError("Invalid local LLM configuration for real analysis") from None
 
@@ -109,6 +117,7 @@ def _load_real_analysis(env: Mapping[str, str]) -> RealAnalysisSettings:
         timeout_seconds=timeout,
         readiness_timeout_seconds=readiness_timeout,
         context_tokens=context_tokens,
+        report_generation=cast(ReportGeneration, report_generation),
     )
 
 
@@ -123,12 +132,12 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     if mode != "fake" and mode != "real":
         raise ValueError("ANALYSIS_MODE must be fake or real")
     values: dict[str, Any] = {}
-    for name, (field, cast) in ENV_VARIABLES.items():
+    for name, (field, convert) in ENV_VARIABLES.items():
         raw = env.get(name)
         if raw is None or not raw.strip():
             continue  # keep the default
         try:
-            value = cast(raw.strip())
+            value = convert(raw.strip())
         except ValueError:
             raise ValueError(f"{name} must be a number") from None
         if value <= 0 or (isinstance(value, float) and not math.isfinite(value)):

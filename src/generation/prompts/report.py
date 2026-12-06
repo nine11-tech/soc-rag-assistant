@@ -40,7 +40,11 @@ from pydantic import BaseModel, ConfigDict, Field
 # 0.3.4: rule 2 and the Hypothesis.evidence schema define one evidence entry
 # format so S4-03 can ground every hypothesis mechanically. The saved 0.3.3
 # outputs already use these forms and remain compatible.
-PROMPT_VERSION = "0.3.4"
+# 0.3.5: evidence names the exact fields emitted in the report's observed_facts
+# array. Prefer bare field names and keep all three accepted forms.
+# 0.3.6: prefer the strongest supported hypothesis per observed behaviour and
+# keep the report focused on the analyst's decision.
+PROMPT_VERSION = "0.3.6"
 
 # Semantically identical to api.schemas.MITRE_ID_PATTERN; duplicated so this
 # module stays independent from the API package. Character classes instead of
@@ -62,12 +66,14 @@ Evidence rules:
    from the alert. Never add or upgrade an observation. Seeing rundll32.exe without .cpl
    arguments must never become ".cpl file executed". Seeing lsass.exe process access without
    dump telemetry must never become a confirmed credential dump.
-2. Put every possible explanation in hypotheses only, and only when the alert shows that behaviour.
-   Each hypothesis must be cautious, use a real MITRE ATT&CK id, and cite the exact observed facts
-   that support it in evidence. Each evidence entry uses one of these forms, with <field> copied
-   from observed_facts and <text> a contiguous substring of that field's observed value:
-   "<field>", "<field>: <text>" or "<field> contains <text>". Never use free-form prose, a field
-   absent from observed_facts, or text that is not in the observed value. A retrieved reference is
+2. Use hypotheses only for behaviours the alert shows. Prefer the strongest supported hypothesis
+   per behaviour. Each hypothesis must be cautious and use a real MITRE ATT&CK id. \
+Draft the report's
+   observed_facts array first. In evidence, copy the exact, case-sensitive field from each
+   supporting entry in that output array. Prefer "<field>" alone. If the report includes
+   {"field":"Image","value":"example.exe"}, use "evidence":["Image"]. For excerpts, use
+   "<field>: <text>" or "<field> contains <text>" with a non-empty contiguous substring of the
+   same fact's value. Put explanations in justification. A retrieved reference is
    context, not evidence: cite it only when its snippet describes behaviour that observed_facts
    actually shows. If your justification would say that the evidence does not support the technique,
    remove the hypothesis and leave hypotheses and sources empty.
@@ -91,8 +97,8 @@ Evidence rules:
 8. Every recommendation must set requires_analyst_approval=true. Never claim an action was
    executed.
 
-Return only the JSON object required by the response schema. Keep the report concise: one
-short sentence per fr and en field.
+Return only the JSON object required by the response schema. Keep decision-relevant facts, gaps
+and actions. Use one short sentence per fr and en field. Avoid repeating explanations.
 """
 
 
@@ -125,9 +131,9 @@ class Hypothesis(_StrictModel):
     justification: BilingualText
     evidence: list[str] = Field(
         description=(
-            "Observed-fact references. Each entry is '<field>', '<field>: <value>' "
-            "or '<field> contains <value>', where <field> is in observed_facts and "
-            "<value> is a contiguous substring of its observed value."
+            "Copy the exact, case-sensitive field name from the report's observed_facts array. "
+            "Prefer '<field>'. For excerpts, use '<field>: <value>' or '<field> contains <value>', "
+            "where <value> is a non-empty contiguous substring of that same fact's value."
         )
     )
 

@@ -38,16 +38,24 @@ QUERY_FIELDS = [
 
 def flat_query_fields(alert: dict[str, Any]) -> list[tuple[str, str]]:
     """Select flat scalar search fields in the established public query order."""
+    return [(name, text) for name, _, text in flat_query_fields_with_paths(alert)]
+
+
+def flat_query_fields_with_paths(alert: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Return each selected field's query label, original alert path, and query value."""
     # case-insensitive, like the pipeline
-    values = {str(key).lower(): value for key, value in alert.items()}
+    fields_by_name = {str(key).lower(): (key, value) for key, value in alert.items()}
     parts = []
     for name in QUERY_FIELDS:
-        value = values.get(name.lower())
+        field = fields_by_name.get(name.lower())
+        if field is None:
+            continue
+        path, value = field
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             continue  # missing, null, list, object...: not searched
         text = str(value).strip()
         if text:
-            parts.append((name, text))
+            parts.append((name, path, text))
     return parts
 
 

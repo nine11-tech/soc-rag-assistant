@@ -108,10 +108,13 @@ def test_compose_topology_and_hardening() -> None:
 
 def test_settings_work_with_the_real_application_and_ui() -> None:
     services = load_yaml(FILE)["services"]
-    settings = load_settings(services["api"]["environment"])
+    api_environment = services["api"]["environment"]
+    assert api_environment["REAL_REPORT_GENERATION"] == "${SOC_REAL_REPORT_GENERATION:-full}"
+    settings = load_settings({**api_environment, "REAL_REPORT_GENERATION": "full"})
     real = settings.real_analysis
     assert settings.analysis_mode == "real" and real is not None
-    assert services["api"]["environment"]["RETRIEVER"] == "dense"
+    assert api_environment["RETRIEVER"] == "dense"
+    assert real.report_generation == "full"
     assert (real.provider.provider, real.provider.base_url) == (
         "llama_cpp",
         "http://127.0.0.1:8080/v1",
@@ -604,6 +607,16 @@ def test_recovery_keeps_state_when_shutdown_or_verification_fails(
 ) -> None:
     assert lifecycle(docker_stub, "recover", condition).returncode != 0
     assert "volume rm" not in docker_stub[1].read_text(encoding="utf-8")
+
+
+def test_lifecycle_rejects_invalid_strategy_before_docker(
+    docker_stub: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOC_REAL_REPORT_GENERATION", "unknown")
+    result = lifecycle(docker_stub, "start", "retained")
+    assert result.returncode != 0
+    assert result.stderr == "Report generation must be full or compact.\n"
+    assert not docker_stub[1].exists()
 
 
 def test_lifecycle_refuses_api_only_recovery_and_scopes_successful_cleanup(

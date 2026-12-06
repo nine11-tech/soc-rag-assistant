@@ -6,7 +6,9 @@ import hashlib
 import json
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -20,7 +22,7 @@ from api.errors import ApiTimeoutError, error_body
 from api.real_runtime import RealRuntime
 from api.retriever import Retriever
 from api.schemas import AnalyzeRequest, IncidentReport, RetrieveResult
-from api.settings import Settings
+from api.settings import ReportGeneration, Settings
 from generation import provider as generation_provider
 from generation.provider import (
     GenerationResult,
@@ -30,6 +32,7 @@ from generation.provider import (
     ProviderSettings,
 )
 from generation.report import ReportGenerationError
+from tests.generation.test_compact import compact_output
 from tests.generation.test_report import (
     ALERT,
     ATTACK_REFERENCE,
@@ -65,12 +68,23 @@ class Search(Retriever):
         return self.rows
 
 
+class CompactFixtureProvider(FakeProvider):
+    async def generate(
+        self, *, system_prompt: str, data: Mapping[str, Any], output_model: type[OutputT]
+    ) -> GenerationResult[OutputT]:
+        result = await super().generate(
+            system_prompt=system_prompt, data=data, output_model=output_model
+        )
+        return replace(result, output=output_model.model_validate(result.output, strict=True))
+
+
 class OfflineAnalysis:
     def __init__(
         self,
         fits: Callable[[str], bool] = bool,
         timeout: float = 2,
         provider: FakeProvider | None = None,
+        report_generation: ReportGeneration = "full",
     ) -> None:
         self.provider = provider or FakeProvider(supported_output())
         self.search = Search()
@@ -83,6 +97,7 @@ class OfflineAnalysis:
             check_provenance=self.check,
             fits_embedding=fits,
             timeout_seconds=timeout,
+            report_generation=report_generation,
         )
 
     def check(
@@ -584,6 +599,44 @@ def test_real_analysis_diagnostics(
 
 
 @pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("evidence", [], "missing_evidence"),
+        ("evidence", ["private-marker-ungrounded-evidence"], "ungrounded_evidence"),
+        ("sources", [], "missing_attack_citation"),
+        ("malformed_reason", ["private-marker-invalid-reason"], None),
+    ],
+)
+def test_real_unsupported_hypothesis_diagnostic(
+    offline: OfflineAnalysis,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    field: str,
+    value: list[str],
+    reason: str | None,
+) -> None:
+    output = offline.provider.output
+    if field == "evidence":
+        output["hypotheses"][0]["evidence"] = value
+    elif field == "sources":
+        output["sources"] = value
+    else:
+        error = ReportGenerationError("unsupported_hypothesis")
+        monkeypatch.setattr(error, "hypothesis_reason", value)
+        monkeypatch.setattr("generation.report._validate_generated", Mock(side_effect=error))
+
+    activate_real(monkeypatch, offline)
+    with TestClient(main.app) as client:
+        response = client.post("/analyze", json={"source": "sysmon", "alert": SENSITIVE_ALERT})
+
+    assert (response.status_code, response.json()) == (500, error_body("internal_error"))
+    assert not offline.service._real_provider.unresolved
+    assert not offline.service.slots.locked()
+    category = "stage=report_validation code=unsupported_hypothesis"
+    assert_diagnostics(caplog, f"{category} reason={reason}" if reason else category)
+
+
+@pytest.mark.parametrize(
     "code",
     [
         pytest.param("private-marker-native-code", id="unknown-string"),
@@ -719,11 +772,18 @@ def test_retrieve_without_lifespan_respects_backend_selection(
 
 
 @pytest.mark.parametrize("disconnect", [False, True])
+@pytest.mark.parametrize("report_generation", ["full", "compact"])
 def test_real_retrieval_retains_shared_capacity_without_late_generation(
-    monkeypatch: pytest.MonkeyPatch, disconnect: bool
+    monkeypatch: pytest.MonkeyPatch, disconnect: bool, report_generation: ReportGeneration
 ) -> None:
     async def run() -> None:
-        deps = OfflineAnalysis(timeout=0.2 if not disconnect else 5)
+        deps = OfflineAnalysis(
+            timeout=0.2 if not disconnect else 5,
+            provider=(
+                CompactFixtureProvider(compact_output()) if report_generation == "compact" else None
+            ),
+            report_generation=report_generation,
+        )
         activate_real(monkeypatch, deps)
         entered, finish = asyncio.Event(), threading.Event()
         loop = asyncio.get_running_loop()
@@ -837,12 +897,17 @@ def test_ambiguous_real_generation_blocks_even_if_admission_is_delayed(
 
 @pytest.mark.parametrize("phase", ["preflight", "generation"])
 @pytest.mark.parametrize("disconnect", [False, True])
+@pytest.mark.parametrize("report_generation", ["full", "compact"])
 def test_native_preflight_recovery_depends_on_generation_transmission(
-    monkeypatch: pytest.MonkeyPatch, phase: str, disconnect: bool
+    monkeypatch: pytest.MonkeyPatch,
+    phase: str,
+    disconnect: bool,
+    report_generation: ReportGeneration,
 ) -> None:
     async def run() -> None:
         entered, cancelled = asyncio.Event(), asyncio.Event()
         calls: list[str] = []
+        output = compact_output() if report_generation == "compact" else supported_output()
         count_path = "/v1/chat/completions/input_tokens"
         chat_path = "/v1/chat/completions"
         stalled_path = count_path if phase == "preflight" else chat_path
@@ -868,7 +933,7 @@ def test_native_preflight_recovery_depends_on_generation_transmission(
                             "finish_reason": "stop",
                             "message": {
                                 "role": "assistant",
-                                "content": json.dumps(supported_output()),
+                                "content": json.dumps(output),
                             },
                         }
                     ],
@@ -891,6 +956,7 @@ def test_native_preflight_recovery_depends_on_generation_transmission(
             check_provenance=deps.check,
             fits_embedding=bool,
             timeout_seconds=2,
+            report_generation=report_generation,
         )
         activate_real(monkeypatch, deps)
         payload = {"source": "sysmon", "alert": ALERT}

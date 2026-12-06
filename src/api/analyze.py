@@ -9,6 +9,7 @@ from typing import Any, Protocol, TypeVar, get_args
 
 from starlette.requests import Request
 
+from generation.compact import generate_compact_report
 from generation.provider import (
     ErrorCode,
     GenerationExecution,
@@ -20,6 +21,7 @@ from generation.provider import (
 )
 from generation.report import (
     CorpusRegistry,
+    HypothesisRejectionReason,
     ReportErrorCode,
     ReportGenerationError,
     generate_report,
@@ -28,7 +30,7 @@ from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
 from .errors import ApiError, ApiTimeoutError
 from .pipeline import Pipeline
-from .retriever import Retriever, flat_query_fields
+from .retriever import Retriever, flat_query_fields_with_paths
 from .schemas import (
     ALL_SOURCES,
     DEFAULT_TOP_K,
@@ -37,13 +39,14 @@ from .schemas import (
     IncidentReport,
     RetrieveResult,
 )
-from .settings import get_settings
-from .triage_orchestrator import QUERY_SEPARATOR, fit_search_fields, triage
+from .settings import ReportGeneration, get_settings
+from .triage_orchestrator import QUERY_SEPARATOR, fit_search_fields, is_behavior_artifact, triage
 
 # Uvicorn's default error handler remains active with --no-access-log.
 _logger = logging.getLogger("uvicorn.error")
 _provider_codes: frozenset[str] = frozenset(get_args(ErrorCode))
 _report_codes: frozenset[str] = frozenset(get_args(ReportErrorCode))
+_hypothesis_reasons: frozenset[str] = frozenset(get_args(HypothesisRejectionReason))
 
 
 def _safe_code(value: object, allowed: frozenset[str]) -> str:
@@ -135,6 +138,11 @@ class SearchContext:
     decision: EvidenceDecision | None
     missing: tuple[str, ...]
     omitted: tuple[str, ...]
+    fitted_evidence_fields: tuple[str, ...] = ()
+
+
+def _unavailable_field(field: str) -> BilingualText:
+    return BilingualText(fr=f"Champ indisponible : {field}.", en=f"Unavailable field: {field}.")
 
 
 T = TypeVar("T")
@@ -154,6 +162,7 @@ class GroundedAnalysis:
         timeout_seconds: float,
         concurrency: int = 1,
         evidence_limitations: Sequence[BilingualText] = (),
+        report_generation: ReportGeneration = "full",
     ) -> None:
         if not math.isfinite(timeout_seconds) or timeout_seconds <= 0 or concurrency < 1:
             raise ValueError("Invalid analysis limits")
@@ -165,6 +174,7 @@ class GroundedAnalysis:
         # Must use the actual encoder/tokenizer limit (including special tokens).
         self.fits_embedding = fits_embedding
         self.evidence_limitations = tuple(evidence_limitations)
+        self.report_generation = report_generation
         self.timeout_seconds = timeout_seconds
         self.slots = asyncio.BoundedSemaphore(concurrency)
 
@@ -177,22 +187,39 @@ class GroundedAnalysis:
                 analysis_embedding_fit=self.fits_embedding,
             )
             return SearchContext(
-                result.results, result.evidence, result.missing_evidence, result.omitted_artifacts
+                result.results,
+                result.evidence,
+                result.missing_evidence,
+                result.omitted_artifacts,
+                fitted_evidence_fields=tuple(
+                    artifact.field
+                    for artifact in result.observed_artifacts
+                    if is_behavior_artifact(artifact)
+                    and artifact.field not in result.omitted_artifacts
+                ),
             )
 
-        fields = [(name, f"{name}: {value}") for name, value in flat_query_fields(request.alert)]
+        flat_fields = flat_query_fields_with_paths(request.alert)
+        paths = {name: path for name, path, _ in flat_fields}
+        fields = [(name, f"{name}: {value}") for name, _, value in flat_fields]
         included, omitted = fit_search_fields(
             fields, get_settings().max_query_chars, self.fits_embedding
         )
         query = QUERY_SEPARATOR.join(text for _, text in included)
         hits = self.retriever.retrieve(query, DEFAULT_TOP_K, list(ALL_SOURCES)) if query else []
-        behavior = QUERY_SEPARATOR.join(
-            text for name, text in included if name != "DestinationHostname"
-        )
+        behavior = [(name, text) for name, text in included if name != "DestinationHostname"]
         selected, decision = apply_evidence_gate(
-            hits, self.retriever.score_semantics, evidence_text=behavior
+            hits,
+            self.retriever.score_semantics,
+            evidence_text=QUERY_SEPARATOR.join(text for _, text in behavior),
         )
-        return SearchContext(selected, decision, (), omitted)
+        return SearchContext(
+            selected,
+            decision,
+            (),
+            omitted,
+            fitted_evidence_fields=tuple(paths[name] for name, _ in behavior),
+        )
 
     async def _admit(self, *, real: bool) -> None:
         # Immediate admission bounds both running and queued work. One instance per event loop.
@@ -224,23 +251,36 @@ class GroundedAnalysis:
                     if real:
                         _log_rejection("analysis", "missing_evidence_decision")
                     raise ApiError("internal_error")
-                report = await generate_report(
-                    request.alert,
-                    provider=self._real_provider if real else self.provider,
-                    corpus=self.corpus,
-                    references=context.references,
-                    known_gaps=context.missing,
-                    evidence=context.decision,
-                )
-                for field in context.missing:
-                    bare_gap = BilingualText(fr=field, en=field)
-                    if bare_gap in report.missing_evidence:
-                        report.missing_evidence.remove(bare_gap)
-                    report.missing_evidence.append(
-                        BilingualText(
-                            fr=f"Champ indisponible : {field}.", en=f"Unavailable field: {field}."
-                        )
+                if real and self.report_generation == "compact":
+                    known_gaps = tuple(_unavailable_field(field) for field in context.missing)
+                    report = await generate_compact_report(
+                        request.alert,
+                        provider=self._real_provider,
+                        corpus=self.corpus,
+                        references=context.references,
+                        known_gaps=known_gaps,
+                        evidence=context.decision,
+                        authorized_evidence_fields=context.fitted_evidence_fields,
                     )
+                    known_english = {gap.en for gap in known_gaps}
+                    report.missing_evidence[:] = [
+                        gap for gap in report.missing_evidence if gap.en not in known_english
+                    ]
+                    report.missing_evidence.extend(known_gaps)
+                else:
+                    report = await generate_report(
+                        request.alert,
+                        provider=self._real_provider if real else self.provider,
+                        corpus=self.corpus,
+                        references=context.references,
+                        known_gaps=context.missing,
+                        evidence=context.decision,
+                    )
+                    for field in context.missing:
+                        bare_gap = BilingualText(fr=field, en=field)
+                        if bare_gap in report.missing_evidence:
+                            report.missing_evidence.remove(bare_gap)
+                        report.missing_evidence.append(_unavailable_field(field))
                 if context.omitted:
                     fields = ", ".join(context.omitted)
                     report.missing_evidence.append(
@@ -267,7 +307,16 @@ class GroundedAnalysis:
             raise
         except ReportGenerationError as exc:
             if real:
-                _log_rejection("report_validation", _safe_code(exc.code, _report_codes))
+                code = _safe_code(exc.code, _report_codes)
+                reason = _safe_code(exc.hypothesis_reason, _hypothesis_reasons)
+                if code == "unsupported_hypothesis" and reason != "unknown_error_code":
+                    _logger.error(
+                        "Real analysis rejected: stage=report_validation code=%s reason=%s",
+                        code,
+                        reason,
+                    )
+                else:
+                    _log_rejection("report_validation", code)
             raise
         except TimeoutError:
             if real:

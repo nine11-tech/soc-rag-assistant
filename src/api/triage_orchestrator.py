@@ -136,12 +136,14 @@ EVIDENCE_KINDS = frozenset(
 )
 
 
+def is_behavior_artifact(artifact: QueryArtifact) -> bool:
+    return artifact.kind in EVIDENCE_KINDS and not artifact.field.endswith("hostname")
+
+
 def behavior_evidence_text(artifacts: Sequence[QueryArtifact]) -> str:
     """Rendered behavior artifacts used by the S3-06 relevance check."""
     return QUERY_SEPARATOR.join(
-        render_artifact(artifact)
-        for artifact in artifacts
-        if artifact.kind in EVIDENCE_KINDS and not artifact.field.endswith("hostname")
+        render_artifact(artifact) for artifact in artifacts if is_behavior_artifact(artifact)
     )
 
 

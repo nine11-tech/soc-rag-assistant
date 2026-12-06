@@ -14,6 +14,7 @@ from api import analysis_wiring, main
 from api.analysis_wiring import build_grounded_analysis
 from api.analyze import GroundedAnalysis
 from api.errors import error_body
+from api.schemas import AnalyzeRequest
 from guardrails.mitre_ids import TechniqueRecord, TechniqueStatus, TechniqueValidator
 from guardrails.provenance import check_report_provenance
 from knowledge_base import paths
@@ -448,3 +449,39 @@ def test_exact_token_budget_accepts_field_and_skips_whole_overflow(wiring: Offli
         "CommandLine" in gap["en"] and "omitted" in gap["en"] and "exclus" in gap["fr"]
         for gap in report["missing_evidence"]
     )
+
+
+@pytest.mark.parametrize("source", ["json", "sysmon", "normalized"])
+def test_fitted_evidence_fields_keep_only_original_behavior_paths(
+    wiring: OfflineWiring, source: str
+) -> None:
+    service = wiring.build()
+    if source == "normalized":
+        alert = {
+            **NORMALIZED_ALERT,
+            "event_id": 3,
+            "network": {"destination_ip": "192.0.2.1", "destination_hostname": "example.test"},
+        }
+        command = "command_line="
+        omitted = ("command_line",)
+        fitted = ("image", "network.destination_ip")
+    else:
+        alert = {
+            "IMAGE": ALERT["Image"],
+            "commandLINE": ALERT["CommandLine"],
+            "destinationIP": "192.0.2.1",
+            "DestinationHostname": "example.test",
+            "EventID": 3,
+        }
+        command = "CommandLine:"
+        omitted = ("CommandLine",)
+        fitted = ("IMAGE", "destinationIP")
+
+    service.fits_embedding = lambda text: command not in text
+    request = AnalyzeRequest.model_validate({"alert": alert, "source": source})
+    context = service._search(request)
+
+    assert context.omitted == omitted
+    assert context.fitted_evidence_fields == fitted
+    assert "example.test" in wiring.embedder.texts[-1]
+    assert command not in wiring.embedder.texts[-1]

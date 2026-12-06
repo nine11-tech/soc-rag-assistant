@@ -6,6 +6,8 @@ from typing import Literal
 
 import httpx
 
+from generation.compact import COMPACT_VERSION
+from generation.prompts import PROMPT_VERSION
 from generation.provider import (
     LlamaCppProvider,
     ProviderError,
@@ -49,6 +51,7 @@ class RealRuntime:
     # /models advertises an alias and provides no proof of the serving weights.
     model_alias: str
     sigma_coverage: BilingualText | None = None
+    prompt_version: str = PROMPT_VERSION
 
     @property
     def index_status(self) -> Literal["active_full", "active_partial"]:
@@ -152,13 +155,21 @@ def _build_runtime(settings: RealAnalysisSettings, provider: LlamaCppProvider) -
             timeout_seconds=settings.timeout_seconds,
             corpus_manifest_path=settings.corpus_manifest,
             index_root=settings.index_root,
+            report_generation=settings.report_generation,
         )
     except Exception:
         raise RealRuntimeError("grounded_analysis_unavailable") from None
     # The grounded factory adds the provenance notice first and adds a second
     # notice only when its validated index is partial.
     _, *coverage = service.evidence_limitations
-    return RealRuntime(service, settings.provider.model, next(iter(coverage), None))
+    return RealRuntime(
+        service,
+        settings.provider.model,
+        next(iter(coverage), None),
+        prompt_version=COMPACT_VERSION
+        if settings.report_generation == "compact"
+        else PROMPT_VERSION,
+    )
 
 
 async def initialize_real_runtime(

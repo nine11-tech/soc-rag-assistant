@@ -17,7 +17,6 @@ from typing import Any, TypeVar
 
 from fastapi import FastAPI, Request
 
-from generation.prompts import PROMPT_VERSION
 from observability import Trace
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
@@ -148,7 +147,7 @@ def version(connection: Request) -> RealPipelineVersion | PipelineVersion:
         return pipeline.version
     return RealPipelineVersion(
         model_alias=runtime.model_alias,
-        prompt_version=PROMPT_VERSION,
+        prompt_version=runtime.prompt_version,
         corpus_version=runtime.analysis.corpus.version,
         index_version=runtime.analysis.retriever.corpus_version,
         index_status=runtime.index_status,

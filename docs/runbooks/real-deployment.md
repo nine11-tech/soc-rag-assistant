@@ -75,6 +75,12 @@ The HTTP health checks exercise availability without generating completions.
 Real analysis allows 330 seconds, the provider allows 300 seconds, and the UI
 allows 335 seconds including its existing five-second margin.
 
+Real deployment selects `full` report generation by default. The wrapper passes
+`SOC_REAL_REPORT_GENERATION` into the API's `REAL_REPORT_GENERATION` setting.
+`compact` selects compact evidence-ID generation and reserves 1,200 output tokens.
+Full generation reserves 2,048. `/version` reports the initialized strategy's
+prompt version. Change strategies through coordinated recovery and startup.
+
 `prepare` runs with networking disabled. Its canonical corpus, index, MiniLM
 cache, and model mounts are read-only. After verifying pinned asset checksums
 and the active index, it creates a read-only reference copy of the selected

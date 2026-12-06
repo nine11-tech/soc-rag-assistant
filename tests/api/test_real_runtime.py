@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 import numpy as np
 import pytest
+import yaml
 from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
 from fastapi.testclient import TestClient
 from tokenizers import Tokenizer
@@ -19,15 +20,18 @@ from api import main, real_runtime
 from api.errors import error_body
 from api.real_runtime import RealRuntimeError, check_provider_readiness, initialize_real_runtime
 from api.settings import Settings, load_settings
+from generation.compact import COMPACT_VERSION
 from generation.prompts import PROMPT_VERSION
 from generation.provider import LlamaCppProvider, ProviderError
 from guardrails.mitre_ids import TechniqueValidator
 from guardrails.provenance import check_report_provenance
 from knowledge_base import paths
 from knowledge_base.indexing.embeddings import EmbeddingError, MiniLmEmbedder
+from knowledge_base.sources import sha256_file
 from retrieval.dense import DenseRetrievalError, load_active_index
 from tests.api.test_analysis_wiring import OfflineWiring, RecordingEmbedder
 from tests.api.test_analyze import expected_input_hash
+from tests.generation.test_compact import compact_output
 from tests.generation.test_report import ALERT
 
 TOKEN_PATH = "/v1/chat/completions/input_tokens"
@@ -47,7 +51,14 @@ def real_env(root: Path) -> dict[str, str]:
 def test_default_fake_ignores_real_settings() -> None:
     assert load_settings({}) == Settings()
     assert (
-        load_settings({"PIPELINE": "real", "REAL_INDEX_ROOT": "", "LLM_TIMEOUT_SECONDS": "nan"})
+        load_settings(
+            {
+                "PIPELINE": "real",
+                "REAL_INDEX_ROOT": "",
+                "LLM_TIMEOUT_SECONDS": "nan",
+                "REAL_REPORT_GENERATION": "compact",
+            }
+        )
         == Settings()
     )
     with pytest.raises(RealRuntimeError, match="invalid_configuration"):
@@ -66,6 +77,21 @@ def test_explicit_real_configuration_preserves_legacy_limits(tmp_path: Path) -> 
     assert real.timeout_seconds == 330 and real.readiness_timeout_seconds == 5
     assert real.context_tokens == 8192 and real.provider.max_output_tokens == 2048
     assert real.provider.provider == "llama_cpp" and real.provider.timeout_seconds == 300
+    assert real.report_generation == "full"
+
+
+@pytest.mark.parametrize(
+    ("override", "cap"), [({}, 1200), ({"LLM_MAX_OUTPUT_TOKENS": "1350"}, 1350)]
+)
+def test_compact_selection_sets_effective_output_budget(
+    tmp_path: Path, override: dict[str, str], cap: int
+) -> None:
+    settings = load_settings(
+        {**real_env(tmp_path), "REAL_REPORT_GENERATION": "compact", **override}
+    )
+    assert settings.real_analysis is not None
+    assert settings.real_analysis.report_generation == "compact"
+    assert settings.real_analysis.provider.max_output_tokens == cap
 
 
 @pytest.mark.parametrize(
@@ -83,6 +109,7 @@ def test_explicit_real_configuration_preserves_legacy_limits(tmp_path: Path) -> 
         {"REAL_READINESS_TIMEOUT_SECONDS": "331"},
         {"REAL_CONTEXT_TOKENS": "2048"},
         {"REAL_CONTEXT_TOKENS": "8192.1"},
+        {"REAL_REPORT_GENERATION": "sensitive-unknown-strategy"},
         {"LLM_PROVIDER": "disabled"},
         {"LLM_TIMEOUT_SECONDS": "301"},
         {"LLM_TIMEOUT_SECONDS": "nan"},
@@ -286,6 +313,7 @@ def test_api_lifespan_initializes_once_and_reuses_real_dependencies(
             assert weak.status_code == 200
             assert weak.json()["abstained"] and weak.json()["sources"] == []
             assert weak.json()["pipeline_version"]["model"] == "none-deterministic"
+            assert weak.json()["pipeline_version"]["prompt_version"] == PROMPT_VERSION
         question = {
             "conversation_id": "test",
             "report": report,
@@ -299,6 +327,24 @@ def test_api_lifespan_initializes_once_and_reuses_real_dependencies(
     assert len(completions) == 1
     assert len(prepared.wiring.opened) == 1
     assert not hasattr(main.app.state, "real_runtime")
+
+
+def test_version_reads_prompt_version_from_initialized_runtime(
+    prepared: RuntimeFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main, "get_settings", lambda: prepared.settings)
+
+    async def start(_: Settings) -> real_runtime.RealRuntime:
+        return real_runtime.RealRuntime(
+            prepared.wiring.build(), "test-model", prompt_version="test-runtime-prompt"
+        )
+
+    monkeypatch.setattr(main, "initialize_real_runtime", start)
+    with TestClient(main.app) as client:
+        result = client.get("/version")
+
+    assert result.status_code == 200
+    assert result.json()["prompt_version"] == "test-runtime-prompt"
 
 
 def test_real_api_startup_fails_closed_without_exposing_details(
@@ -830,3 +876,159 @@ def test_default_encoder_keeps_chromas_cache_hook(
     embedder = MiniLmEmbedder()
     assert len(embedder.embed(["text"])[0]) == MiniLmEmbedder.dimension
     assert checks == [cache, cache]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "status", "code"),
+    [
+        ("success", 200, None),
+        ("over-budget", 413, "context_budget_exceeded"),
+        ("preflight-unavailable", 503, "analysis_unavailable"),
+        ("truncated", 500, "internal_error"),
+        ("transport", 503, "analysis_unavailable"),
+        ("provenance", 500, "internal_error"),
+    ],
+)
+def test_compact_selected_runtime_preserves_native_boundaries(
+    prepared: RuntimeFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    outcome: str,
+    status: int,
+    code: str | None,
+) -> None:
+    # Give the synthetic pinned corpus an official title that can authorize the
+    # fixture's telemetry. Keep validation of the actual corpus and index intact.
+    corpus = prepared.wiring.corpus
+    corpus.write_bytes(corpus.read_bytes().replace(b"Synthetic Child Technique", b"PowerShell"))
+    checksum = sha256_file(corpus)
+    corpus_manifest = prepared.wiring.corpus_manifest
+    source_manifest = yaml.safe_load(corpus_manifest.read_text(encoding="utf-8"))
+    source_manifest["artifacts"][0].update(sha256=checksum, size_bytes=corpus.stat().st_size)
+    corpus_manifest.write_text(yaml.safe_dump(source_manifest), encoding="utf-8")
+    prepared.change_manifest(
+        lambda manifest: manifest["sources"]["mitre_attack_enterprise"].update(
+            source_sha256=checksum
+        )
+    )
+    prepared.wiring.manifest_path.write_bytes(prepared.manifest_path.read_bytes())
+    config = load_settings(
+        {
+            **real_env(prepared.runtime.parent),
+            "REAL_CORPUS_MANIFEST": str(corpus_manifest),
+            "REAL_REPORT_GENERATION": "compact",
+        }
+    )
+    monkeypatch.setattr(main, "get_settings", lambda: config)
+    monkeypatch.setenv("RETRIEVER", "dense")
+    monkeypatch.setattr(real_runtime, "MiniLmEmbedder", lambda **_: prepared.wiring.embedder)
+    preflights: list[bytes] = []
+    completions: list[bytes] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            body = json.loads(request.content)
+            if json.loads(body["messages"][1]["content"]) == {"synthetic": True}:
+                return readiness_response(request)
+            preflights.append(request.content)
+            if len(preflights) == 1:
+                if outcome == "over-budget":
+                    return httpx.Response(200, json={"input_tokens": 6993})
+                if outcome == "preflight-unavailable":
+                    return httpx.Response(404)
+            return httpx.Response(200, json={"input_tokens": 6992})
+        if request.url.path != CHAT_PATH:
+            return readiness_response(request)
+        completions.append(request.content)
+        if outcome == "transport":
+            raise httpx.ConnectError("private-marker-network", request=request)
+        body = json.loads(request.content)
+        assert body["max_tokens"] == 1200
+        payload = json.loads(body["messages"][1]["content"])
+        assert {fact["field"] for fact in payload["facts"].values()} == {"IMAGE", "CommandLine"}
+        assert payload["references"][0]["id"] == "T1059.001"
+        assert payload["references"][0]["supporting_facts"]
+        output = compact_output()
+        output["hypotheses"][0]["evidence"] = payload["references"][0]["supporting_facts"]
+        return httpx.Response(
+            200,
+            json={
+                "model": "test-model",
+                "usage": {"prompt_tokens": 6992, "completion_tokens": 100},
+                "choices": [
+                    {
+                        "finish_reason": "length" if outcome == "truncated" else "stop",
+                        "message": {"role": "assistant", "content": json.dumps(output)},
+                    }
+                ],
+            },
+        )
+
+    async def start(settings: Settings) -> real_runtime.RealRuntime:
+        runtime = await initialize_real_runtime(settings, transport=httpx.MockTransport(respond))
+        if outcome == "provenance":
+            runtime.analysis.check_provenance = lambda *_, **__: ["private-marker-provenance"]
+        return runtime
+
+    monkeypatch.setattr(main, "initialize_real_runtime", start)
+    alert = {
+        "EventID": 1,
+        "IMAGE": ALERT["Image"],
+        "CommandLine": ALERT["CommandLine"],
+        "ParentImage": "private-marker-omitted" * 100,
+    }
+    payload = {"source": "json", "alert": alert}
+    with TestClient(main.app) as client:
+        assert client.get("/version").json()["prompt_version"] == COMPACT_VERSION
+        # An unrecognized missing field label (network) needs an explicit FR/EN
+        # pair for the deterministic branch of the corrected compact contract.
+        if outcome == "success":
+            weak = client.post(
+                "/analyze",
+                json={
+                    "source": "normalized",
+                    "alert": {
+                        "event_id": 3,
+                        "time": "2026-12-05T15:10:00Z",
+                    },
+                },
+            )
+            assert weak.status_code == 200
+            weak_report = weak.json()
+            assert weak_report["abstained"] and weak_report["sources"] == []
+            assert weak_report["pipeline_version"]["model"] == "none-deterministic"
+            assert weak_report["pipeline_version"]["prompt_version"] == COMPACT_VERSION
+            assert (
+                weak_report["missing_evidence"].count(
+                    {
+                        "fr": "Champ indisponible : network.",
+                        "en": "Unavailable field: network.",
+                    }
+                )
+                == 1
+            )
+            assert not preflights and not completions
+        result = client.post("/analyze", json=payload)
+        assert result.status_code == status
+        if code is not None:
+            assert result.json() == error_body(code)
+        if outcome in {"over-budget", "preflight-unavailable"}:
+            assert len(preflights) == 1 and not completions
+            result = client.post("/analyze", json=payload)
+        if outcome in {"success", "over-budget", "preflight-unavailable"}:
+            assert result.status_code == 200
+            report = result.json()
+            assert report["pipeline_version"]["prompt_version"] == COMPACT_VERSION
+            assert report["pipeline_version"]["model"] == "test-model"
+            assert report["input_hash"] == expected_input_hash(alert)
+            assert report["hypotheses"][0]["mitre_name"] == "PowerShell"
+            assert set(report["hypotheses"][0]["evidence"]) == {"IMAGE", "CommandLine"}
+            assert any(fact["field"] == "ParentImage" for fact in report["observed_facts"])
+        if outcome == "transport":
+            blocked = client.post("/analyze", json=payload)
+            assert blocked.status_code == 503
+            assert blocked.json() == error_body("analysis_unavailable")
+        assert completions == [preflights[-1]]
+        assert "private-marker-network" not in caplog.text
+        assert "private-marker-provenance" not in caplog.text
+        assert "private-marker-omitted" not in caplog.text

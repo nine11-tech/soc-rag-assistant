@@ -1246,7 +1246,10 @@ La vérification de vivacité et les observations d'un créneau inoccupé ne suf
 la fin d'une requête précise. Chaque requête admise peut déclencher au plus un appel de génération.
 
 Les valeurs expérimentales du mode réel sont `REAL_ANALYZE_TIMEOUT_SECONDS=330`,
-`LLM_TIMEOUT_SECONDS=300`, `REAL_CONTEXT_TOKENS=8192` et `LLM_MAX_OUTPUT_TOKENS=2048`.
+`LLM_TIMEOUT_SECONDS=300` et `REAL_CONTEXT_TOKENS=8192`.
+`REAL_REPORT_GENERATION` vaut `full` par défaut en mode réel, avec une réservation
+`LLM_MAX_OUTPUT_TOKENS=2048`. La stratégie `compact` réserve 1 200 jetons par
+défaut. `GET /version` indique la version du prompt de la stratégie initialisée.
 Le délai de l'analyse couvre la recherche, le précontrôle, la génération et la validation.
 `ANALYZE_TIMEOUT_SECONDS` reste le délai du mode factice, du chat et de `/retrieve`.
 

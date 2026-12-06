@@ -115,13 +115,19 @@ ReportErrorCode = Literal[
     "unsupported_hypothesis",
     "inconsistent_report",
 ]
+HypothesisRejectionReason = Literal[
+    "missing_evidence", "ungrounded_evidence", "missing_attack_citation"
+]
 
 
 class ReportGenerationError(RuntimeError):
     """Fixed code and message: no alert value, prompt, output or traceback."""
 
-    def __init__(self, code: ReportErrorCode) -> None:
+    def __init__(
+        self, code: ReportErrorCode, *, hypothesis_reason: HypothesisRejectionReason | None = None
+    ) -> None:
         self.code = code
+        self.hypothesis_reason = hypothesis_reason
         super().__init__(ERROR_MESSAGES[code])
 
 
@@ -486,12 +492,16 @@ def _validate_generated(
         if _normalize_name(hypothesis.mitre_name) != _normalize_name(technique.name):
             raise ReportGenerationError("technique_name_mismatch")
         if not hypothesis.evidence:
-            raise ReportGenerationError("unsupported_hypothesis")
+            raise ReportGenerationError(
+                "unsupported_hypothesis", hypothesis_reason="missing_evidence"
+            )
         if any(
             not _evidence_is_grounded(entry, generated.observed_facts)
             for entry in hypothesis.evidence
         ):
-            raise ReportGenerationError("unsupported_hypothesis")
+            raise ReportGenerationError(
+                "unsupported_hypothesis", hypothesis_reason="ungrounded_evidence"
+            )
         hypothesis_ids.add(hypothesis.mitre_id)
 
     cited_ids: set[str] = set()
@@ -513,7 +523,9 @@ def _validate_generated(
 
     for hypothesis in generated.hypotheses:
         if hypothesis.mitre_id not in cited_ids:
-            raise ReportGenerationError("unsupported_hypothesis")
+            raise ReportGenerationError(
+                "unsupported_hypothesis", hypothesis_reason="missing_attack_citation"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -758,6 +770,7 @@ __all__ = [
     "ERROR_MESSAGES",
     "AttackTechnique",
     "CorpusRegistry",
+    "HypothesisRejectionReason",
     "Reference",
     "ReportErrorCode",
     "ReportGenerationError",

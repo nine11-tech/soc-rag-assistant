@@ -28,6 +28,7 @@ flock -x 9
 
 model=${SOC_REAL_MODEL_FILE:-"$HOME/.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"}
 embedding=${SOC_REAL_EMBEDDING_CACHE:-"$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2"}
+report_generation=${SOC_REAL_REPORT_GENERATION:-full}
 uid=$(id -u)
 gid=$(id -g)
 client_config=$(mktemp -d)
@@ -36,7 +37,7 @@ trap 'rmdir -- "$client_config"' EXIT
 # Fixed local daemon and no user Compose or Docker proxy settings.
 engine() {
     env -i PATH="$PATH" SOC_REAL_MODEL_FILE="$model" SOC_REAL_EMBEDDING_CACHE="$embedding" \
-        SOC_REAL_UID="$uid" SOC_REAL_GID="$gid" \
+        SOC_REAL_UID="$uid" SOC_REAL_GID="$gid" SOC_REAL_REPORT_GENERATION="$report_generation" \
         docker --config "$client_config" --host unix:///var/run/docker.sock "$@"
 }
 
@@ -85,6 +86,10 @@ stop_stack() {
 
 case "$1" in
     start)
+        case "$report_generation" in
+            full|compact) ;;
+            *) fail "Report generation must be full or compact." ;;
+        esac
         containers=$(project_containers)
         volumes=$(list_volumes)
         if [[ -n "$containers" ]] || volume_present reference "$volumes" ||

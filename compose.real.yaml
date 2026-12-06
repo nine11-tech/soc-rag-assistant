@@ -81,12 +81,12 @@ services:
     networks: [backend]
     environment:
       ANALYSIS_MODE: real
+      REAL_REPORT_GENERATION: ${SOC_REAL_REPORT_GENERATION:-full}
       RETRIEVER: dense
       LLM_PROVIDER: llama_cpp
       LLM_BASE_URL: http://127.0.0.1:8080/v1
       LLM_MODEL: qwen3-4b-instruct-2507-q4-k-m
       REAL_CONTEXT_TOKENS: "8192"
-      LLM_MAX_OUTPUT_TOKENS: "2048"
       LLM_TIMEOUT_SECONDS: "300"
       REAL_ANALYZE_TIMEOUT_SECONDS: "330"
       REAL_READINESS_TIMEOUT_SECONDS: "120"
