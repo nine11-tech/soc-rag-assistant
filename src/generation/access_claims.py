@@ -4,8 +4,8 @@ These texts are generation inputs/outputs by design, not repairs of model prose.
 No permission-mask decoder or free-text claim classifier is used.
 """
 
-import re
 from collections.abc import Mapping, Sequence
+from decimal import Decimal, InvalidOperation
 from pathlib import PureWindowsPath
 from typing import Any
 
@@ -22,16 +22,33 @@ citations or an abstention reason: Python renders bounded bilingual statements.
 """
 
 
+def is_process_access_event(value: str) -> bool:
+    """Equivalent finite decimal representations of EventID 10 share one cap.
+
+    This does not change REST/normalized input validation. It prevents the
+    generation boundary from losing a constraint on raw JSON numeric spellings.
+    """
+    try:
+        number = Decimal(value.strip())
+        return number.is_finite() and number == 10
+    except InvalidOperation:
+        return False
+
+
 def is_lsass_access_context(
-    facts: Mapping[str, Mapping[str, str]], names: Mapping[str, str], *, access_event: bool
+    facts: Mapping[str, Mapping[str, str]], names: Mapping[str, str]
 ) -> bool:
     values = {names[key]: fact["value"] for key, fact in facts.items()}
-    target = values.get("TargetImage", "")
-    # Exact terminal process name, not an arbitrary prose/token mention.
-    return PureWindowsPath(target).name.casefold() == "lsass.exe" and (
-        access_event
-        or re.fullmatch(r"0[xX][0-9a-fA-F]+", values.get("GrantedAccess", "").strip()) is not None
-    )
+    target = values.get("TargetImage", "").strip()
+    if target[:1] in {'"', "'"}:
+        if len(target) < 2 or target[-1] != target[0]:
+            return False
+        target = target[1:-1]
+    if '"' in target or "\x00" in target:
+        return False
+    # Only matching outer quotes and surrounding whitespace are normalized.
+    # Other ambiguity must abstain, never fall back to model-authored prose.
+    return PureWindowsPath(target).name.casefold() == "lsass.exe"
 
 
 def access_narrative(

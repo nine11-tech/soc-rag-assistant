@@ -201,10 +201,7 @@ def test_actual_provider_request_and_validation_use_selection_schema() -> None:
     "target,mask,event",
     [
         ("notlsass.exe", "0x1010", 10),
-        ("lsass.exe", "", 1),
         ("lsass.exe.bak", "0x1010", 10),
-        ("lsass.exe", "null", 1),
-        ("lsass.exe", "not-an-access-mask", 1),
     ],
 )
 def test_guard_does_not_claim_unrelated_targets_are_lsass(
@@ -216,9 +213,7 @@ def test_guard_does_not_claim_unrelated_targets_are_lsass(
         "f1": {"field": "TargetImage", "value": target},
         "f2": {"field": "GrantedAccess", "value": mask},
     }
-    assert not is_lsass_access_context(
-        facts, {"f1": "TargetImage", "f2": "GrantedAccess"}, access_event=event == 10
-    )
+    assert not is_lsass_access_context(facts, {"f1": "TargetImage", "f2": "GrantedAccess"})
 
 
 @pytest.mark.parametrize("normalized", [False, True])
@@ -242,3 +237,138 @@ def test_equivalent_access_field_aliases_use_the_same_narrative(normalized: bool
         ["target_image", "granted_access"] if normalized else ["TargetImage", "GrantedAccess"]
     )
     assert "neither a memory-read attempt" in report.hypotheses[0].justification.en
+
+
+@pytest.mark.parametrize(
+    "target,event,mask",
+    [
+        ('"C:\\Windows\\System32\\lsass.exe"', 10, "0x1010"),
+        ("C:\\Windows\\System32\\lsass.exe ", 10, "0x1010"),
+        (' "C:\\Windows\\System32\\LSASS.EXE" ', 10.0, 4112),
+        ("'C:\\Windows\\System32\\lsass.exe'", "10.0", "4112"),
+        ("lsass.exe", "1e1", None),
+        ("lsass.exe", None, None),
+        ("lsass.exe", 1, None),
+        ("lsass.exe", "unknown", "not-a-mask"),
+        ("lsass.exe", 10, ""),
+        ("lsass.exe", 10, 0),
+    ],
+)
+def test_lsass_target_never_reaches_free_prose_for_representations(
+    target: str, event: Any, mask: Any
+) -> None:
+    alert: dict[str, Any] = {"TargetImage": target, "SourceImage": "rundll32.exe"}
+    if event is not None:
+        alert["EventID"] = event
+    if mask is not None:
+        alert["GrantedAccess"] = mask
+    choice = {"hypotheses": [{"mitre_id": "T1003.001", "confidence": "low", "evidence": ["f0"]}]}
+    provider = StubProvider(choice)
+    report = asyncio.run(
+        generate_compact_report(
+            alert, provider=provider, corpus=FakeCorpus(), references=[REFERENCE]
+        )
+    )
+    assert set(provider.calls[0]["schema"]["properties"]) == {"hypotheses"}
+    assert report.observed_facts[0].value == target
+    assert "neither a memory-read attempt" in report.hypotheses[0].justification.en
+    bad = {
+        **choice,
+        "summary": {"fr": "Tentative de lecture mémoire.", "en": "Attempted memory read."},
+    }
+    with pytest.raises(ProviderError) as error:
+        asyncio.run(
+            generate_compact_report(
+                alert, provider=StubProvider(bad), corpus=FakeCorpus(), references=[REFERENCE]
+            )
+        )
+    assert error.value.code == "invalid_output"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        '"C:\\Windows\\lsass.exe',
+        'C:\\Windows\\lsass.exe"',
+        "lsass.exe.bak",
+        '"C:\\Windows\\lsass.exe "',
+        "lsass.exe:stream",
+    ],
+)
+def test_ambiguous_lsass_context_abstains_instead_of_using_free_prose(target: str) -> None:
+    alert = {"TargetImage": target, "SourceImage": "rundll32.exe", "GrantedAccess": "4112"}
+    provider = StubProvider(AssertionError("ambiguous context must never generate"))
+    report = asyncio.run(
+        generate_compact_report(
+            alert, provider=provider, corpus=FakeCorpus(), references=[REFERENCE]
+        )
+    )
+    assert provider.calls == [] and report.abstained and report.sources == []
+    assert report.pipeline_version.model == "none-deterministic"
+
+
+def test_lsass_candidate_without_authorized_target_cannot_fall_back_to_prose() -> None:
+    provider = StubProvider(AssertionError("no inference"))
+    alert = {"SourceImage": "lsass.exe", "TargetImage": "another.exe"}
+    report = asyncio.run(
+        generate_compact_report(
+            alert,
+            provider=provider,
+            corpus=FakeCorpus(),
+            references=[REFERENCE],
+            authorized_evidence_fields=["SourceImage"],
+        )
+    )
+    assert report.abstained and provider.calls == []
+    assert report.abstention_reason is not None
+    assert "unambiguously" in report.abstention_reason.en
+
+
+@pytest.mark.parametrize(
+    "event,cap",
+    [
+        (10, True),
+        (10.0, True),
+        ("10.0", True),
+        ("1e1", True),
+        (" +10 ", True),
+        ("0010", True),
+        (1, False),
+        (None, False),
+    ],
+)
+@pytest.mark.parametrize("confidence", ["low", "medium", "high"])
+def test_mixed_candidate_event_cap_is_numeric_and_consistent(
+    event: Any, cap: bool, confidence: str
+) -> None:
+    from tests.generation.test_report import ATTACK_REFERENCE
+
+    alert = {"Image": "powershell.exe", "TargetImage": "lsass.exe", "GrantedAccess": "0x1010"}
+    if event is not None:
+        alert["EventID"] = event
+    document = {
+        "hypotheses": [
+            {"mitre_id": "T1003.001", "confidence": "low", "evidence": ["f1"]},
+            {"mitre_id": "T1059.001", "confidence": confidence, "evidence": ["f0"]},
+        ]
+    }
+    work = generate_compact_report(
+        alert,
+        provider=StubProvider(document),
+        corpus=FakeCorpus(),
+        references=[REFERENCE, ATTACK_REFERENCE],
+    )
+    if cap and confidence != "low":
+        with pytest.raises(ProviderError) as error:
+            asyncio.run(work)
+        assert error.value.code == "invalid_output"
+    else:
+        report = asyncio.run(work)
+        assert report.hypotheses[1].confidence == confidence
+
+
+def test_boolean_or_nonfinite_event_values_are_not_decimal_event_ten() -> None:
+    from generation.access_claims import is_process_access_event
+
+    for value in ("true", "false", "NaN", "Infinity", "", "1e999999999999999999999"):
+        assert not is_process_access_event(value)
