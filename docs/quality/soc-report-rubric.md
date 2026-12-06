@@ -113,9 +113,19 @@ tests). Direct probes reproduced trigger gaps: a quoted or trailing-space
 Event ID 10, miss the bounded access mode and can reach free prose. A mixed
 candidate schema probe also accepts high confidence for T1059.001 when raw
 `eventid` is `10.0`, although the Event ID 10 event-wide cap should apply.
-The PR is therefore under changes requested; both findings need fixes and
-regression evidence before the text can be treated as part of an accepted
-runtime report.
+The follow-up at PR #116 head `170149c8c3d521cebcb0dc7aaca11b1c4353a4c0`
+adds fail-safe handling for ambiguous LSASS targets and decimal/missing access
+masks, numeric Event ID 10 normalization, and mixed-candidate regressions.
+The combined compact/access test subset then passed (149 tests), and GitHub
+quality, formatting, typing, Compose and secret-scan checks passed. I approved
+the generation change on that head with scope limited to this component.
+
+PR #116 remains a draft and GitHub still reports changes requested because
+Chaoui's earlier review is attached to the prior head. The S4-07 branch still
+uses compact-0.5.1 and needs to adopt compact-0.6.1. No new endpoint report or
+replay was produced. Keep SC-02 rated `Revise` until the integrated runtime
+output is available and reviewed; the proposal text review is not output
+acceptance.
 
 The team-reported 125.924-second endpoint run remains a technical pass with
 failed SOC wording acceptance. Its immutable input/report artifact was not
