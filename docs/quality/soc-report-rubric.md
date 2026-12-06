@@ -120,12 +120,43 @@ The combined compact/access test subset then passed (149 tests), and GitHub
 quality, formatting, typing, Compose and secret-scan checks passed. I approved
 the generation change on that head with scope limited to this component.
 
-PR #116 remains a draft and GitHub still reports changes requested because
-Chaoui's earlier review is attached to the prior head. The S4-07 branch still
-uses compact-0.5.1 and needs to adopt compact-0.6.1. No new endpoint report or
+Chaoui's technical re-review approved the current PR #116 head
+`170149c8c3d521cebcb0dc7aaca11b1c4353a4c0`; GitHub now reports the review
+decision as `APPROVED`, although the PR remains a draft. This is generation
+component approval only. Chaoui retains S4-07 integration ownership, the
+integration branch still needs compact-0.6.1, and no new endpoint report or
 replay was produced. Keep SC-02 rated `Revise` until the integrated runtime
 output is available and reviewed; the proposal text review is not output
 acceptance.
+
+### SecOps deployment caveats from the re-review
+
+I accept deterministic **whole-alert abstention** when an LSASS-relevant but
+ambiguous context is detected as the conservative policy for the current
+release. It prevents an ambiguous LSASS case from falling through to free
+prose, at the cost of also withholding any separately supported technique in
+that alert. Preserve that behavior and make the recall tradeoff explicit. The
+reviewed tests cover ambiguous LSASS inputs, but I did not find a direct test
+combining an ambiguous LSASS context with an otherwise supported second
+technique; add one to prove the whole-alert abstention/no-provider-call path.
+Any future selective continuation needs a distinct structured/evidence-
+isolated path and regression coverage.
+
+The target identity rule still needs resolution before deployment. The current
+`is_lsass_access_context` helper checks only whether the terminal path name is
+`lsass.exe`. A direct probe on the reviewed code returned `True` for both
+`C:\\Temp\\lsass.exe` and `\\\\server\\share\\lsass.exe`, as well as the
+Windows System32 path. The fixed narrative then identifies LSASS as the
+recorded target, and T1003.001 may be selected, even though a basename alone
+does not establish that the target is the Windows LSASS process. I documented
+this reproduction and requested an explicit process-identity policy/test in
+[PR #116](https://github.com/nine11-tech/soc-rag-assistant/pull/116#issuecomment-7467088127).
+Before endpoint activation, either constrain matching to an agreed
+process-identity rule with positive and negative path tests, or preserve the
+path as observed and explicitly mark LSASS identity as unverified; do not
+present a basename match alone as proof of the genuine LSASS process. This
+caveat does not change the generation-only approval or accept the failed
+endpoint report.
 
 The team-reported 125.924-second endpoint run remains a technical pass with
 failed SOC wording acceptance. Its immutable input/report artifact was not
