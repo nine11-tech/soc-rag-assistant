@@ -1,0 +1,150 @@
+{
+  "report_id": "f158e14b-4984-4b13-868e-a40aa31a7b77",
+  "created_at": "2026-11-30T21:17:24.168920Z",
+  "input_hash": "a6360e2be92e2bbf465a6954893b4e8c4b863ff93fe77d46890e981688ee663f",
+  "summary": {
+    "fr": "Deux événements de connexion TCP ont été observés sur svchost.exe, initiés par l'utilisateur CORP\\a.user, depuis 10.10.5.21 vers des destinations 10.10.5.40 (port 445) et 10.10.5.52 (port 3389). Aucune confirmation de la nature des services ou de l'authentification n'est disponible.",
+    "en": "Two TCP connection events were observed on svchost.exe, initiated by user CORP\\a.user from 10.10.5.21 to destinations 10.10.5.40 (port 445) and 10.10.5.52 (port 3389). No confirmation of service type or authentication is available."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.System.Provider.@Name",
+      "value": "Microsoft-Windows-Sysmon"
+    },
+    {
+      "field": "events.0.Event.System.EventID.#text",
+      "value": "3"
+    },
+    {
+      "field": "events.0.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.0.Event.EventData.Protocol",
+      "value": "tcp"
+    },
+    {
+      "field": "events.0.Event.EventData.SourceIp",
+      "value": "10.10.5.21"
+    },
+    {
+      "field": "events.0.Event.EventData.DestinationIp",
+      "value": "10.10.5.40"
+    },
+    {
+      "field": "events.0.Event.EventData.DestinationPort",
+      "value": "445"
+    },
+    {
+      "field": "events.1.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.1.Event.EventData.Protocol",
+      "value": "tcp"
+    },
+    {
+      "field": "events.1.Event.EventData.SourceIp",
+      "value": "10.10.5.21"
+    },
+    {
+      "field": "events.1.Event.EventData.DestinationIp",
+      "value": "10.10.5.52"
+    },
+    {
+      "field": "events.1.Event.EventData.DestinationPort",
+      "value": "3389"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1021",
+      "mitre_name": "Remote Services",
+      "confidence": "medium",
+      "justification": {
+        "fr": "Les connexions TCP vers des ports 445 (SMB) et 3389 (RDP) sont observées depuis un processus svchost.exe, ce qui peut indiquer une tentative d'accès distant via un service réseau. L'utilisateur CORP\\a.user est un compte valide dans un environnement de domaine, ce qui permet une authentification potentielle.",
+        "en": "TCP connections to ports 445 (SMB) and 3389 (RDP) are observed from svchost.exe, suggesting a potential remote service access attempt. The user CORP\\a.user is a valid domain account, enabling potential authentication."
+      },
+      "evidence": [
+        "events.0.Event.EventData.DestinationPort",
+        "events.1.Event.EventData.DestinationPort",
+        "events.0.Event.EventData.Protocol",
+        "events.1.Event.EventData.Protocol",
+        "events.0.Event.EventData.SourceIp",
+        "events.1.Event.EventData.SourceIp",
+        "events.0.Event.EventData.Image",
+        "events.1.Event.EventData.Image",
+        "events.0.Event.EventData.User",
+        "events.1.Event.EventData.User"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Accès potentiel à des ressources réseau via SMB ou RDP, avec risque de déplacement latéral ou d'exécution de commandes si les connexions sont authentifiées.",
+    "en": "Potential access to network resources via SMB or RDP, with risk of lateral movement or command execution if connections are authenticated."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Analyser les connexions SMB et RDP pour vérifier si elles sont authentifiées et si des sessions sont établies.",
+        "en": "Analyze SMB and RDP connections to verify authentication and session establishment."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier si le compte CORP\\a.user a des droits d'accès aux services réseau ou à des ressources spécifiques.",
+        "en": "Verify if the CORP\\a.user account has access rights to network services or specific resources."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Examiner les journaux de connexion pour détecter des tentatives d'authentification ou des sessions établies.",
+        "en": "Examine login logs to detect authentication attempts or established sessions."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune donnée d'authentification ou de session établie n'est observée. Les ports 445 et 3389 ne confirment pas nécessairement une session active ou authentifiée.",
+      "en": "No authentication or established session data is observed. Ports 445 and 3389 do not confirm an active or authenticated session."
+    },
+    {
+      "fr": "Aucune information sur le type de service (SMB, RDP) ou l'activité de destination n'est disponible.",
+      "en": "No information about the service type (SMB, RDP) or destination activity is available."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Les connexions peuvent être dues à des mises à jour automatiques, des services de gestion ou des connexions normales d'administration.",
+      "en": "The connections could be due to automatic updates, management services, or normal administrative connections."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1021",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "0.4.1",
+    "corpus_version": "20.0"
+  }
+}

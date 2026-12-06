@@ -1,0 +1,69 @@
+{
+  "summary": {
+    "fr": "Un processus notepad.exe a été lancé par explorer.exe sous l'identité de l'utilisateur CORP\\analyst. Aucune action malveillante ou tentative d'exécution de code malicieux n'est observée dans les faits rapportés.",
+    "en": "A notepad.exe process was launched by explorer.exe under the user CORP\\analyst. No malicious activity or attempt to execute malicious code is observed in the reported facts."
+  },
+  "observed_facts": [
+    {
+      "field": "Image",
+      "value": "C:\\Windows\\System32\\notepad.exe"
+    },
+    {
+      "field": "CommandLine",
+      "value": "notepad.exe"
+    },
+    {
+      "field": "ParentImage",
+      "value": "C:\\Windows\\explorer.exe"
+    },
+    {
+      "field": "User",
+      "value": "CORP\\analyst"
+    },
+    {
+      "field": "EventID",
+      "value": "1"
+    }
+  ],
+  "hypotheses": [],
+  "potential_impact": {
+    "fr": "Aucun impact n'est confirmé. L'ouverture de notepad.exe par un utilisateur administrateur est une action normale et non suspecte.",
+    "en": "No impact is confirmed. Opening notepad.exe by an administrator user is a normal and non-suspicious action."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Analyser les activités de l'utilisateur CORP\\analyst pour détecter d'autres comportements anormaux ou des tentatives de phishing.",
+        "en": "Analyze the activities of user CORP\\analyst to detect any other abnormal behaviors or phishing attempts."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune preuve de tentative de phishing ou d'interaction avec un lien ou un attachment malveillant n'est observée.",
+      "en": "No evidence of phishing attempt or interaction with a malicious link or attachment is observed."
+    },
+    {
+      "fr": "L'origine de la commande ou le contexte d'activation de notepad.exe n'est pas disponible.",
+      "en": "The origin of the command or context of activation of notepad.exe is not available."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'utilisateur a lancé notepad.exe pour éditer un fichier de configuration ou un document de travail.",
+      "en": "The user launched notepad.exe to edit a configuration file or a work document."
+    },
+    {
+      "fr": "L'ouverture de notepad.exe est une action standard de navigation dans l'explorateur de fichiers.",
+      "en": "Opening notepad.exe is a standard navigation action within the file explorer."
+    }
+  ],
+  "sources": [],
+  "abstained": true,
+  "abstention_reason": {
+    "fr": "Preuves insuffisantes pour établir une activité malveillante ou une tentative de phishing. L'observation ne montre qu'une exécution normale d'un processus système.",
+    "en": "Insufficient evidence to establish malicious activity or a phishing attempt. The observation shows only a normal system process execution."
+  }
+}

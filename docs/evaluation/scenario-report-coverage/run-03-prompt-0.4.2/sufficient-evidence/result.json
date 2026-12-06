@@ -1,0 +1,12 @@
+{
+  "id": "sufficient-evidence",
+  "review_status": "pending_peer_review",
+  "status": "validated",
+  "abstained": false,
+  "report_sha256": "afdc30bb3cf6d40ff744c2edf5cabd99d2a88c97a849fda478afa8f07bb44b9b",
+  "model": "qwen3-4b-instruct-2507-q4-k-m",
+  "provider_elapsed_seconds": 233.5956983319993,
+  "prompt_tokens": 2155,
+  "completion_tokens": 1121,
+  "elapsed_seconds": 233.597
+}

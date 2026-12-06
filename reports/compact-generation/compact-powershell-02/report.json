@@ -1,0 +1,165 @@
+{
+  "report_id": "23b2d02b-29ed-4bc4-8760-84d35be7ee4c",
+  "created_at": "2026-12-05T15:32:03.831452Z",
+  "input_hash": "6d8e805ec39a5b94b4b44d76404905ca6e8ea2887137a200f9b7542bb3e4a486",
+  "summary": {
+    "fr": "Un appel PowerShell caché a été détecté, lancé depuis un document Word, avec une commande encodée. L'origine de l'encodage n'est pas décodée, et l'effet n'est pas vérifié.",
+    "en": "A hidden PowerShell command was detected, launched from a Word document with an encoded command. The encoded content has not been decoded or executed, and the outcome is unverified."
+  },
+  "observed_facts": [
+    {
+      "field": "_comment",
+      "value": "SYNTHETIC alert for tests and demos. Fake host, user and hashes."
+    },
+    {
+      "field": "EventID",
+      "value": "1"
+    },
+    {
+      "field": "Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-10-01 09:14:22.512"
+    },
+    {
+      "field": "Computer",
+      "value": "WS-LAB-042.lab.local"
+    },
+    {
+      "field": "ProcessGuid",
+      "value": "{00000000-0000-0000-0000-000000000001}"
+    },
+    {
+      "field": "ProcessId",
+      "value": "4812"
+    },
+    {
+      "field": "Image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "CommandLine",
+      "value": "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA"
+    },
+    {
+      "field": "CurrentDirectory",
+      "value": "C:\\Users\\user01\\Documents\\"
+    },
+    {
+      "field": "User",
+      "value": "LAB\\user01"
+    },
+    {
+      "field": "IntegrityLevel",
+      "value": "Medium"
+    },
+    {
+      "field": "Hashes",
+      "value": "SHA256=0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "field": "ParentProcessId",
+      "value": "3920"
+    },
+    {
+      "field": "ParentImage",
+      "value": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+    },
+    {
+      "field": "ParentCommandLine",
+      "value": "\"C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE\" /n \"C:\\Users\\user01\\Downloads\\invoice_2026.docm\""
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1059.001",
+      "mitre_name": "PowerShell",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'exécution d'une commande PowerShell encodée depuis un document Word suggère une utilisation de PowerShell pour exécuter un script ou une commande, ce qui correspond à la technique T1059.001.",
+        "en": "Execution of an encoded PowerShell command from a Word document suggests the use of PowerShell to run a script or command, aligning with MITRE T1059.001."
+      },
+      "evidence": [
+        "Image",
+        "CommandLine",
+        "CurrentDirectory",
+        "User"
+      ]
+    },
+    {
+      "mitre_id": "T1027",
+      "mitre_name": "Obfuscated Files or Information",
+      "confidence": "low",
+      "justification": {
+        "fr": "La commande est encodée, ce qui correspond à une technique d'obfuscation, mais sans confirmation de l'effet ou du contenu décodé, cette hypothèse reste faible.",
+        "en": "The command is encoded, indicating obfuscation, but without verified decoded content or effect, this hypothesis remains weak."
+      },
+      "evidence": [
+        "CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Si la commande décodée exécute un script malveillant, cela pourrait permettre d'obtenir des accès ou d'installer un logiciel malveillant.",
+    "en": "If the decoded command runs malicious script, it could enable access or installation of malicious software."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Décoder et analyser le contenu de la commande encodée pour identifier son comportement.",
+        "en": "Decode and analyze the encoded command content to identify its behavior."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier l'historique d'ouverture du document Word et les accès aux fichiers dans le dossier des documents de l'utilisateur.",
+        "en": "Check the history of Word document opening and file access in the user's Documents folder."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Le contenu décodé de la commande PowerShell n’a pas été analysé ou exécuté.",
+      "en": "The decoded content of the PowerShell command has not been analyzed or executed."
+    },
+    {
+      "fr": "Aucune preuve de l'effet ou de l'impact de l'exécution de la commande n’est disponible.",
+      "en": "No evidence of the command's execution effect or impact is available."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'utilisateur a peut-être lancé un script PowerShell pour automatiser une tâche de traitement de document.",
+      "en": "The user may have launched a PowerShell script to automate a document processing task."
+    },
+    {
+      "fr": "L'encodage est un mécanisme de sécurité ou de formatage utilisé par une application bureautique.",
+      "en": "The encoding may be a security or formatting mechanism used by a productivity application."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1059.001",
+      "version": "20.0"
+    },
+    {
+      "type": "attack",
+      "id": "T1027",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "compact-0.1.1",
+    "corpus_version": "20.0"
+  }
+}

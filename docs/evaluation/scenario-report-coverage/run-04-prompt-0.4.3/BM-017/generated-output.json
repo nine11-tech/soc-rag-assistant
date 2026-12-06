@@ -1,0 +1,115 @@
+{
+  "summary": {
+    "fr": "Un processus appelant wevtutil.exe a exécuté la commande 'wevtutil cl Security' sous l'identité CORP\\a.user, et un autre processus PowerShell a exécuté 'Set-MpPreference -DisableRealtimeMonitoring $true' sous la même identité.",
+    "en": "A process invoking wevtutil.exe executed 'wevtutil cl Security' under identity CORP\\a.user, and another PowerShell process executed 'Set-MpPreference -DisableRealtimeMonitoring $true' under the same identity."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\wevtutil.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.CommandLine",
+      "value": "wevtutil cl Security"
+    },
+    {
+      "field": "events.0.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.0.Event.EventData.ParentImage",
+      "value": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.CommandLine",
+      "value": "Set-MpPreference -DisableRealtimeMonitoring $true"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1685.005",
+      "mitre_name": "Clear Windows Event Logs",
+      "confidence": "medium",
+      "justification": {
+        "fr": "La commande 'wevtutil cl Security' correspond à une action classique de nettoyage des journaux d'événements, conforme à l'ATT&CK T1685.005.",
+        "en": "The command 'wevtutil cl Security' corresponds to a known log-clearing action, consistent with ATT&CK T1685.005."
+      },
+      "evidence": [
+        "events.0.Event.EventData.CommandLine"
+      ]
+    },
+    {
+      "mitre_id": "T1685",
+      "mitre_name": "Disable or Modify Tools",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'exécution de 'Set-MpPreference -DisableRealtimeMonitoring $true' désactive la surveillance en temps réel, ce qui correspond à une action de désactivation d'un outil de sécurité, conforme à l'ATT&CK T1685.",
+        "en": "Execution of 'Set-MpPreference -DisableRealtimeMonitoring $true' disables real-time monitoring, which corresponds to disabling a security tool, consistent with ATT&CK T1685."
+      },
+      "evidence": [
+        "events.1.Event.EventData.CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Impact non confirmé. Si les journaux d'événements ont été effacés, les activités passées peuvent être cachées. Si la surveillance en temps réel est désactivée, les futures tentatives d'intrusion pourraient passer inaperçues.",
+    "en": "Impact unconfirmed. If event logs were cleared, past activities may be hidden. If real-time monitoring is disabled, future intrusion attempts could go undetected."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier si les journaux d'événements Security ont effectivement été vides après l'exécution de la commande, en examinant les fichiers .evtx ou via l'interface de gestion des journaux.",
+        "en": "Verify if Security event logs are actually empty after the command execution by inspecting .evtx files or via the event log management interface."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier l'état actuel de la surveillance en temps réel de Windows Defender via la console de gestion ou en exécutant une commande PowerShell pour confirmer si la protection est désactivée.",
+        "en": "Verify the current state of Windows Defender real-time protection via the management console or by running a PowerShell command to confirm if protection is disabled."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les processus parents et les connexions associées pour identifier toute activité suspecte ou des tentatives de suppression de processus.",
+        "en": "Analyze parent processes and associated connections to identify any suspicious activity or attempts to terminate processes."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "L'effet de la commande 'wevtutil cl Security' n'est pas confirmé : il n'est pas vérifié si les journaux ont été effectivement vides ou si des événements ont été générés dans les fichiers .evtx entre le temps de l'exécution et le reboot.",
+      "en": "The effect of 'wevtutil cl Security' is unverified: it is not confirmed whether the logs were actually cleared or if events were generated in .evtx files between execution and reboot."
+    },
+    {
+      "fr": "La réussite de l'exécution de la commande PowerShell et l'autorisation de l'utilisateur CORP\\a.user pour désactiver la surveillance en temps réel ne sont pas confirmées.",
+      "en": "Success of the PowerShell command execution and user authorization for disabling real-time monitoring are not confirmed."
+    },
+    {
+      "fr": "Aucune preuve de modification de la configuration de l'agent de détection ou de l'état du service de sécurité n'est fournie.",
+      "en": "No evidence of configuration changes to the detection agent or security service status is provided."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Explication possible : L'utilisateur CORP\\a.user peut effectuer ces actions administratives pour nettoyer les journaux ou désactiver la surveillance en temps réel pour des raisons de maintenance ou de tests.",
+      "en": "Possible explanation: User CORP\\a.user may perform these administrative actions to clear logs or disable real-time monitoring for maintenance or testing purposes."
+    },
+    {
+      "fr": "Explication possible : L'exécution de ces commandes peut être une opération normale de configuration de sécurité ou de débogage, sans intention malveillante.",
+      "en": "Possible explanation: Execution of these commands may be a normal security configuration or debugging operation, without malicious intent."
+    }
+  ],
+  "sources": [],
+  "abstained": false,
+  "abstention_reason": null
+}
