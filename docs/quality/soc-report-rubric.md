@@ -93,6 +93,35 @@ not a substitute for reviewing an actual report.
 | SC-04 Remote services / possible lateral movement | [BM-013, 0.4.1](https://github.com/nine11-tech/soc-rag-assistant/blob/b7e7294/docs/evaluation/scenario-report-coverage/run-02-prompt-0.4.1-interrupted/BM-013/report.json) | Revise | Port values 445/3389 do not establish SMB/RDP service identity, authentication or lateral movement; the report also asserts that the account is valid. Keep protocol and account status unknown; use the 0.4.3 rejected attempt as evidence that revision remains unresolved. |
 | SC-05 Defense impairment | [BM-017, 0.4.2](https://github.com/nine11-tech/soc-rag-assistant/blob/b7e7294/docs/evaluation/scenario-report-coverage/run-03-prompt-0.4.2/BM-017/report.json) | Revise | Process events show command invocations; they do not establish that logs were cleared or real-time protection was disabled. The 0.4.3 follow-up was rejected for unsupported hypotheses; require confirmation of effects and calibrated priorities. |
 
+## 2026-12-06 — review of proposed LSASS wording (not a report result)
+
+I reviewed the paired statements proposed in [PR #116](https://github.com/nine11-tech/soc-rag-assistant/pull/116)
+at head `69180a2414e3b09cd3b9851bb5724dfaec4cceb7`. The proposed summary
+identifies LSASS as the recorded target; the justification says the cited
+fields establish neither a memory-read attempt, successful read nor dump. The
+impact is conditional, and the recommendation is low-priority, analyst-led and
+requires analyst approval. The reviewed French and English statements preserve
+the same facts and uncertainty. I accept this wording direction for an
+access-only hypothesis, with T1003.001 kept low-confidence and investigation-only.
+
+This is a review of fixed bilingual text, **not a generated report**, endpoint
+replay or acceptance of SC-02. A focused run of
+`tests/generation/test_access_claims.py` on the PR head passed (30 tests), but
+direct probes reproduced trigger gaps: a quoted or trailing-space
+`TargetImage`, and a decimal `GrantedAccess` without an exactly recognized
+Event ID 10, miss the bounded access mode and can reach free prose. A mixed
+candidate schema probe also accepts high confidence for T1059.001 when raw
+`eventid` is `10.0`, although the Event ID 10 event-wide cap should apply.
+The PR is therefore under changes requested; both findings need fixes and
+regression evidence before the text can be treated as part of an accepted
+runtime report.
+
+The team-reported 125.924-second endpoint run remains a technical pass with
+failed SOC wording acceptance. Its immutable input/report artifact was not
+present in the repository during this review, and no retry or replacement run
+was performed. Keep the previous SC-02 `Revise` ratings above until revised
+actual report output is reviewed.
+
 The three remaining historical cases exercise abstention, reference relevance,
 and untrusted-log handling. The campaign evidence in PR #111 covers these
 alongside the five catalogue scenarios, but prompt versions, model outputs and
