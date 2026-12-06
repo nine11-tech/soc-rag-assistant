@@ -121,13 +121,13 @@ quality, formatting, typing, Compose and secret-scan checks passed. I approved
 the generation change on that head with scope limited to this component.
 
 Chaoui's technical re-review approved the current PR #116 head
-`170149c8c3d521cebcb0dc7aaca11b1c4353a4c0`; GitHub now reports the review
-decision as `APPROVED`, although the PR remains a draft. This is generation
-component approval only. Chaoui retains S4-07 integration ownership, the
-integration branch still needs compact-0.6.1, and no new endpoint report or
-replay was produced. Keep SC-02 rated `Revise` until the integrated runtime
-output is available and reviewed; the proposal text review is not output
-acceptance.
+`170149c8c3d521cebcb0dc7aaca11b1c4353a4c0`; PR #116 was subsequently merged
+into `dev` at `da38eb37e2afe8536f29b562143cd44631c6f2db`. The post-merge
+`checks` and `docker-compose` workflows passed. This verifies the generation
+component merge only. Chaoui retains S4-07 integration ownership, and the
+integration branch still needs compact-0.6.1. No new endpoint report or replay
+was produced. Keep SC-02 rated `Revise` until the integrated runtime output is
+available and reviewed; the merged generation fix is not output acceptance.
 
 ### SecOps deployment caveats from the re-review
 
@@ -151,6 +151,8 @@ recorded target, and T1003.001 may be selected, even though a basename alone
 does not establish that the target is the Windows LSASS process. I documented
 this reproduction and requested an explicit process-identity policy/test in
 [PR #116](https://github.com/nine11-tech/soc-rag-assistant/pull/116#issuecomment-7467088127).
+The finding is now merged in `dev`; the S4-07 owner has been notified at
+[issue #34](https://github.com/nine11-tech/soc-rag-assistant/issues/34#issuecomment-7467411748).
 Before endpoint activation, either constrain matching to an agreed
 process-identity rule with positive and negative path tests, or preserve the
 path as observed and explicitly mark LSASS identity as unverified; do not
