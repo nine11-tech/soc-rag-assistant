@@ -1,0 +1,148 @@
+{
+  "report_id": "aebfb064-296a-4817-bcb0-119f7e63a95a",
+  "created_at": "2026-12-05T16:16:35.449020Z",
+  "input_hash": "6d8e805ec39a5b94b4b44d76404905ca6e8ea2887137a200f9b7542bb3e4a486",
+  "summary": {
+    "fr": "Exécution cachée de PowerShell depuis Word via un script encodé.",
+    "en": "Hidden PowerShell execution from Word via encoded script."
+  },
+  "observed_facts": [
+    {
+      "field": "_comment",
+      "value": "SYNTHETIC alert for tests and demos. Fake host, user and hashes."
+    },
+    {
+      "field": "EventID",
+      "value": "1"
+    },
+    {
+      "field": "Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-10-01 09:14:22.512"
+    },
+    {
+      "field": "Computer",
+      "value": "WS-LAB-042.lab.local"
+    },
+    {
+      "field": "ProcessGuid",
+      "value": "{00000000-0000-0000-0000-000000000001}"
+    },
+    {
+      "field": "ProcessId",
+      "value": "4812"
+    },
+    {
+      "field": "Image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "CommandLine",
+      "value": "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA"
+    },
+    {
+      "field": "CurrentDirectory",
+      "value": "C:\\Users\\user01\\Documents\\"
+    },
+    {
+      "field": "User",
+      "value": "LAB\\user01"
+    },
+    {
+      "field": "IntegrityLevel",
+      "value": "Medium"
+    },
+    {
+      "field": "Hashes",
+      "value": "SHA256=0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "field": "ParentProcessId",
+      "value": "3920"
+    },
+    {
+      "field": "ParentImage",
+      "value": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+    },
+    {
+      "field": "ParentCommandLine",
+      "value": "\"C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE\" /n \"C:\\Users\\user01\\Downloads\\invoice_2026.docm\""
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1059.001",
+      "mitre_name": "PowerShell",
+      "confidence": "medium",
+      "justification": {
+        "fr": "Lancement de PowerShell avec une commande encodée, souvent utilisé pour exécuter du code malveillant.",
+        "en": "PowerShell launched with encoded command, commonly used to execute malicious code."
+      },
+      "evidence": [
+        "Image",
+        "CommandLine",
+        "ParentImage",
+        "ParentCommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Exécution potentielle de code malveillant via PowerShell depuis un document Word.",
+    "en": "Potential execution of malicious code via PowerShell from a Word document."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier le contenu décodé de la commande PowerShell pour identifier les actions effectuées.",
+        "en": "Check the decoded PowerShell command content to identify executed actions."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les processus parents et les connexions réseau pour détecter des communications suspectes.",
+        "en": "Analyze parent processes and network connections for suspicious communications."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Contenu décodé de la commande PowerShell.",
+      "en": "Decoded content of the PowerShell command."
+    },
+    {
+      "fr": "Effets d'exécution ou d'impact sur le système.",
+      "en": "Execution effects or system impact."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Utilisation normale de Word pour ouvrir un document .docm avec un script PowerShell intégré.",
+      "en": "Normal Word usage to open a .docm file with integrated PowerShell script."
+    },
+    {
+      "fr": "Exécution de PowerShell pour des tâches administratives ou de gestion de fichiers.",
+      "en": "PowerShell execution for administrative or file management tasks."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1059.001",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "compact-0.3.0",
+    "corpus_version": "20.0"
+  }
+}

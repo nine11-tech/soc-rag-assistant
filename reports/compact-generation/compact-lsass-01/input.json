@@ -1,0 +1,27 @@
+{
+  "alert": {
+    "_comment": "SYNTHETIC alert for tests and demos. Fake host, user, GUIDs and call trace.",
+    "EventID": 10,
+    "Channel": "Microsoft-Windows-Sysmon/Operational",
+    "UtcTime": "2026-10-02 22:41:07.903",
+    "Computer": "WS-LAB-017.lab.local",
+    "SourceProcessGUID": "{00000000-0000-0000-0000-000000000010}",
+    "SourceProcessId": 6120,
+    "SourceThreadId": 6124,
+    "SourceImage": "C:\\Windows\\System32\\rundll32.exe",
+    "TargetProcessGUID": "{00000000-0000-0000-0000-000000000011}",
+    "TargetProcessId": 692,
+    "TargetImage": "C:\\Windows\\System32\\lsass.exe",
+    "GrantedAccess": "0x1010",
+    "CallTrace": "C:\\Windows\\SYSTEM32\\ntdll.dll+9d204|C:\\Windows\\System32\\KERNELBASE.dll+2c13e|C:\\Windows\\System32\\comsvcs.dll+5a2b1|C:\\Windows\\System32\\rundll32.exe+3b7a",
+    "SourceUser": "LAB\\user07",
+    "TargetUser": "NT AUTHORITY\\SYSTEM"
+  },
+  "reference_ids": [
+    "T1003.001",
+    "T1218.011"
+  ],
+  "known_gaps": [
+    "No LSASS memory dump is observed. Granted access does not establish successful memory reading."
+  ]
+}

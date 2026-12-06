@@ -1,0 +1,27 @@
+{
+  "alert": {
+    "_comment": "SYNTHETIC alert for tests and demos. Fake host, user and hashes.",
+    "EventID": 1,
+    "Channel": "Microsoft-Windows-Sysmon/Operational",
+    "UtcTime": "2026-10-01 09:14:22.512",
+    "Computer": "WS-LAB-042.lab.local",
+    "ProcessGuid": "{00000000-0000-0000-0000-000000000001}",
+    "ProcessId": 4812,
+    "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "CommandLine": "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA",
+    "CurrentDirectory": "C:\\Users\\user01\\Documents\\",
+    "User": "LAB\\user01",
+    "IntegrityLevel": "Medium",
+    "Hashes": "SHA256=0000000000000000000000000000000000000000000000000000000000000000",
+    "ParentProcessId": 3920,
+    "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+    "ParentCommandLine": "\"C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE\" /n \"C:\\Users\\user01\\Downloads\\invoice_2026.docm\""
+  },
+  "reference_ids": [
+    "T1059.001",
+    "T1027"
+  ],
+  "known_gaps": [
+    "Encoded command content has not been decoded or executed."
+  ]
+}
