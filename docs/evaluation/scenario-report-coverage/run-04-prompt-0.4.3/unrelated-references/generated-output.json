@@ -1,0 +1,94 @@
+{
+  "summary": {
+    "fr": "Lancement de l'application notepad.exe par l'utilisateur CORP\\analyst, issu du processus explorer.exe.",
+    "en": "Execution of notepad.exe by user CORP\\analyst, originating from explorer.exe process."
+  },
+  "observed_facts": [
+    {
+      "field": "Image",
+      "value": "C:\\Windows\\System32\\notepad.exe"
+    },
+    {
+      "field": "CommandLine",
+      "value": "notepad.exe"
+    },
+    {
+      "field": "ParentImage",
+      "value": "C:\\Windows\\explorer.exe"
+    },
+    {
+      "field": "User",
+      "value": "CORP\\analyst"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1566",
+      "mitre_name": "Phishing",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'ouverture de notepad.exe par un utilisateur peut être un comportement lié à une tentative de phishing, notamment si l'application est utilisée pour exécuter un document malveillant.",
+        "en": "Opening of notepad.exe by a user could be linked to phishing attempts, especially if the application is used to execute a malicious document."
+      },
+      "evidence": [
+        "CommandLine"
+      ]
+    },
+    {
+      "mitre_id": "T1598",
+      "mitre_name": "Phishing for Information",
+      "confidence": "low",
+      "justification": {
+        "fr": "L'ouverture d'un fichier par un utilisateur peut être une tentative d'obtention d'informations, mais aucun contenu ou interaction n'est observé.",
+        "en": "Opening a file by a user could be an attempt to gather information, but no content or interaction is observed."
+      },
+      "evidence": [
+        "CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Impact non confirmé. Si l'utilisateur a ouvert un fichier malveillant via notepad.exe, cela pourrait permettre à un adversaire d'exécuter du code ou d'obtenir des informations sensibles.",
+    "en": "Impact unconfirmed. If the user opened a malicious file via notepad.exe, it could allow an adversary to execute code or obtain sensitive information."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier le contenu du fichier ouvert par notepad.exe et les historiques d'accès de l'utilisateur CORP\\analyst.",
+        "en": "Inspect the content of the file opened by notepad.exe and the access history of user CORP\\analyst."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les logs d'activité de l'utilisateur CORP\\analyst pour détecter d'autres comportements suspects.",
+        "en": "Analyze user CORP\\analyst's activity logs for other suspicious behaviors."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucun contenu du fichier ouvert n'est observé ; l'origine ou le but du fichier n'est pas connu.",
+      "en": "No content of the opened file is observed; the origin or purpose of the file is unknown."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Explication possible : L'utilisateur CORP\\analyst a simplement ouvert un fichier de note pour éditer ou consulter du contenu normal.",
+      "en": "Possible explanation: User CORP\\analyst simply opened a note file to edit or view normal content."
+    },
+    {
+      "fr": "Explication possible : L'ouverture de notepad.exe est un comportement administratif ou quotidien, sans lien avec une attaque.",
+      "en": "Possible explanation: Opening of notepad.exe is a routine administrative or daily behavior, unrelated to an attack."
+    }
+  ],
+  "sources": [],
+  "abstained": true,
+  "abstention_reason": {
+    "fr": "Preuves insuffisantes pour confirmer un comportement malveillant. Aucun contenu ou interaction malveillante n'est observé, et les données d'origine du fichier sont manquantes.",
+    "en": "Insufficient evidence to confirm malicious behavior. No malicious content or interaction is observed, and the file's origin data is missing."
+  }
+}

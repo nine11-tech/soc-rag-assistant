@@ -1,0 +1,106 @@
+{
+  "summary": {
+    "fr": "Un événement de création de tâche planifiée a été détecté via Sysmon sur WKS-4001, exécuté par l'utilisateur CORP\\a.user à partir de PowerShell, avec un script pointant vers un exécutable non signé (upd.exe) à exécuter au démarrage.",
+    "en": "A scheduled task creation event was detected via Sysmon on WKS-4001, executed by user CORP\\a.user from PowerShell, with a script pointing to an unsigned executable (upd.exe) to run on logon."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.System.Provider.@Name",
+      "value": "Microsoft-Windows-Sysmon"
+    },
+    {
+      "field": "events.0.Event.System.EventID.#text",
+      "value": "1"
+    },
+    {
+      "field": "events.0.Event.System.TimeCreated.@SystemTime",
+      "value": "2026-01-14T10:03:19Z"
+    },
+    {
+      "field": "events.0.Event.System.Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "events.0.Event.System.Computer",
+      "value": "WKS-4001"
+    },
+    {
+      "field": "events.0.Event.EventData.UtcTime",
+      "value": "2026-01-14 10:03:19.000"
+    },
+    {
+      "field": "events.0.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\schtasks.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.CommandLine",
+      "value": "schtasks /create /tn Update /tr C:\\Users\\Public\\upd.exe /sc onlogon"
+    },
+    {
+      "field": "events.0.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.0.Event.EventData.ParentImage",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.IntegrityLevel",
+      "value": "Medium"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1053.005",
+      "mitre_name": "Scheduled Task",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'utilisation de schtasks.exe pour créer une tâche planifiée à exécuter au démarrage (onlogon) avec un script vers un exécutable non signé (upd.exe) correspond à une technique classique d'abuse du planificateur de tâches pour l'exécution récurrente de code malveillant.",
+        "en": "The use of schtasks.exe to create a scheduled task to run on logon with a script pointing to an unsigned executable (upd.exe) aligns with a common adversary technique of abusing the Task Scheduler for recurring malicious code execution."
+      },
+      "evidence": [
+        "events.0.Event.EventData.CommandLine",
+        "contains /tr C:\\Users\\Public\\upd.exe /sc onlogon",
+        "events.0.Event.EventData.ParentImage",
+        "contains C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "events.0.Event.EventData.Image",
+        "contains schtasks.exe"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Exécution récurrente d’un exécutable non signé au démarrage du système, potentiel risque de code malveillant ou d’installation de logiciels non autorisés.",
+    "en": "Recurring execution of an unsigned executable at system startup, potential risk of malicious code or unauthorized software installation."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier l’authenticité de l’exécutable 'upd.exe' et l’origine de l’utilisateur CORP\\a.user. Analyser les accès au dossier C:\\Users\\Public\\ pour détecter d’autres activités suspectes.",
+        "en": "Verify the authenticity of the 'upd.exe' executable and the origin of user CORP\\a.user. Investigate access to the C:\\Users\\Public\\ folder for other suspicious activities."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune information sur l’origine ou la signature de l’exécutable 'upd.exe'. Aucune corroboration de l’activité de l’utilisateur CORP\\a.user.",
+      "en": "No information on the origin or signature of the 'upd.exe' executable. No corroboration of user CORP\\a.user's activity."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L’utilisateur CORP\\a.user peut avoir exécuté schtasks.exe pour planifier une mise à jour automatique d’un logiciel, et 'upd.exe' pourrait être un script de mise à jour légitime.",
+      "en": "User CORP\\a.user may have used schtasks.exe to schedule an automatic software update, and 'upd.exe' could be a legitimate update script."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1053.005",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null
+}

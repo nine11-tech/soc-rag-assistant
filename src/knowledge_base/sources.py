@@ -102,9 +102,18 @@ def _validate_url(value: str, context: str) -> str:
 def load_source_manifest(path: Path) -> SourceVersion:
     """Load and validate one source version manifest."""
     try:
-        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
     except OSError as exc:
         raise SourceError(f"Cannot read source manifest {path}: {exc}") from exc
+    return parse_source_manifest(raw, path)
+
+
+def parse_source_manifest(manifest_bytes: bytes, path: Path) -> SourceVersion:
+    """Validate a previously captured manifest without reopening its path."""
+    try:
+        payload = yaml.safe_load(manifest_bytes.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise SourceError(f"Invalid UTF-8 in source manifest {path}") from exc
     except yaml.YAMLError as exc:
         raise SourceError(f"Invalid YAML in source manifest {path}: {exc}") from exc
     if not isinstance(payload, dict):

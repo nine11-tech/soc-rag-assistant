@@ -1,0 +1,82 @@
+{
+  "purpose": "Durable experimental source snapshots, independent of Git branch retention",
+  "archives": [
+    {
+      "commit": "bb23aa359b340e892b5fa9852210b8b1edeaf2b6",
+      "archive": "bb23aa359b340e892b5fa9852210b8b1edeaf2b6.tar.gz",
+      "sha256": "609ac3ad6e3463d12c0955bb53be4182f12429a22f5db25805f2cac47784231e",
+      "paths": [
+        "src",
+        "scripts",
+        "tests/generation/evaluation_cases.json",
+        "data/benchmark/alerts",
+        "docs/evaluation/scenario-report-coverage/contexts.json",
+        "data/sources/mitre_attack/v20.0/manifest.yml",
+        "pyproject.toml",
+        "README.md",
+        "requirements.txt",
+        "requirements-dev.txt",
+        "constraints.txt"
+      ]
+    },
+    {
+      "commit": "53dbcc1ab6e596c9910b12ad585bdd842fdb8d28",
+      "archive": "53dbcc1ab6e596c9910b12ad585bdd842fdb8d28.tar.gz",
+      "sha256": "a415328c203a784745fa8366d5a43662181337a75b96e71734c70ab7ced6e0d3",
+      "paths": [
+        "src",
+        "scripts",
+        "tests/generation/evaluation_cases.json",
+        "data/benchmark/alerts",
+        "docs/evaluation/scenario-report-coverage/contexts.json",
+        "data/sources/mitre_attack/v20.0/manifest.yml",
+        "pyproject.toml",
+        "README.md",
+        "requirements.txt",
+        "requirements-dev.txt",
+        "constraints.txt"
+      ]
+    },
+    {
+      "commit": "45f809da01db02e63a1f72e1319069535baac7f9",
+      "archive": "45f809da01db02e63a1f72e1319069535baac7f9.tar.gz",
+      "sha256": "f92204aac758ae8ead42c6afd68536710dd337ced15f765d415fdbcdf60cfa37",
+      "paths": [
+        "src",
+        "scripts",
+        "tests/generation/evaluation_cases.json",
+        "data/benchmark/alerts",
+        "docs/evaluation/scenario-report-coverage/contexts.json",
+        "data/sources/mitre_attack/v20.0/manifest.yml",
+        "pyproject.toml",
+        "README.md",
+        "requirements.txt",
+        "requirements-dev.txt",
+        "constraints.txt"
+      ]
+    },
+    {
+      "commit": "bf7a1fe5d314af1431dc09f287740102fe7a3b06",
+      "archive": "bf7a1fe5d314af1431dc09f287740102fe7a3b06.tar.gz",
+      "sha256": "7fd4cae59c58821f285620ab53a7dc33bbe6b08ee3f471177de85ecc5ae9a1ea",
+      "paths": [
+        "src",
+        "scripts",
+        "tests/generation/evaluation_cases.json",
+        "data/benchmark/alerts",
+        "docs/evaluation/scenario-report-coverage/contexts.json",
+        "data/sources/mitre_attack/v20.0/manifest.yml",
+        "pyproject.toml",
+        "README.md",
+        "requirements.txt",
+        "requirements-dev.txt",
+        "constraints.txt"
+      ]
+    }
+  ],
+  "excluded": [
+    "model weights",
+    "historical corpus artifact",
+    "environment virtualenv"
+  ]
+}

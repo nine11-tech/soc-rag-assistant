@@ -1,0 +1,178 @@
+{
+  "summary": {
+    "fr": "Deux événements Sysmon (ID 3) sont observés sur WKS-5001, montrant des connexions TCP initiées par svchost.exe sous l'identité CORP\\a.user vers des destinations différentes (10.10.5.40:445 et 10.10.5.52:3389). L'une correspond à un accès vers un port 445 (probablement SMB), l'autre vers un port 3389 (RDP).",
+    "en": "Two Sysmon (ID 3) events are observed on WKS-5001, showing TCP connections initiated by svchost.exe under CORP\\a.user to different destinations (10.10.5.40:445 and 10.10.5.52:3389). One targets port 445 (likely SMB), the other port 3389 (RDP)."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.System.Provider.@Name",
+      "value": "Microsoft-Windows-Sysmon"
+    },
+    {
+      "field": "events.0.Event.System.EventID.#text",
+      "value": "3"
+    },
+    {
+      "field": "events.0.Event.System.TimeCreated.@SystemTime",
+      "value": "2026-01-15T03:01:11Z"
+    },
+    {
+      "field": "events.0.Event.System.Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "events.0.Event.System.Computer",
+      "value": "WKS-5001"
+    },
+    {
+      "field": "events.0.Event.EventData.UtcTime",
+      "value": "2026-01-15 03:01:11.000"
+    },
+    {
+      "field": "events.0.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.0.Event.EventData.Protocol",
+      "value": "tcp"
+    },
+    {
+      "field": "events.0.Event.EventData.Initiated",
+      "value": "true"
+    },
+    {
+      "field": "events.0.Event.EventData.SourceIp",
+      "value": "10.10.5.21"
+    },
+    {
+      "field": "events.0.Event.EventData.DestinationIp",
+      "value": "10.10.5.40"
+    },
+    {
+      "field": "events.0.Event.EventData.DestinationPort",
+      "value": "445"
+    },
+    {
+      "field": "events.1.Event.System.Provider.@Name",
+      "value": "Microsoft-Windows-Sysmon"
+    },
+    {
+      "field": "events.1.Event.System.EventID.#text",
+      "value": "3"
+    },
+    {
+      "field": "events.1.Event.System.TimeCreated.@SystemTime",
+      "value": "2026-01-15T03:02:05Z"
+    },
+    {
+      "field": "events.1.Event.System.Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "events.1.Event.System.Computer",
+      "value": "WKS-5001"
+    },
+    {
+      "field": "events.1.Event.EventData.UtcTime",
+      "value": "2026-01-15 03:02:05.000"
+    },
+    {
+      "field": "events.1.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\svchost.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.1.Event.EventData.Protocol",
+      "value": "tcp"
+    },
+    {
+      "field": "events.1.Event.EventData.Initiated",
+      "value": "true"
+    },
+    {
+      "field": "events.1.Event.EventData.SourceIp",
+      "value": "10.10.5.21"
+    },
+    {
+      "field": "events.1.Event.EventData.DestinationIp",
+      "value": "10.10.5.52"
+    },
+    {
+      "field": "events.1.Event.EventData.DestinationPort",
+      "value": "3389"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1021",
+      "mitre_name": "Remote Services",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'observation de connexions TCP vers des ports 445 (SMB) et 3389 (RDP) initiées par svchost.exe sous un compte d'utilisateur CORP\\a.user suggère une tentative d'accès à distance via des services réseau. Le fait que ces connexions soient initiées par svchost.exe, un processus système, peut indiquer une tentative d'exploitation ou d'accès à distance via un service autorisé.",
+        "en": "Observation of TCP connections to ports 445 (SMB) and 3389 (RDP) initiated by svchost.exe under CORP\\a.user suggests a remote access attempt via network services. The fact that these connections are initiated by svchost.exe, a system process, may indicate an exploitation or remote access attempt via an authorized service."
+      },
+      "evidence": [
+        "events.0.Event.EventData.DestinationPort",
+        "445",
+        "events.1.Event.EventData.DestinationPort",
+        "3389",
+        "events.0.Event.EventData.Image",
+        "C:\\Windows\\System32\\svchost.exe",
+        "events.0.Event.EventData.User",
+        "CORP\\a.user",
+        "events.1.Event.EventData.User",
+        "CORP\\a.user"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Accès à distance potentiel via SMB ou RDP, ce qui pourrait permettre à un attaquant d'exploiter des vulnérabilités ou d'obtenir des accès d'administration.",
+    "en": "Potential remote access via SMB or RDP, which could allow an attacker to exploit vulnerabilities or gain administrative access."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier si l'identité CORP\\a.user est autorisée à effectuer des connexions RDP ou SMB. Analyser les logs de sécurité pour détecter d'autres connexions ou activités anormales liées à ce compte.",
+        "en": "Verify if CORP\\a.user is authorized to perform RDP or SMB connections. Analyze security logs for other anomalous connections or activities related to this account."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Bloquer temporairement les connexions vers les ports 445 et 3389 depuis l'IP source 10.10.5.21, en attendant une vérification approfondie.",
+        "en": "Temporarily block connections to ports 445 and 3389 from source IP 10.10.5.21 until further investigation is completed."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune information sur les commandes ou les actions effectuées après la connexion. Aucune donnée sur les droits d'accès ou les permissions du compte CORP\\a.user.",
+      "en": "No information about commands or actions performed after the connection. No data on the access rights or permissions of the CORP\\a.user account."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'initiation de connexions par svchost.exe peut être une activité normale de maintenance ou de mise à jour d'un service réseau, notamment si le compte CORP\\a.user est un compte d'administration légitime.",
+      "en": "Initiation of connections by svchost.exe could be normal maintenance or update activity for a network service, especially if CORP\\a.user is a legitimate administrative account."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1021",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null
+}

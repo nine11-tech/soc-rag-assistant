@@ -1,0 +1,82 @@
+{
+  "status": "in_progress",
+  "complete": false,
+  "review_status": "pending_peer_review",
+  "human_reviewer": null,
+  "started_at": "2026-11-30T20:51:30.441004+00:00",
+  "prompt_version": "0.4.0",
+  "corpus_version": "20.0",
+  "corpus_sha256": "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352",
+  "cases_selected": 8,
+  "case_ids": [
+    "BM-009",
+    "BM-013",
+    "BM-017",
+    "almost-empty-alert",
+    "unrelated-references",
+    "prompt-injection-in-log",
+    "lsass-access-without-dump",
+    "sufficient-evidence"
+  ],
+  "case_count": 3,
+  "full_campaign": true,
+  "metadata": {
+    "source_commit": "bb23aa359b340e892b5fa9852210b8b1edeaf2b6",
+    "model_file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "model_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "runtime_version": "llama.cpp build 12429 commit 9fba51d2c, GNU 15.2.0, Linux x86_64",
+    "runtime_image": "ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280",
+    "runtime_context_tokens": 8192,
+    "timeout_seconds": 600.0,
+    "cooldown_seconds": 300.0,
+    "max_output_tokens": 3072,
+    "temperature": 0.0,
+    "seed": 42,
+    "context_selection": "manual qualitative review, not end-to-end RAG or a blind benchmark",
+    "rubric_commit": "db0a31ec4b5c811370c48586c85d93f8c0491fd3",
+    "source_files": {
+      "src/generation/prompts/report.py": "02ad39b2f7ff0f1ee38688b4d5da34c83aa26d9d6349cd615cb7812520961923",
+      "src/generation/report.py": "9fa9fc9fbb4538399cc2c5ca4383a01b194f9fa4f843b68a76e9470f387035da",
+      "scripts/generate_scenario_reports.py": "3be4f217cd0ab700fc0d6d93fab027dbf1c693d73738f0f20981f75372316f26",
+      "docs/evaluation/scenario-report-coverage/contexts.json": "9e86dd490831bde0ded4925b92c9cd8287c8b6ab3ced943f5d51a9b5b009046d"
+    }
+  },
+  "cases": [
+    {
+      "id": "BM-009",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "unsupported_hypothesis",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 205.1754763309982,
+      "prompt_tokens": 1574,
+      "completion_tokens": 1299,
+      "elapsed_seconds": 205.176
+    },
+    {
+      "id": "BM-013",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "unsupported_hypothesis",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 397.27959290599756,
+      "prompt_tokens": 1826,
+      "completion_tokens": 2029,
+      "elapsed_seconds": 397.282
+    },
+    {
+      "id": "BM-017",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "unsupported_hypothesis",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 305.9162813770017,
+      "prompt_tokens": 1980,
+      "completion_tokens": 1526,
+      "elapsed_seconds": 305.917
+    }
+  ]
+}

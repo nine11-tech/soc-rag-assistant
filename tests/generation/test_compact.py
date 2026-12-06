@@ -386,6 +386,12 @@ def test_process_access_candidates_cannot_claim_medium_confidence() -> None:
     reference = {"type": "attack", "id": "T1003.001", "version": "20.0"}
     document = compact_output()
     document["hypotheses"][0].update(mitre_id="T1003.001", evidence=["f1", "f2"])
+    document = {
+        "hypotheses": [
+            {k: h[k] for k in ("mitre_id", "confidence", "evidence")}
+            for h in document["hypotheses"]
+        ]
+    }
     alert = {
         "EventID": 10,
         "SourceImage": "rundll32.exe",
@@ -429,6 +435,12 @@ def test_access_confidence_cap_is_case_and_alias_independent(event_key: str) -> 
     alert = {event_key: 10, "sourceimage": "rundll32.exe", "TARGETIMAGE": "lsass.exe"}
     document = compact_output()
     document["hypotheses"][0].update(mitre_id="T1003.001", evidence=["f2"])
+    document = {
+        "hypotheses": [
+            {k: h[k] for k in ("mitre_id", "confidence", "evidence")}
+            for h in document["hypotheses"]
+        ]
+    }
     with pytest.raises(ProviderError) as error:
         asyncio.run(
             generate_compact_report(
@@ -631,6 +643,12 @@ def test_lsass_cap_applies_by_technique_with_other_techniques_authorized(
     }
     document = compact_output()
     document["hypotheses"][0].update(mitre_id="T1003.001", confidence=confidence, evidence=["f1"])
+    document = {
+        "hypotheses": [
+            {k: h[k] for k in ("mitre_id", "confidence", "evidence")}
+            for h in document["hypotheses"]
+        ]
+    }
     provider = StubProvider(document)
     refs = [ATTACK_REFERENCE, {"type": "attack", "id": "T1003.001", "version": "20.0"}]
     work = generate_compact_report(alert, provider=provider, corpus=FakeCorpus(), references=refs)
