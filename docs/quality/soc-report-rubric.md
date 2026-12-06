@@ -105,9 +105,10 @@ the same facts and uncertainty. I accept this wording direction for an
 access-only hypothesis, with T1003.001 kept low-confidence and investigation-only.
 
 This is a review of fixed bilingual text, **not a generated report**, endpoint
-replay or acceptance of SC-02. A focused run of
-`tests/generation/test_access_claims.py` on the PR head passed (30 tests), but
-direct probes reproduced trigger gaps: a quoted or trailing-space
+replay or acceptance of SC-02. On the PR head, the focused
+`tests/generation/test_access_claims.py` file passed (30 tests), and the combined
+`test_compact.py` plus `test_access_claims.py` regression subset passed (111
+tests). Direct probes reproduced trigger gaps: a quoted or trailing-space
 `TargetImage`, and a decimal `GrantedAccess` without an exactly recognized
 Event ID 10, miss the bounded access mode and can reach free prose. A mixed
 candidate schema probe also accepts high confidence for T1059.001 when raw
