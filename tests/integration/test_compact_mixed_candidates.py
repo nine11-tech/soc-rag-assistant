@@ -6,7 +6,7 @@ import pytest
 
 from generation.compact import generate_compact_report
 from generation.provider import ProviderError
-from tests.generation.test_compact import StubProvider, compact_output
+from tests.generation.test_compact import StubProvider
 from tests.generation.test_report import ATTACK_REFERENCE, FakeCorpus
 
 
@@ -28,12 +28,15 @@ def test_mixed_candidates_preserve_other_techniques_and_event_10_cap(
 ) -> None:
     alert = {"EventID": event, "TargetImage": "lsass.exe", "Image": "powershell.exe"}
     reference = {"type": "attack", "id": "T1003.001", "version": "20.0"}
-    doc = compact_output()
-    doc["hypotheses"][0].update(
-        mitre_id=technique,
-        confidence=confidence,
-        evidence=["f1" if technique == "T1003.001" else "f2"],
-    )
+    doc = {
+        "hypotheses": [
+            {
+                "mitre_id": technique,
+                "confidence": confidence,
+                "evidence": ["f1" if technique == "T1003.001" else "f2"],
+            }
+        ]
+    }
     provider = StubProvider(doc)
     pending = generate_compact_report(
         alert, provider=provider, corpus=FakeCorpus(), references=[ATTACK_REFERENCE, reference]
@@ -46,6 +49,7 @@ def test_mixed_candidates_preserve_other_techniques_and_event_10_cap(
             asyncio.run(pending)
         assert error.value.code == "invalid_output"
     assert len(provider.calls) == 1
+    assert set(provider.calls[0]["schema"]["properties"]) == {"hypotheses"}
     assert {ref["id"] for ref in provider.calls[0]["data"]["references"]} == {
         "T1059.001",
         "T1003.001",
@@ -55,12 +59,12 @@ def test_mixed_candidates_preserve_other_techniques_and_event_10_cap(
 def test_expands_both_technique_variants_in_the_same_report() -> None:
     alert = {"EventID": 1, "TargetImage": "lsass.exe", "Image": "powershell.exe"}
     lsass_reference = {"type": "attack", "id": "T1003.001", "version": "20.0"}
-    output = compact_output()
-    powershell = output["hypotheses"][0]
-    powershell.update(confidence="high", evidence=["f2"])
-    output["hypotheses"].append(
-        {**powershell, "mitre_id": "T1003.001", "confidence": "low", "evidence": ["f1"]}
-    )
+    output = {
+        "hypotheses": [
+            {"mitre_id": "T1059.001", "confidence": "high", "evidence": ["f2"]},
+            {"mitre_id": "T1003.001", "confidence": "low", "evidence": ["f1"]},
+        ]
+    }
     provider = StubProvider(output)
 
     report = asyncio.run(
@@ -74,6 +78,7 @@ def test_expands_both_technique_variants_in_the_same_report() -> None:
     )
 
     assert len(provider.calls) == 1
+    assert set(provider.calls[0]["schema"]["properties"]) == {"hypotheses"}
     assert [(h.mitre_id, h.confidence, h.evidence) for h in report.hypotheses] == [
         ("T1059.001", "high", ["Image"]),
         ("T1003.001", "low", ["TargetImage"]),

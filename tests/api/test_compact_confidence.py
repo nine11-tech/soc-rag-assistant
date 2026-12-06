@@ -115,33 +115,14 @@ class AccessRuntime:
             return httpx.Response(200, json={"input_tokens": 100})
         self.completions.append(request.content)
         assert [reference["id"] for reference in data["references"]] == [TECHNIQUE]
-        summary = {
-            "fr": "Accès au processus LSASS observé.",
-            "en": "LSASS process access observed.",
-        }
         output = {
-            "summary": summary,
             "hypotheses": [
                 {
                     "mitre_id": TECHNIQUE,
                     "confidence": self.confidence,
-                    "justification": summary,
                     "evidence": [*list(data["facts"])[:4], *self.extra_evidence],
                 }
-            ],
-            "potential_impact": {"fr": "Impact inconnu.", "en": "Unknown impact."},
-            "recommendations": [
-                {
-                    "priority": "low",
-                    "action": {
-                        "fr": "Examiner la télémétrie.",
-                        "en": "Review the telemetry.",
-                    },
-                }
-            ],
-            "missing_evidence": [{"fr": "Lecture non confirmée.", "en": "Unconfirmed read."}],
-            "benign_alternatives": [],
-            "abstention_reason": None,
+            ]
         }
         return httpx.Response(
             200,
@@ -179,7 +160,8 @@ class AccessRuntime:
         assert [fact["field"] for fact in data["facts"].values()] == fields
         assert data["references"][0]["supporting_facts"]
         schema = body["response_format"]["json_schema"]["schema"]
-        [variant] = schema["$defs"]["_Hypothesis"]["oneOf"]
+        assert set(schema["properties"]) == {"hypotheses"}
+        [variant] = schema["$defs"]["_AccessChoice"]["oneOf"]
         properties = variant["properties"]
         assert properties["mitre_id"] == {"type": "string", "const": TECHNIQUE}
         assert properties["confidence"] == {"type": "string", "const": "low"}
