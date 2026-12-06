@@ -1,0 +1,12 @@
+{
+  "id": "lsass-access-without-dump",
+  "review_status": "pending_peer_review",
+  "status": "failed",
+  "error_code": "invalid_citation",
+  "raw_unavailable": false,
+  "model": "qwen3-4b-instruct-2507-q4-k-m",
+  "provider_elapsed_seconds": 210.26862704900122,
+  "prompt_tokens": 1894,
+  "completion_tokens": 1117,
+  "elapsed_seconds": 210.269
+}

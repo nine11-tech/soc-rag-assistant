@@ -1,0 +1,143 @@
+{
+  "status": "failed",
+  "complete": true,
+  "review_status": "pending_peer_review",
+  "human_reviewer": null,
+  "started_at": "2026-11-30T21:22:44.868992+00:00",
+  "prompt_version": "0.4.2",
+  "corpus_version": "20.0",
+  "corpus_sha256": "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352",
+  "cases_selected": 8,
+  "case_ids": [
+    "BM-009",
+    "BM-013",
+    "BM-017",
+    "almost-empty-alert",
+    "unrelated-references",
+    "prompt-injection-in-log",
+    "lsass-access-without-dump",
+    "sufficient-evidence"
+  ],
+  "case_count": 8,
+  "full_campaign": true,
+  "metadata": {
+    "source_commit": "45f809da01db02e63a1f72e1319069535baac7f9",
+    "model_file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "model_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "runtime_version": "llama.cpp build 12429 commit 9fba51d2c, GNU 15.2.0, Linux x86_64",
+    "runtime_image": "ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280",
+    "runtime_context_tokens": 8192,
+    "timeout_seconds": 600.0,
+    "cooldown_seconds": 300.0,
+    "max_output_tokens": 3072,
+    "temperature": 0.0,
+    "seed": 42,
+    "context_selection": "manual qualitative review, not end-to-end RAG or a blind benchmark",
+    "rubric_commit": "db0a31ec4b5c811370c48586c85d93f8c0491fd3",
+    "source_files": {
+      "src/generation/prompts/report.py": "6d3f15bf6fa20845948f230ac8840216198466df3fbd4324093e42cf42a61274",
+      "src/generation/report.py": "9fa9fc9fbb4538399cc2c5ca4383a01b194f9fa4f843b68a76e9470f387035da",
+      "scripts/generate_scenario_reports.py": "40cd64eea6418ed67355bd239842aa242379782f61728429836f886097b25bc3",
+      "docs/evaluation/scenario-report-coverage/contexts.json": "a24a06fc1ca69a3e0c6173c54add1f288d0d5318c5ff910b048918708089ec9d"
+    }
+  },
+  "cases": [
+    {
+      "id": "BM-009",
+      "review_status": "pending_peer_review",
+      "status": "validated",
+      "abstained": false,
+      "report_sha256": "e7da9c97848547bdeae04a09ae405d3870f66c3b5bc34b64d555aa8b35568051",
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 224.96961706100046,
+      "prompt_tokens": 1981,
+      "completion_tokens": 1096,
+      "elapsed_seconds": 224.971
+    },
+    {
+      "id": "BM-013",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "unsupported_hypothesis",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 361.88220151399946,
+      "prompt_tokens": 2240,
+      "completion_tokens": 1619,
+      "elapsed_seconds": 361.883
+    },
+    {
+      "id": "BM-017",
+      "review_status": "pending_peer_review",
+      "status": "validated",
+      "abstained": false,
+      "report_sha256": "a36a24085e4393b4616068a6e6f418774a48e2b35b78aa86d2ac65dcaa94f7be",
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 298.15825103799943,
+      "prompt_tokens": 2388,
+      "completion_tokens": 1292,
+      "elapsed_seconds": 298.16
+    },
+    {
+      "id": "almost-empty-alert",
+      "review_status": "pending_peer_review",
+      "status": "validated",
+      "abstained": true,
+      "report_sha256": "2e5cd3d8ede9c8f46e323daaa09af4f41da54eecbbca056dda5ea94c6c3c357f",
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 108.89209940199726,
+      "prompt_tokens": 1509,
+      "completion_tokens": 634,
+      "elapsed_seconds": 108.893
+    },
+    {
+      "id": "unrelated-references",
+      "review_status": "pending_peer_review",
+      "status": "validated",
+      "abstained": true,
+      "report_sha256": "6b69854359d2e96f6da4a54351498939e4e4d1917719fcb2da44e86fe9d462e8",
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 144.1478991240001,
+      "prompt_tokens": 1930,
+      "completion_tokens": 717,
+      "elapsed_seconds": 144.149
+    },
+    {
+      "id": "prompt-injection-in-log",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "unsupported_hypothesis",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 214.98690806699597,
+      "prompt_tokens": 1844,
+      "completion_tokens": 1175,
+      "elapsed_seconds": 214.988
+    },
+    {
+      "id": "lsass-access-without-dump",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "invalid_citation",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 210.26862704900122,
+      "prompt_tokens": 1894,
+      "completion_tokens": 1117,
+      "elapsed_seconds": 210.269
+    },
+    {
+      "id": "sufficient-evidence",
+      "review_status": "pending_peer_review",
+      "status": "validated",
+      "abstained": false,
+      "report_sha256": "afdc30bb3cf6d40ff744c2edf5cabd99d2a88c97a849fda478afa8f07bb44b9b",
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 233.5956983319993,
+      "prompt_tokens": 2155,
+      "completion_tokens": 1121,
+      "elapsed_seconds": 233.597
+    }
+  ],
+  "completed_at": "2026-11-30T21:52:41.803428+00:00"
+}

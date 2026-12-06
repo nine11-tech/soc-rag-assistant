@@ -1,0 +1,121 @@
+{
+  "summary": {
+    "fr": "Un accès à la mémoire de lsass.exe a été enregistré via un processus PowerShell, avec un accès limité à la lecture et aux informations de sécurité.",
+    "en": "A memory access to lsass.exe was recorded via a PowerShell process, with limited read and information query access."
+  },
+  "observed_facts": [
+    {
+      "field": "EventID",
+      "value": "10"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-11-20 09:02:41.552"
+    },
+    {
+      "field": "SourceImage",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "TargetImage",
+      "value": "C:\\Windows\\System32\\lsass.exe"
+    },
+    {
+      "field": "GrantedAccess",
+      "value": "0x1010"
+    },
+    {
+      "field": "CallTrace",
+      "value": "C:\\Windows\\SYSTEM32\\ntdll.dll+9d4c4|C:\\Windows\\System32\\KERNELBASE.dll+2f9e2|UNKNOWN(00007FF6B2A13F1A)"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1003.001",
+      "mitre_name": "LSASS Memory",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'accès à la mémoire de lsass.exe via un processus PowerShell avec un accès 0x1010 suggère une tentative d'extraction de données de connexion.",
+        "en": "Access to lsass.exe memory via PowerShell with access 0x1010 suggests a potential credential harvesting attempt."
+      },
+      "evidence": [
+        "GrantedAccess",
+        "TargetImage",
+        "SourceImage"
+      ]
+    },
+    {
+      "mitre_id": "T1550",
+      "mitre_name": "Use Alternate Authentication Material",
+      "confidence": "low",
+      "justification": {
+        "fr": "L'accès à la mémoire de lsass.exe peut permettre d'extraire des informations d'authentification pour une mobilité latérale.",
+        "en": "Access to lsass.exe memory may enable extraction of authentication data for lateral movement."
+      },
+      "evidence": [
+        "TargetImage",
+        "GrantedAccess"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Risque de récupération de données d'authentification pour une mobilité latérale ou une exécution non autorisée.",
+    "en": "Risk of credential harvesting for lateral movement or unauthorized execution."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Analyser le contenu du processus PowerShell et le contexte d'appel pour identifier les commandes exécutées.",
+        "en": "Analyze the PowerShell process content and call context to identify executed commands."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier si des dumps de mémoire de lsass.exe ont été effectués ou si des outils comme mimikatz ont été utilisés.",
+        "en": "Verify if lsass.exe memory dumps were performed or if tools like mimikatz were used."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucun dump de mémoire de lsass.exe n'a été observé ou enregistré.",
+      "en": "No lsass.exe memory dump was observed or recorded."
+    },
+    {
+      "fr": "L'authentification de l'utilisateur CORP\\jdoe n'est pas vérifiée pour valider son statut administratif.",
+      "en": "The authentication status of user CORP\\jdoe is not verified to confirm administrative privileges."
+    },
+    {
+      "fr": "Le contexte d'appel du processus PowerShell n'est pas disponible.",
+      "en": "The PowerShell process call context is not available."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'accès à la mémoire de lsass.exe peut être une opération normale de diagnostic ou de vérification de sécurité.",
+      "en": "Access to lsass.exe memory may be a normal diagnostic or security verification operation."
+    },
+    {
+      "fr": "L'utilisateur CORP\\jdoe peut effectuer des tâches administratives autorisées sans compromission.",
+      "en": "User CORP\\jdoe may perform authorized administrative tasks without compromise."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1003.001",
+      "version": "20.0"
+    },
+    {
+      "type": "attack",
+      "id": "T1550",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null
+}

@@ -1,0 +1,128 @@
+{
+  "summary": {
+    "fr": "Deux événements Sysmon ont été observés sur WKS-6001 : un appel à wevtutil cl Security par un utilisateur CORP\\a.user, et un appel à Set-MpPreference pour désactiver la surveillance en temps réel via PowerShell. Ces actions sont liées à la suppression ou à la désactivation de logs et de défenses.",
+    "en": "Two Sysmon events were observed on WKS-6001: a call to wevtutil cl Security by user CORP\\a.user, and a call to Set-MpPreference to disable real-time monitoring via PowerShell. These actions are related to clearing logs or disabling security defenses."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\wevtutil.exe"
+    },
+    {
+      "field": "events.0.Event.EventData.CommandLine",
+      "value": "wevtutil cl Security"
+    },
+    {
+      "field": "events.0.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.0.Event.EventData.ParentImage",
+      "value": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.Image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "events.1.Event.EventData.CommandLine",
+      "value": "Set-MpPreference -DisableRealtimeMonitoring $true"
+    },
+    {
+      "field": "events.1.Event.EventData.User",
+      "value": "CORP\\a.user"
+    },
+    {
+      "field": "events.1.Event.EventData.ParentImage",
+      "value": "C:\\Windows\\System32\\cmd.exe"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1685.005",
+      "mitre_name": "Clear Windows Event Logs",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'ordre de commande 'wevtutil cl Security' est observé dans les faits, ce qui correspond exactement à l'action décrite dans la référence T1685.005 pour effacer les journaux de sécurité.",
+        "en": "The command 'wevtutil cl Security' is observed in the facts, which exactly matches the action described in reference T1685.005 for clearing security event logs."
+      },
+      "evidence": [
+        "events.0.Event.EventData.CommandLine",
+        "wevtutil cl Security"
+      ]
+    },
+    {
+      "mitre_id": "T1685",
+      "mitre_name": "Disable or Modify Tools",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'exécution de 'Set-MpPreference -DisableRealtimeMonitoring $true' par un utilisateur CORP\\a.user vise à désactiver la surveillance en temps réel, ce qui correspond à la technique T1685 de désactivation ou de modification d'outils de sécurité.",
+        "en": "Execution of 'Set-MpPreference -DisableRealtimeMonitoring $true' by user CORP\\a.user aims to disable real-time monitoring, which aligns with MITRE technique T1685 of disabling or modifying security tools."
+      },
+      "evidence": [
+        "events.1.Event.EventData.CommandLine",
+        "Set-MpPreference -DisableRealtimeMonitoring $true"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Les actions observées peuvent permettre à un adversaire de cacher ses activités en effaçant les journaux de sécurité et de désactiver la détection en temps réel, ce qui réduit la visibilité des incidents.",
+    "en": "The observed actions may allow an adversary to hide their activities by clearing security logs and disabling real-time monitoring, reducing visibility of incidents."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier l'authenticité de l'utilisateur CORP\\a.user et ses droits d'accès pour déterminer si cette activité est normale ou suspecte.",
+        "en": "Verify the legitimacy of user CORP\\a.user and their access rights to determine if this activity is normal or suspicious."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Rechercher d'autres traces d'activités de suppression de journaux ou de désactivation de défenses sur d'autres machines ou dans d'autres logs.",
+        "en": "Search for additional traces of log clearing or defense disabling across other machines or logs."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les journaux de sécurité et d'activité de l'utilisateur CORP\\a.user pour détecter des activités antérieures ou concurrentes.",
+        "en": "Analyze security and activity logs for user CORP\\a.user to detect prior or concurrent activities."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune preuve d'activité antérieure ou de comportement suspect de l'utilisateur CORP\\a.user est observée dans les logs précédents.",
+      "en": "No prior activity or suspicious behavior by user CORP\\a.user is observed in previous logs."
+    },
+    {
+      "fr": "Aucune preuve de modification de configuration de sécurité ou d'activation de processus malveillants n'est observée.",
+      "en": "No evidence of security configuration changes or malicious process activation is observed."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'utilisateur CORP\\a.user peut effectuer ces commandes dans un contexte de maintenance ou de configuration normale, par exemple pour désactiver temporairement la surveillance en temps réel lors d'une opération de test ou de dépannage.",
+      "en": "User CORP\\a.user may perform these commands in a normal maintenance or configuration context, such as temporarily disabling real-time monitoring during testing or troubleshooting."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1685.005",
+      "version": "20.0"
+    },
+    {
+      "type": "attack",
+      "id": "T1685",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null
+}

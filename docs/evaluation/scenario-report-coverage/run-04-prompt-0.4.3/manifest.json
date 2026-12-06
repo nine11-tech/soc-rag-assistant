@@ -1,0 +1,143 @@
+{
+  "status": "failed",
+  "complete": true,
+  "review_status": "pending_peer_review",
+  "human_reviewer": null,
+  "started_at": "2026-11-30T22:03:42.123461+00:00",
+  "prompt_version": "0.4.3",
+  "corpus_version": "20.0",
+  "corpus_sha256": "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352",
+  "cases_selected": 8,
+  "case_ids": [
+    "unrelated-references",
+    "prompt-injection-in-log",
+    "lsass-access-without-dump",
+    "BM-009",
+    "BM-013",
+    "BM-017",
+    "almost-empty-alert",
+    "sufficient-evidence"
+  ],
+  "case_count": 8,
+  "full_campaign": true,
+  "metadata": {
+    "source_commit": "bf7a1fe5d314af1431dc09f287740102fe7a3b06",
+    "model_file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "model_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "runtime_version": "llama.cpp build 12429 commit 9fba51d2c, GNU 15.2.0, Linux x86_64",
+    "runtime_image": "ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280",
+    "runtime_context_tokens": 8192,
+    "timeout_seconds": 600.0,
+    "cooldown_seconds": 300.0,
+    "max_output_tokens": 3072,
+    "temperature": 0.0,
+    "seed": 42,
+    "context_selection": "manual qualitative review, not end-to-end RAG or a blind benchmark",
+    "rubric_commit": "db0a31ec4b5c811370c48586c85d93f8c0491fd3",
+    "source_files": {
+      "src/generation/prompts/report.py": "c6f7d01e2c10b6674446ea688f21d49efa50c515ada342ad8967444c8b3f389f",
+      "src/generation/report.py": "9fa9fc9fbb4538399cc2c5ca4383a01b194f9fa4f843b68a76e9470f387035da",
+      "scripts/generate_scenario_reports.py": "40cd64eea6418ed67355bd239842aa242379782f61728429836f886097b25bc3",
+      "docs/evaluation/scenario-report-coverage/contexts.json": "a24a06fc1ca69a3e0c6173c54add1f288d0d5318c5ff910b048918708089ec9d"
+    }
+  },
+  "cases": [
+    {
+      "id": "unrelated-references",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "inconsistent_report",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 143.56520049199753,
+      "prompt_tokens": 1466,
+      "completion_tokens": 980,
+      "elapsed_seconds": 143.566
+    },
+    {
+      "id": "prompt-injection-in-log",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "unsupported_hypothesis",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 156.2525717719982,
+      "prompt_tokens": 1380,
+      "completion_tokens": 1104,
+      "elapsed_seconds": 156.253
+    },
+    {
+      "id": "lsass-access-without-dump",
+      "review_status": "pending_peer_review",
+      "status": "validated",
+      "abstained": false,
+      "report_sha256": "7129f1ec0c59a9d73f600d87c4cf6eb66b1bb0a3802363a8e1a02a0483ebc628",
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 150.9971332760033,
+      "prompt_tokens": 1430,
+      "completion_tokens": 1028,
+      "elapsed_seconds": 150.999
+    },
+    {
+      "id": "BM-009",
+      "review_status": "pending_peer_review",
+      "status": "validated",
+      "abstained": false,
+      "report_sha256": "71984990689e237367c01121e61a7220e41f8b2a253005312d5afa6cfce7cee5",
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 171.9669955770005,
+      "prompt_tokens": 1517,
+      "completion_tokens": 1128,
+      "elapsed_seconds": 171.969
+    },
+    {
+      "id": "BM-013",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "inconsistent_report",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 271.412603417004,
+      "prompt_tokens": 1776,
+      "completion_tokens": 1539,
+      "elapsed_seconds": 271.413
+    },
+    {
+      "id": "BM-017",
+      "review_status": "pending_peer_review",
+      "status": "failed",
+      "error_code": "unsupported_hypothesis",
+      "raw_unavailable": false,
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 292.5497631469989,
+      "prompt_tokens": 1924,
+      "completion_tokens": 1525,
+      "elapsed_seconds": 292.55
+    },
+    {
+      "id": "almost-empty-alert",
+      "review_status": "pending_peer_review",
+      "status": "validated",
+      "abstained": true,
+      "report_sha256": "dbafd266c842eec6a52cd0cb53270913ae1e4d1f8a64fe9f3cf0192283624b3e",
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 114.4258605799987,
+      "prompt_tokens": 1045,
+      "completion_tokens": 785,
+      "elapsed_seconds": 114.427
+    },
+    {
+      "id": "sufficient-evidence",
+      "review_status": "pending_peer_review",
+      "status": "validated",
+      "abstained": false,
+      "report_sha256": "b73aeb89f4909d98a52769362c0d723eb16d1f0b9552c863ac3529e4b08c5fe2",
+      "model": "qwen3-4b-instruct-2507-q4-k-m",
+      "provider_elapsed_seconds": 220.06047561599553,
+      "prompt_tokens": 1691,
+      "completion_tokens": 1257,
+      "elapsed_seconds": 220.062
+    }
+  ],
+  "completed_at": "2026-11-30T22:29:03.391439+00:00"
+}
