@@ -133,6 +133,42 @@ present in the repository during this review, and no retry or replacement run
 was performed. Keep the previous SC-02 `Revise` ratings above until revised
 actual report output is reviewed.
 
+## 2026-12-06 — additional compact-generation sample review (not endpoint evidence)
+
+I also reviewed the preserved manual-context component probes under
+`reports/compact-generation/`, specifically `compact-lsass-03` and
+`compact-powershell-04`. Their artifact hashes verify against that directory's
+`SHA256SUMS`. The inputs are marked synthetic; both use prompt `compact-0.3.0`,
+manually selected references/context and a pinned source snapshot at
+`f5abe13`. These are mechanically validated sample outputs, not dense
+retrieval or `/analyze` runs, not evidence for the separate 125.924-second
+endpoint event, and not human-approved. They do not replace the campaign
+reports above.
+
+- **LSASS (`compact-lsass-03`) — Revise.** The observed fields include EventID
+  10, a target path ending in `lsass.exe`, `GrantedAccess=0x1010`, and a call
+  trace.
+  The report correctly keeps T1003.001 at low confidence and says no dump was
+  observed, but its French and English justifications infer a *memory-read
+  attempt* from access rights alone. That is not established by the supplied
+  alert. The impact must be explicitly conditional; missing evidence must say
+  neither a read attempt nor a successful read nor a dump is established. Do
+  not accept this saved report as a corrected output.
+- **PowerShell (`compact-powershell-04`) — Revise.** The alert records
+  `-WindowStyle Hidden`, an `-EncodedCommand`, and WINWORD as the parent. It
+  does not establish the window's actual visibility, decoded script content,
+  malicious intent, or downstream effects. The summary presents hidden
+  execution as an observed outcome, and the benign alternative invents a
+  Word document with an integrated script. Reword those as observed command
+  arguments and a possible parent process; make any decoding recommendation
+  static-only and explicitly prohibit execution.
+
+The component README reports 1,297 tests passing and 12 asset-dependent tests
+skipped for its source snapshot; this supports mechanical behavior only and
+does not change either wording rating. The prior S4-05 requests for revised
+reports across all five scenarios, peer review, and exact original endpoint
+artifacts remain open.
+
 The three remaining historical cases exercise abstention, reference relevance,
 and untrusted-log handling. The campaign evidence in PR #111 covers these
 alongside the five catalogue scenarios, but prompt versions, model outputs and
