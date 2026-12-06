@@ -1,0 +1,144 @@
+{
+  "report_id": "a8974432-c97d-494f-98fc-edfa0da50689",
+  "created_at": "2026-12-05T16:28:17.165918Z",
+  "input_hash": "c4b82ea9854976e1bbf3b4890847c7115a524f096b29c1fbdaa289e843e8bef7",
+  "summary": {
+    "fr": "Accès à lsass.exe via rundll32.exe avec droits de lecture, mais pas de dump mémoire observé.",
+    "en": "Access to lsass.exe via rundll32.exe with read rights, no memory dump observed."
+  },
+  "observed_facts": [
+    {
+      "field": "_comment",
+      "value": "SYNTHETIC alert for tests and demos. Fake host, user, GUIDs and call trace."
+    },
+    {
+      "field": "EventID",
+      "value": "10"
+    },
+    {
+      "field": "Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-10-02 22:41:07.903"
+    },
+    {
+      "field": "Computer",
+      "value": "WS-LAB-017.lab.local"
+    },
+    {
+      "field": "SourceProcessGUID",
+      "value": "{00000000-0000-0000-0000-000000000010}"
+    },
+    {
+      "field": "SourceProcessId",
+      "value": "6120"
+    },
+    {
+      "field": "SourceThreadId",
+      "value": "6124"
+    },
+    {
+      "field": "SourceImage",
+      "value": "C:\\Windows\\System32\\rundll32.exe"
+    },
+    {
+      "field": "TargetProcessGUID",
+      "value": "{00000000-0000-0000-0000-000000000011}"
+    },
+    {
+      "field": "TargetProcessId",
+      "value": "692"
+    },
+    {
+      "field": "TargetImage",
+      "value": "C:\\Windows\\System32\\lsass.exe"
+    },
+    {
+      "field": "GrantedAccess",
+      "value": "0x1010"
+    },
+    {
+      "field": "CallTrace",
+      "value": "C:\\Windows\\SYSTEM32\\ntdll.dll+9d204|C:\\Windows\\System32\\KERNELBASE.dll+2c13e|C:\\Windows\\System32\\comsvcs.dll+5a2b1|C:\\Windows\\System32\\rundll32.exe+3b7a"
+    },
+    {
+      "field": "SourceUser",
+      "value": "LAB\\user07"
+    },
+    {
+      "field": "TargetUser",
+      "value": "NT AUTHORITY\\SYSTEM"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1003.001",
+      "mitre_name": "LSASS Memory",
+      "confidence": "low",
+      "justification": {
+        "fr": "L'accès à lsass.exe avec des droits de lecture suggère une tentative de récupération de données de session.",
+        "en": "Read access to lsass.exe suggests a potential credential dumping attempt."
+      },
+      "evidence": [
+        "SourceImage",
+        "TargetImage",
+        "GrantedAccess",
+        "CallTrace"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Risque de récupération de mots de passe ou d'informations d'authentification.",
+    "en": "Risk of credential extraction or authentication data compromise."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier les logs de sécurité pour des tentatives de lecture de lsass.exe.",
+        "en": "Check security logs for lsass.exe memory read attempts."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser les appels de processus de rundll32.exe pour détecter des appels suspects.",
+        "en": "Analyze rundll32.exe process calls for suspicious invocations."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucun dump mémoire de lsass.exe n'est observé ; l'accès n'est pas confirmé comme réussi.",
+      "en": "No lsass memory dump observed; access not confirmed as successful."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "rundll32.exe est utilisé normalement pour exécuter des fonctions système.",
+      "en": "rundll32.exe is commonly used for system function execution."
+    },
+    {
+      "fr": "L'accès à lsass.exe peut être une opération de maintenance système.",
+      "en": "Access to lsass.exe may be part of routine system maintenance."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1003.001",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "compact-0.3.0",
+    "corpus_version": "20.0"
+  }
+}
