@@ -3,7 +3,7 @@
 - **Ticket:** [S4-05 / #32](https://github.com/nine11-tech/soc-rag-assistant/issues/32)
 - **Deliverable:** `docs/quality/soc-report-rubric.md`
 - **Review date:** 2026-12-03
-- **Repository base:** `4cc8d9f562cf84a88b3936eac7dfd13847e6f775`
+- **Repository base:** `da38eb37e2afe8536f29b562143cd44631c6f2db` (`dev`, after merged LSASS grounding guardrail PR #116)
 - **Scope:** qualitative review of saved, synthetic S4-02/S4-03 report outputs; no new model run.
 
 ## Review status and evidence boundary
