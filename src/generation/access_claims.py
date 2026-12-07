@@ -6,6 +6,7 @@ No permission-mask decoder or free-text claim classifier is used.
 
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
+from json import dumps
 from pathlib import PureWindowsPath
 from typing import Any
 
@@ -17,6 +18,8 @@ Each hypothesis must select evidence IDs and include one of its reference's supp
 Parent-only context cannot establish child behavior. T1003.001 must have low confidence.
 Process access and GrantedAccess do not establish an attempted memory read,
 a successful read or a dump. Never infer those operations from permission bits.
+A target filename or path does not verify genuine Windows LSASS identity.
+T1003.001 is only a low-confidence investigation candidate, conditional on identity verification.
 Return hypotheses=[] if no candidate is supported. Do not supply prose, names,
 citations or an abstention reason: Python renders bounded bilingual statements.
 """
@@ -38,13 +41,18 @@ def is_process_access_event(value: str) -> bool:
 def is_lsass_access_context(
     facts: Mapping[str, Mapping[str, str]], names: Mapping[str, str]
 ) -> bool:
+    """Select bounded wording for a recorded basename, never attest identity.
+
+    System32, other directories, UNC paths and bare names all remain unverified.
+    This is a safety route, not an allowlist of genuine Windows processes.
+    """
     values = {names[key]: fact["value"] for key, fact in facts.items()}
     target = values.get("TargetImage", "").strip()
     if target[:1] in {'"', "'"}:
         if len(target) < 2 or target[-1] != target[0]:
             return False
         target = target[1:-1]
-    if '"' in target or "\x00" in target:
+    if '"' in target or "\x00" in target or target.endswith(("\\", "/", "\\.", "/.")):
         return False
     # Only matching outer quotes and surrounding whitespace are normalized.
     # Other ambiguity must abstain, never fall back to model-authored prose.
@@ -52,11 +60,15 @@ def is_lsass_access_context(
 
 
 def access_narrative(
-    hypotheses: list[dict[str, Any]], gaps: Sequence[dict[str, str]]
+    hypotheses: list[dict[str, Any]],
+    gaps: Sequence[dict[str, str]],
+    *,
+    target_image: str,
 ) -> dict[str, Any]:
     """Render all model-authored prose slots from bounded, paired statements.
 
-    The target field is matched before this renderer is selected. Candidate
+    The target field is matched before this renderer is selected. Its exact raw
+    value is quoted as ASCII-only JSON data, not interpreted as verified process identity. Candidate
     relevance/evidence/citations are still checked separately. Caller gap pairs
     retain their existing trust boundary; they are not machine-translated.
     """
@@ -72,6 +84,17 @@ def access_narrative(
     }
     for hypothesis in hypotheses:
         hypothesis["justification"] = dict(justification)
+        if hypothesis["mitre_id"] == "T1003.001":
+            hypothesis["justification"] = {
+                "fr": (
+                    "T1003.001 reste une piste d'investigation conditionnelle à la "
+                    "vérification de l'identité Windows LSASS de la cible. " + justification["fr"]
+                ),
+                "en": (
+                    "T1003.001 remains an investigation candidate conditional on verifying "
+                    "the target's Windows LSASS identity. " + justification["en"]
+                ),
+            }
     missing = [
         {
             "fr": (
@@ -82,20 +105,35 @@ def access_narrative(
                 "Independent telemetry is needed to establish a memory-read attempt, "
                 "successful read or dump."
             ),
-        }
+        },
+        {
+            "fr": (
+                "L'identité réelle de la cible Windows LSASS n'est pas vérifiée ; "
+                "le nom et le chemin seuls ne la prouvent pas."
+            ),
+            "en": (
+                "The target's genuine Windows LSASS identity is unverified; "
+                "the name and path alone do not prove it."
+            ),
+        },
     ]
     for gap in gaps:
         if gap not in missing:
             missing.append(dict(gap))
+    # JSON quoting alone leaves bidi/format controls active with ensure_ascii=False.
+    # Escape the narrative copy; the original observed fact stays untouched.
+    recorded_target = dumps(target_image, ensure_ascii=True)
     return {
         "summary": {
             "fr": (
-                "LSASS est la cible de processus enregistrée ; les observations "
+                f"Le champ cible enregistre {recorded_target}. L'identité réelle de Windows "
+                "LSASS n'est pas vérifiée ; les observations "
                 "n'établissent ni tentative de lecture mémoire, ni lecture réussie, ni "
                 "dump."
             ),
             "en": (
-                "LSASS is the recorded target process; the observations establish neither a"
+                f"The target field records {recorded_target}. Genuine Windows LSASS identity "
+                "is unverified; the observations establish neither a"
                 " memory-read attempt, a successful read nor a dump."
             ),
         },
@@ -115,11 +153,13 @@ def access_narrative(
             {
                 "action": {
                     "fr": (
-                        "Faire examiner les champs source, cible et masque d'accès par un analyste "
+                        "Faire vérifier l'identité de la cible et examiner les champs source, "
+                        "cible et masque d'accès par un analyste "
                         "et rechercher une télémétrie indépendante de lecture ou de dump."
                     ),
                     "en": (
-                        "Have an analyst review source, target and access-mask fields and seek "
+                        "Have an analyst verify target identity, review source, target and "
+                        "access-mask fields and seek "
                         "independent read or dump telemetry."
                     ),
                 },
