@@ -38,7 +38,7 @@ with the S4-07 regression suite. Integration requires an explicit real-mode
 strategy selector owned by S4-07, with fake mode unchanged. Keep the original
 injected provider and all admission, deadline, evidence-gate and provenance checks.
 Use the entry point rather than injecting `CompactProvider` alone: generated
-all results record strategy version `compact-0.6.1`, including caller gate-only
+all results record strategy version `compact-0.6.2`, including caller gate-only
 abstentions. `model=none-deterministic` still identifies every no-inference path.
 No API integration is automatically enabled. S4-07 must also report its selected
 strategy accurately in service-level version metadata; this module does not
@@ -146,12 +146,19 @@ not modified, and the original archived results remain tied to their old version
 
 ## Bilingual caller gaps and SecOps wording
 
-For authorized LSASS target/access-only context, `compact-0.6.1` uses a strict
+For authorized LSASS target/access-only context, `compact-0.6.2` uses a strict
 selection plan and code-owned bilingual narrative rather than model-written
 prose. See [the proposed claim boundary](lsass-access-grounding.md). Extra model
 prose is rejected; existing validations remain active. This changes the internal
 provider output contract for that context, so integration test fixtures must be
 updated explicitly before adoption. The wording still needs SecOps approval.
+The basename match selects protected wording; it does not verify Windows LSASS
+identity. Both languages quote the exact recorded target and explicitly leave
+identity unverified, even for a System32 path. T1003.001 stays a low-confidence
+candidate conditional on identity verification. Directory-shaped or otherwise
+ambiguous LSASS targets cannot fall through to free prose; a relevant mixed
+context abstains completely before inference. See the claim boundary for the
+identity matrix and the separate generation/S4-07 review responsibilities.
 
 `known_gaps` now accepts `api.schemas.BilingualText` pairs as well as existing
 string context. For a deterministic output, registered gap messages use explicit
