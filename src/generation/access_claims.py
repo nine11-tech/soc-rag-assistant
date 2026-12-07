@@ -68,7 +68,7 @@ def access_narrative(
     """Render all model-authored prose slots from bounded, paired statements.
 
     The target field is matched before this renderer is selected. Its exact raw
-    value is quoted as JSON data, not interpreted as verified process identity. Candidate
+    value is quoted as ASCII-only JSON data, not interpreted as verified process identity. Candidate
     relevance/evidence/citations are still checked separately. Caller gap pairs
     retain their existing trust boundary; they are not machine-translated.
     """
@@ -120,7 +120,9 @@ def access_narrative(
     for gap in gaps:
         if gap not in missing:
             missing.append(dict(gap))
-    recorded_target = dumps(target_image, ensure_ascii=False)
+    # JSON quoting alone leaves bidi/format controls active with ensure_ascii=False.
+    # Escape the narrative copy; the original observed fact stays untouched.
+    recorded_target = dumps(target_image, ensure_ascii=True)
     return {
         "summary": {
             "fr": (

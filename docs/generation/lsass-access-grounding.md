@@ -1,7 +1,7 @@
 # LSASS access-only claim boundary — proposed correction
 
 The access-plan implementation from PR #116 is merged. This identity follow-up
-starts from dev `da38eb3` and records `compact-0.6.2`. It changes the generation
+starts from dev `da38eb3` and records `compact-0.6.3`. It changes the generation
 library only. The S4-07 branch, API schemas, timeout/admission/runtime controls,
 evidence gate and existing report/provenance validators are unchanged. No real
 inference or activation was performed. The new identity wording/policy still
@@ -42,9 +42,15 @@ or claim in this release.
 | Directory-shaped suffix (`lsass.exe\`, `lsass.exe/`, `lsass.exe\.`), malformed quotes, stream/backup names | Not an unambiguous executable target; LSASS-relevant mixed context abstains before inference |
 | Excluded/unauthorized target | Cannot authorize identity or a candidate; existing evidence restrictions still apply |
 
-The summary quotes the original target value using JSON string escaping in both
-languages. The source value is not interpreted as narrative instructions, and
-the observed fact remains byte-for-byte unchanged. T1003.001 remains only a
+The summary quotes the original target value using **ASCII-only JSON string
+escaping** in both languages (`ensure_ascii=True`). Bidi and other Unicode format
+controls are visible literal escapes, such as `\u202e` and `\u2066`, rather than
+active controls that could reorder surrounding warnings. Other non-ASCII path
+characters are escaped too; decoding the quoted JSON value recovers the exact
+original target. The source value is not interpreted as narrative instructions,
+and the observed fact remains byte-for-byte unchanged. This protects the narrative
+copy only; raw `observed_facts` retain their existing data-display trust boundary.
+T1003.001 remains only a
 low-confidence investigation candidate **conditional on verifying target
 identity**, never an assertion of genuine LSASS access or credential dumping.
 The paired identity gap and analyst recommendation explicitly require that check.
@@ -62,7 +68,7 @@ After validating the plan, Python renders those narrative slots using the paired
 statements in `generation/access_claims.py`. This is an explicit new generation
 representation, not a claim that Qwen wrote or correctly interpreted that prose.
 The real provider identity/usage remain unchanged; only genuine pre-inference
-abstention uses `none-deterministic`. All paths record `compact-0.6.2`.
+abstention uses `none-deterministic`. All paths record `compact-0.6.3`.
 
 The justification states that neither a memory-read **attempt**, successful read
 nor dump is established. Summary quotes the recorded target while explicitly
@@ -141,8 +147,16 @@ gate behavior, model abstention, timeout propagation and the actual mocked HTTP
 schema. Run a single preserved endpoint experiment only after policy review and
 integration regression checks. Keep S4-05/#32 open until new output is reviewed.
 
-For the identity follow-up: 183 focused compact/access tests passed; the full
-offline suite passed with 1,589 tests and 6 subtests, with 12 skips (11 require a
+For the identity follow-up including bidi hardening: 219 focused compact/access
+tests passed; the full offline suite passed with 1,625 tests and 6 subtests,
+with 12 skips (11 require a
 generated dense index; one requires fetched Sigma sources). Ruff, repository-wide
 formatting, mypy and `git diff --check` passed. No real inference, integrated
 S4-07 acceptance or human approval of these revised texts is claimed.
+
+The 36 format-control regressions cover U+202E/U+2066 and other bidi/format
+controls, including a supplementary-plane control, with both selected and
+model-abstaining plans. They assert no active format control in either summary,
+ASCII-only reversible quoted data, exact original UTF-8 observation bytes, and
+unchanged provenance. The regression failed on the previous renderer before
+applying the fix. This does not claim that raw evidence views sanitize controls.

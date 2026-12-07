@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import unicodedata
 from typing import Any
 
 import httpx
@@ -241,8 +242,8 @@ def test_equivalent_access_field_aliases_use_the_same_narrative(normalized: bool
     )
     assert "neither a memory-read attempt" in report.hypotheses[0].justification.en
     target = alert["target_image"] if normalized else alert["TargetImage"]
-    assert json.dumps(target, ensure_ascii=False) in report.summary.fr
-    assert json.dumps(target, ensure_ascii=False) in report.summary.en
+    assert json.dumps(target, ensure_ascii=True) in report.summary.fr
+    assert json.dumps(target, ensure_ascii=True) in report.summary.en
     assert "Genuine Windows LSASS identity is unverified" in report.summary.en
 
 
@@ -415,7 +416,7 @@ def test_basename_route_preserves_path_without_attesting_windows_identity(
     assert target_fact.value == target
     # Both languages quote precisely the same original data, including wrappers
     # and control characters; even a conventional System32 path is not proof.
-    quoted = json.dumps(target, ensure_ascii=False)
+    quoted = json.dumps(target, ensure_ascii=True)
     assert quoted in report.summary.fr and quoted in report.summary.en
     assert "L'identité réelle de Windows LSASS n'est pas vérifiée" in report.summary.fr
     assert "Genuine Windows LSASS identity is unverified" in report.summary.en
@@ -432,6 +433,66 @@ def test_basename_route_preserves_path_without_attesting_windows_identity(
     else:
         assert report.sources == [] and report.hypotheses == []
     assert check_report_provenance(report, alert=alert, references=[Source(**REFERENCE)]) == ()
+
+
+@pytest.mark.parametrize(
+    "control",
+    [
+        "\u061c",
+        "\u200e",
+        "\u200f",
+        "\u202a",
+        "\u202b",
+        "\u202c",
+        "\u202d",
+        "\u202e",
+        "\u2066",
+        "\u2067",
+        "\u2068",
+        "\u2069",
+        "\u200b",
+        "\u200c",
+        "\u200d",
+        "\u2060",
+        "\ufeff",
+        "\U000e0001",
+    ],
+    ids=lambda value: f"U+{ord(value):04X}",
+)
+@pytest.mark.parametrize("selected", [True, False])
+def test_target_format_controls_are_visible_escapes_only_in_narrative(
+    control: str, selected: bool
+) -> None:
+    target = f"C:\\Temp\\{control}dossier-é-ملف\\lsass.exe"
+    alert = {**ALERT, "TargetImage": target}
+    report = asyncio.run(
+        generate_compact_report(
+            alert,
+            provider=StubProvider(plan() if selected else {"hypotheses": []}),
+            corpus=FakeCorpus(),
+            references=[REFERENCE],
+        )
+    )
+    assert report.abstained is not selected
+    # Evidence retains the exact codepoints and bytes, including the control.
+    original = next(f.value for f in report.observed_facts if f.field == "TargetImage")
+    assert original.encode("utf-8") == target.encode("utf-8") and control in original
+    assert check_report_provenance(report, alert=alert, references=[Source(**REFERENCE)]) == ()
+    for summary, prefix in (
+        (report.summary.fr, "Le champ cible enregistre "),
+        (report.summary.en, "The target field records "),
+    ):
+        assert control not in summary
+        assert all(unicodedata.category(character) != "Cf" for character in summary)
+        # The visible data copy is ASCII-only, reversible JSON, with the
+        # original warning still outside the quoted value in both languages.
+        value, end = json.JSONDecoder().raw_decode(summary.removeprefix(prefix))
+        quoted = summary[len(prefix) : len(prefix) + end]
+        assert value == target and quoted.isascii()
+        assert "\\u" in quoted
+    assert "L'identité réelle de Windows LSASS n'est pas vérifiée" in report.summary.fr
+    assert "Genuine Windows LSASS identity is unverified" in report.summary.en
+    assert "neither a memory-read attempt, a successful read nor a dump" in report.summary.en
 
 
 @pytest.mark.parametrize(
