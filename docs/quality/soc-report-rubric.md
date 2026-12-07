@@ -196,6 +196,44 @@ reports above.
   arguments and a possible parent process; make any decoding recommendation
   static-only and explicitly prohibit execution.
 
+### Suggested safe wording for the sample revisions (not report acceptance)
+
+These are candidate sentences for the report authors, not replacement outputs
+and not a SecOps sign-off. Preserve each original failed artifact.
+
+**LSASS summary**
+
+- FR: « Sysmon enregistre `rundll32.exe` comme processus source et le chemin
+  `C:\\Windows\\System32\\lsass.exe` comme cible, avec
+  `GrantedAccess=0x1010`. Ces champs n'établissent ni tentative de lecture
+  mémoire, ni lecture réussie, ni dump. »
+- EN: “Sysmon records `rundll32.exe` as the source process and
+  `C:\\Windows\\System32\\lsass.exe` as the target path, with
+  `GrantedAccess=0x1010`. These fields establish neither a memory-read attempt,
+  a successful read nor a dump.”
+
+Do not infer genuine LSASS process identity from a basename alone. Keep
+T1003.001 low-confidence and investigation-only; make any credential impact
+conditional on independently confirming target identity and exposure. Missing
+evidence should name the absent identity corroboration, read telemetry and dump
+artifact.
+
+**PowerShell summary**
+
+- FR: « Un événement Sysmon enregistre un processus PowerShell avec les
+  arguments `-WindowStyle Hidden` et `-EncodedCommand`; `WINWORD.EXE` est
+  indiqué comme processus parent. La visibilité réelle de la fenêtre, le
+  contenu décodé et les effets d'exécution ne sont pas établis. »
+- EN: “A Sysmon event records a PowerShell process with the
+  `-WindowStyle Hidden` and `-EncodedCommand` arguments; `WINWORD.EXE` is
+  recorded as its parent. Actual window visibility, decoded content and
+  execution effects are not established.”
+
+If recommended, decode only through an approved static, non-executing process;
+do not invent an integrated Word script or label the behavior malicious without
+the content/effect evidence. Review any revised output across summary,
+justification, impact, alternatives, recommendations and missing evidence.
+
 The component README reports 1,297 tests passing and 12 asset-dependent tests
 skipped for its source snapshot; this supports mechanical behavior only and
 does not change either wording rating. The prior S4-05 requests for revised
