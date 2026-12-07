@@ -93,6 +93,42 @@ not a substitute for reviewing an actual report.
 | SC-04 Remote services / possible lateral movement | [BM-013, 0.4.1](https://github.com/nine11-tech/soc-rag-assistant/blob/b7e7294/docs/evaluation/scenario-report-coverage/run-02-prompt-0.4.1-interrupted/BM-013/report.json) | Revise | Port values 445/3389 do not establish SMB/RDP service identity, authentication or lateral movement; the report also asserts that the account is valid. Keep protocol and account status unknown; use the 0.4.3 rejected attempt as evidence that revision remains unresolved. |
 | SC-05 Defense impairment | [BM-017, 0.4.2](https://github.com/nine11-tech/soc-rag-assistant/blob/b7e7294/docs/evaluation/scenario-report-coverage/run-03-prompt-0.4.2/BM-017/report.json) | Revise | Process events show command invocations; they do not establish that logs were cleared or real-time protection was disabled. The 0.4.3 follow-up was rejected for unsupported hypotheses; require confirmation of effects and calibrated priorities. |
 
+## 2026-12-07 — current generation and integration review status
+
+[PR #117](https://github.com/nine11-tech/soc-rag-assistant/pull/117) merged
+into `dev` as `1e142f7b3c6ffe7bdd2e4e7ed65d09e545972b2e`. I approved
+head `15c6b6a361ff5ed17073e9bfd454be0a679e93b2` after reviewing the paired
+identity wording and Unicode-control fix. The target path is quoted as
+ASCII-escaped JSON in narrative, while original observations retain their
+exact values. Both languages leave genuine Windows LSASS identity unverified;
+T1003.001 remains a low-confidence investigation candidate conditional on
+identity verification. Neither a read attempt, successful read nor dump is
+established by access rights. Independent focused tests: **219 passed**;
+all three PR checks passed. This supersedes the unresolved identity caveat
+in the historical December 6 review below.
+
+Chaoui's S4-07 head `e4ebae1a48e1a87373517251fe9a78e77bf8fe8d` adds the
+mixed-context regression: ambiguous LSASS plus supported PowerShell produces
+whole-alert abstention, no provider/token-count/completion calls, no sources,
+the deterministic model sentinel and valid provenance. Its positive control
+reaches the provider. Independent Python 3.12.16 container verification:
+**7 passed**. This covers the analysis layer; it does not establish live-model
+or HTTP-route acceptance of that specific case.
+
+I also verified the clean combination of that integration head and #117 head:
+tree `3da54d663bf611313296b428bcf12eaef46626dc`. Six focused generation,
+integration and API analysis/confidence/runtime test files passed
+(**442 passed in 13.11s**) using an isolated read-only checkout in the existing
+project Python 3.12.16 image with networking disabled. This is selected
+regression coverage, not a full-suite result. Evidence is recorded on
+[S4-07](https://github.com/nine11-tech/soc-rag-assistant/issues/34#issuecomment-7488096418).
+
+S4-07 adoption of compact-0.6.3 remains with its owner. The original endpoint
+run artifacts and corrected actual bilingual scenario reports remain required.
+All five scenario ratings remain `Revise`; issue #32 stays open and human
+wording acceptance remains pending. The following dated entries retain the
+historical findings rather than describing current unresolved code behavior.
+
 ## 2026-12-06 — review of proposed LSASS wording (not a report result)
 
 I reviewed the paired statements proposed in [PR #116](https://github.com/nine11-tech/soc-rag-assistant/pull/116)
