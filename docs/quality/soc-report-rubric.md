@@ -93,6 +93,42 @@ not a substitute for reviewing an actual report.
 | SC-04 Remote services / possible lateral movement | [BM-013, 0.4.1](https://github.com/nine11-tech/soc-rag-assistant/blob/b7e7294/docs/evaluation/scenario-report-coverage/run-02-prompt-0.4.1-interrupted/BM-013/report.json) | Revise | Port values 445/3389 do not establish SMB/RDP service identity, authentication or lateral movement; the report also asserts that the account is valid. Keep protocol and account status unknown; use the 0.4.3 rejected attempt as evidence that revision remains unresolved. |
 | SC-05 Defense impairment | [BM-017, 0.4.2](https://github.com/nine11-tech/soc-rag-assistant/blob/b7e7294/docs/evaluation/scenario-report-coverage/run-03-prompt-0.4.2/BM-017/report.json) | Revise | Process events show command invocations; they do not establish that logs were cleared or real-time protection was disabled. The 0.4.3 follow-up was rejected for unsupported hypotheses; require confirmation of effects and calibrated priorities. |
 
+## 2026-12-07 — actual compact-0.6.3 endpoint report review
+
+Reviewed acceptance package `S4-07-compact-0.6.3-SOC-acceptance.Z0fUmD9b`,
+archive SHA-256 `8625206a04e37d50f995e5694468352cba393063ba80f94a8088c31d1380fc3f`,
+report `133120d0-d053-4346-89df-1b23b3d0af16`. All 48 package checksum entries
+pass; input hash and observations match. Packet-capture extraction confirms
+one analyze, one token-count and one completion POST. Saved HTTP result is
+200 in 18.103829 seconds. This is one measured run, not a latency distribution.
+
+The paired LSASS wording passes: genuine target identity, attempted/successful
+memory reading and dumping remain unverified; impact is conditional and
+recommendations are proportionate and analyst-led. The native model selects
+T1218.011 at low confidence; Python renders the narrative.
+
+**Whole-report decision: Revise.** The generic justification does not explain
+the selected technique's proxy-execution hypothesis or its missing evidence.
+The Rundll32 source and synthetic comsvcs/rundll32 call trace motivate checking
+that hypothesis but do not establish malicious proxy execution, the invoked
+DLL/export or intent. Require explicit paired uncertainty and targeted checks
+for the command line, DLL/export, parent and binary identity/authorization;
+abstention is acceptable if the agreed support policy is insufficient. An
+initial broader acceptance was withdrawn after adversarial re-review.
+
+Independent checks against the checksum-verified pinned v20.0 corpus confirm
+T1218.011 is active. Offline replay of the supplied audit passes the original
+package and rejects false-read prose, raised confidence and changed facts.
+The original audit-prefix failure and offline correction are preserved.
+Structured provenance alone does not detect false prose or relevance errors.
+An injected-provider probe still permits T1218.011 from SourceImage after
+removing CallTrace, showing eligibility is not semantic proof; this does not
+predict the model's choice on the altered alert. No live inference was run.
+
+Preserve this report; correct generation with its owner and review a subsequent
+actual output. This package does not establish the missing original
+125.924-second run artifacts or acceptance of the other four scenarios.
+
 ## 2026-12-07 — current generation and integration review status
 
 [PR #117](https://github.com/nine11-tech/soc-rag-assistant/pull/117) merged
