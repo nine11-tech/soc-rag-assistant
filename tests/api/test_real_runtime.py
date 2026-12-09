@@ -3,9 +3,11 @@
 import asyncio
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from shutil import copytree
 from typing import Any
+from unittest.mock import Mock
 
 import httpx
 import numpy as np
@@ -17,9 +19,11 @@ from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
 
 from api import main, real_runtime
+from api.analyze import GroundedAnalysis, SearchContext
 from api.errors import error_body
 from api.real_runtime import RealRuntimeError, check_provider_readiness, initialize_real_runtime
-from api.settings import Settings, load_settings
+from api.schemas import AnalyzeRequest
+from api.settings import ReportGeneration, Settings, load_settings
 from generation.compact import COMPACT_VERSION
 from generation.prompts import PROMPT_VERSION
 from generation.provider import LlamaCppProvider, ProviderError
@@ -30,9 +34,9 @@ from knowledge_base.indexing.embeddings import EmbeddingError, MiniLmEmbedder
 from knowledge_base.sources import sha256_file
 from retrieval.dense import DenseRetrievalError, load_active_index
 from tests.api.test_analysis_wiring import OfflineWiring, RecordingEmbedder
-from tests.api.test_analyze import expected_input_hash
-from tests.generation.test_compact import compact_output
-from tests.generation.test_report import ALERT
+from tests.api.test_analyze import Search, assert_diagnostics, expected_input_hash
+from tests.generation.test_compact import StubProvider, compact_output
+from tests.generation.test_report import ALERT, FakeCorpus, FakeProvider, supported_output
 
 TOKEN_PATH = "/v1/chat/completions/input_tokens"
 CHAT_PATH = "/v1/chat/completions"
@@ -327,6 +331,108 @@ def test_api_lifespan_initializes_once_and_reuses_real_dependencies(
     assert len(completions) == 1
     assert len(prepared.wiring.opened) == 1
     assert not hasattr(main.app.state, "real_runtime")
+
+
+@pytest.mark.parametrize(
+    ("mode", "evidence_field", "empty_scope", "diagnostic"),
+    [
+        pytest.param("full", "CommandLine", False, "report", id="full-omitted"),
+        pytest.param("full", "Image", False, None, id="full-retained"),
+        pytest.param("full", "Image", True, "report", id="full-empty"),
+        pytest.param("compact", "CommandLine", False, "provider", id="compact-omitted"),
+        pytest.param("compact", "Image", False, None, id="compact-retained"),
+    ],
+)
+def test_real_analysis_authorizes_only_fitted_hypothesis_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    mode: ReportGeneration,
+    evidence_field: str,
+    empty_scope: bool,
+    diagnostic: str | None,
+) -> None:
+    alert = {
+        "EventID": 1,
+        "Image": "powershell.exe",
+        "CommandLine": "powershell.exe -EncodedCommand " + "A" * 1100,
+    }
+    original_facts = {field: str(value) for field, value in alert.items()}
+    if mode == "compact":
+        output = compact_output()
+        output["hypotheses"][0]["evidence"] = ["f1" if evidence_field == "Image" else "f2"]
+        provider: FakeProvider | StubProvider = StubProvider(output)
+    else:
+        output = supported_output()
+        output["observed_facts"] = [
+            {"field": field, "value": value} for field, value in original_facts.items()
+        ]
+        output["hypotheses"][0]["evidence"] = [evidence_field]
+        provider = FakeProvider(output)
+
+    search = Search()
+    provenance = Mock(wraps=check_report_provenance)
+    analysis = GroundedAnalysis(
+        retriever=search,
+        provider=provider,
+        corpus=FakeCorpus(),
+        check_provenance=provenance,
+        fits_embedding=bool,
+        timeout_seconds=5,
+        report_generation=mode,
+    )
+    fit_search = analysis._search
+
+    def fitted_context(request: AnalyzeRequest) -> SearchContext:
+        context = fit_search(request)
+        assert context.decision is not None and context.decision.sufficient
+        assert context.fitted_evidence_fields == ("Image",)
+        assert context.omitted == ("CommandLine",)
+        # Exercise an explicitly empty allowlist after an otherwise sufficient search.
+        return replace(context, fitted_evidence_fields=()) if empty_scope else context
+
+    monkeypatch.setattr(analysis, "_search", fitted_context)
+    runtime = real_runtime.RealRuntime(analysis, model_alias="test-model")
+    monkeypatch.setattr(main, "get_real_runtime", lambda _: runtime)
+
+    async def post_alert() -> httpx.Response:
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.post("/analyze", json={"source": "json", "alert": alert})
+
+    response = asyncio.run(post_alert())
+
+    assert search.queries == ["Image: powershell.exe"]
+    assert len(provider.calls) == 1
+    model_data = provider.calls[0]["data"]
+    if mode == "compact":
+        assert model_data["facts"] == {"f1": {"field": "Image", "value": alert["Image"]}}
+    else:
+        assert model_data["observed_facts"] == alert
+
+    if diagnostic is not None:
+        assert response.status_code == 500
+        assert response.json() == error_body("internal_error")
+        provenance.assert_not_called()
+        expected = (
+            "stage=report_validation code=unsupported_hypothesis reason=ungrounded_evidence"
+            if diagnostic == "report"
+            else "stage=provider code=invalid_output"
+        )
+        assert_diagnostics(caplog, expected)
+        return
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["abstained"] is False
+    assert report["hypotheses"][0]["evidence"] == ["Image"]
+    assert {fact["field"]: fact["value"] for fact in report["observed_facts"]} == original_facts
+    assert report["input_hash"] == expected_input_hash(alert)
+    assert {
+        "fr": "Champs présents exclus de la recherche : CommandLine.",
+        "en": "Present fields omitted from the search query: CommandLine.",
+    } in report["missing_evidence"]
+    provenance.assert_called_once()
+    assert provenance.call_args.kwargs["alert"] == alert
 
 
 def test_version_reads_prompt_version_from_initialized_runtime(

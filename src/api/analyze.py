@@ -275,6 +275,9 @@ class GroundedAnalysis:
                         references=context.references,
                         known_gaps=context.missing,
                         evidence=context.decision,
+                        authorized_evidence_fields=(
+                            context.fitted_evidence_fields if real else None
+                        ),
                     )
                     for field in context.missing:
                         bare_gap = BilingualText(fr=field, en=field)
