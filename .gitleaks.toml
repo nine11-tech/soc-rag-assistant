@@ -1,0 +1,21 @@
+title = "SOC assistant: default rules with two verified evidence-digest exceptions"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "SHA256 of the preserved original token-usage.json; not an API key"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^reports/rundll32-generation/run-01/package-checksums[.]json$''']
+regexes = ['''^f82a43bf0653ebd15ed0cd8e69e3cd8b8ec6b6cad3a5b13521a775918cd5c57d$''']
+
+[[rules.allowlists]]
+description = "SHA256 of the executed access_claims.py source; not an API key"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^reports/rundll32-generation/run-01/source-fingerprints[.]json$''']
+regexes = ['''^3422d917f3df2d5d0933cb5e6de31e01b95240a602286844f2a32b72fac1e2e1$''']

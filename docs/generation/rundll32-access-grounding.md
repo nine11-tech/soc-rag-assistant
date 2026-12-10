@@ -109,3 +109,26 @@ Local environment: Python 3.14.8 with the repository's existing virtual environm
 
 The injected-provider tests validate Python rendering and enforcement, not a new
 native model completion, GBNF equivalence result or approved SOC output.
+
+## Evidence secret-scan false positives
+
+Publishing the immutable evidence exposed two `generic-api-key` false positives:
+the SHA-256 of the original `token-usage.json`, and the SHA-256 of the executed
+`access_claims.py` source. Both values were verified against their respective
+files before being classified as digests rather than credentials. Their evidence
+files and the original run checksums are unchanged.
+
+`.gitleaks.toml` inherits every default rule and extends only `generic-api-key`.
+Each exception requires **both** one exact historical evidence-file path and one
+exact verified digest. It excludes no complete path, commit, source tree or rule;
+other values in the same files remain subject to scanning. A regression locks
+these bounds and the default-rule inheritance. The syntax follows the
+[pinned Gitleaks v8.30.1 configuration](https://github.com/gitleaks/gitleaks/blob/v8.30.1/README.md#configuration).
+This adds one offline configuration test; the generation implementation and its
+isolated #118 verification result are unchanged.
+
+Verification after this addition: 1,662 tests and six subtests passed, 12 skipped;
+Ruff, formatting and mypy passed. The pinned Gitleaks container scanned 229 local
+commits with `--all --full-history -m` and found no leaks using this configuration.
+A deliberate stdin control containing the same known digest outside its approved
+evidence path was still detected (exit 1), confirming the exception is not global.
