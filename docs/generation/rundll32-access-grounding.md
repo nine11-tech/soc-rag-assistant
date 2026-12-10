@@ -65,25 +65,30 @@ must remain preserved. The implementation is corrected in Python and tested with
 injected selections; it does not modify either archived report or relabel either
 as accepted. Mechanical acceptance is separate from SOC review of actual output.
 
-The original package `S4-07-compact-0.6.3-SOC-acceptance.Z0fUmD9b` is referenced by
-the review but was not available in this checkout or the local files inspected.
-Its archive digest is recorded in the SecOps rubric as
-`8625206a04e37d50f995e5694468352cba393063ba80f94a8088c31d1380fc3f`.
-The local legacy corpus/index also uses the superseded `81113...` digest and is
-not suitable for a current-corpus endpoint replay. Neither limitation is bypassed.
+The user supplied the original package and its separate seven-file controlled-run
+procedure after code delivery. All 48 package hashes and all seven procedure hashes
+matched. A subsequent **single native generation replay** used its exact alert,
+fitted field scope and frozen reference context; it did not reuse the local legacy
+index/corpus or modify the original deployment. Separately provisioned corpus bytes
+matched the accepted `2339...` pin. See the preserved
+[actual report and capture](../../reports/rundll32-generation/README.md).
 
-- Abdelhak: supply this generation patch, regression results and revised actual
-  output once the original package and controlled-run inputs are available.
+- Abdelhak: generation patch, regressions and the revised actual native report
+  are delivered in this PR; keep the report marked pending until human acceptance.
 - Khalid: confirm the proposed two-artifact support policy and paired wording,
   then review the new actual FR/EN report; code approval is not output acceptance.
-- Chaoui: supply/link the preserved input/report/runtime package and exact
-  controlled-run procedure; retain integration ownership and run the checks
+- Chaoui: the preserved input/report/runtime package and exact procedure were
+  supplied; retain integration ownership and run the checks
   appropriate to the final change. The generation patch is tested separately on
   top of PR #118, without modifying or pushing its branch.
 
-No live inference, endpoint activation, timeout increase, production fallback,
-artifact overwrite, merge or issue closure is claimed by this correction. Issues
-#32 and #34 remain open pending their actual acceptance criteria.
+The new run selected T1218.011 and T1003.001, both low confidence, in 29.749935492
+seconds with 800 input/92 output tokens and zero provenance findings. This is a
+generation-boundary observation, not a new dense-retrieval/API endpoint run or a
+latency distribution. The original endpoint procedure's accepted deployment IDs
+were not forged or weakened. No endpoint activation, timeout increase, production
+fallback, original-artifact overwrite, merge or issue closure occurred. Issues
+#32 and #34 remain open pending actual-output acceptance and integration checks.
 
 ## Offline verification
 
