@@ -54,7 +54,9 @@ uvicorn api.main:app --reload
 ```
 
   Sans `pip install -e .`, l'API s'arrête au démarrage avec un message qui l'indique. Aucun `PYTHONPATH` n'est nécessaire.
-- Aujourd'hui, les moteurs sont **factices** (`PIPELINE=fake`, `RETRIEVER=fake`) : règles simples, textes modèles et petit corpus fixe, sans LLM ni base vectorielle. Le futur pipeline RAG (S4-07, `src/api/analyze.py`) devra renvoyer **exactement le même format**.
+- Par défaut, l'analyse et la recherche utilisent des moteurs **factices**
+  (`ANALYSIS_MODE=fake`, `RETRIEVER=fake`). Le mode `ANALYSIS_MODE=real` utilise
+  un corpus vérifié et un moteur de génération local avec le même format de rapport.
 
 ## 2. Points d'accès
 
@@ -70,7 +72,9 @@ Il n'existe aucune autre route (hors documentation `/docs`, `/redoc`, `/openapi.
 
 ### 2.1 `GET /health`
 
-Rôle : contrôle de disponibilité. Pas de corps de requête. Réponse `200` :
+Rôle de vivacité du processus HTTP. Ce contrôle reste positif lorsque le créneau d'analyse est
+occupé ou que la reprise du moteur d'inférence est en attente. Pas de corps de requête. Réponse
+`200` :
 
 <!-- exemple: health-response -->
 ```json
@@ -81,11 +85,12 @@ Rôle : contrôle de disponibilité. Pas de corps de requête. Réponse `200` :
 
 ### 2.2 `GET /version`
 
-Rôle : traçabilité — quelle configuration a produit les rapports. Pas de corps de requête. Réponse `200` (modèle `PipelineVersion`) :
+Rôle de traçabilité de la configuration. Pas de corps de requête. En mode `ANALYSIS_MODE=fake`
+(mode par défaut), la réponse `200` utilise le modèle `PipelineVersion` :
 
 | Champ | Type | Description |
 | --- | --- | --- |
-| `model` | chaîne | modèle de génération (`none-fake` : pas de LLM aujourd'hui) |
+| `model` | chaîne | moteur factice `none-fake` |
 | `prompt_version` | chaîne | version des prompts |
 | `corpus_version` | chaîne | version du corpus ATT&CK/Sigma indexé |
 
@@ -98,9 +103,35 @@ Rôle : traçabilité — quelle configuration a produit les rapports. Pas de co
 }
 ```
 
+En mode `ANALYSIS_MODE=real`, la réponse `200` utilise le modèle `RealPipelineVersion` :
+
+| Champ | Type | Signification |
+| --- | --- | --- |
+| `analysis_mode` | `"real"` | mode d'analyse activé pour ce processus |
+| `model_alias` | chaîne | alias configuré dans `LLM_MODEL` et annoncé par llama.cpp. L'identité des poids servis reste à vérifier. |
+| `prompt_version` | chaîne | version du prompt de génération structurée |
+| `corpus_version` | chaîne | version du corpus ATT&CK vérifié |
+| `index_version` | chaîne | version de la copie d'index sélectionnée pour l'analyse |
+| `index_status` | `"active_full"` ou `"active_partial"` | statut de construction vérifié |
+| `retrieval_backend` | `"fake"` ou `"dense"` | moteur de `POST /retrieve`, sélectionné par `RETRIEVER`. L'analyse réelle utilise toujours l'index dense vérifié. |
+| `chat_mode` | `"deterministic"` | réponses déterministes à partir du rapport fourni |
+| `sigma_coverage` | objet `{fr, en}`, facultatif | limites de couverture Sigma disponibles quand l'index a un statut partiel. Les valeurs proviennent des métadonnées validées. |
+
 ### 2.3 `POST /analyze`
 
 Rôle : analyser **une** alerte et renvoyer un rapport d'incident structuré (section 4).
+
+En mode réel, l'application initialise une seule fois le corpus, l'index et le moteur local.
+Un échec d'initialisation arrête le démarrage. Un échec en cours d'analyse renvoie l'erreur
+correspondante (section 5). Le mode factice exige une configuration explicite ou l'absence de
+`ANALYSIS_MODE`.
+
+L'analyse conserve l'alerte d'origine pour les faits et l'empreinte du rapport. Une preuve
+insuffisante entraîne une abstention déterministe sans appel au moteur de génération. Les
+citations et identifiants structurés sont validés avant d'accepter le rapport. La validation de
+la provenance structurée a une portée limitée. Les affirmations en texte libre exigent toujours
+une revue par un analyste. Le rapport communique ces limites dans `missing_evidence` en français
+et en anglais.
 
 Requête (modèle `AnalyzeRequest`) :
 
@@ -1119,7 +1150,7 @@ Modèle `IncidentReport`. Tous les champs sont **obligatoires**, sauf `abstentio
 | `sources` | liste de `Source` | documents de connaissance cités (voir ci-dessous) |
 | `abstained` | booléen | `true` quand les preuves sont trop faibles pour conclure |
 | `abstention_reason` | `{fr, en}` ou `null` | raison de l'abstention, dans les deux langues ; `null` quand `abstained` vaut `false` |
-| `pipeline_version` | `PipelineVersion` | même contenu que `GET /version` |
+| `pipeline_version` | `PipelineVersion` | moteur, version du prompt et version du corpus de cette exécution. Une abstention déterministe réelle indique `model: "none-deterministic"`. |
 
 `Hypothesis` :
 
@@ -1172,18 +1203,70 @@ Toute erreur a le même format (ticket S4-10, [`src/api/errors.py`](../../src/ap
 {"error": {"code": "<code>", "message": {"fr": "...", "en": "..."}}}
 ```
 
-Les messages sont des textes fixes : une erreur ne renvoie **jamais** le contenu de la requête, ni une trace Python. Les détails d'une erreur interne sont écrits uniquement dans le journal du serveur.
+Les messages sont des textes fixes. Les réponses d'erreur et les événements de traçabilité
+excluent le contenu des alertes, les prompts, les réponses du moteur, les identifiants secrets
+et les détails des exceptions. Les versions et références de la trace d'analyse proviennent
+du rapport accepté. Les chaînes de version sont représentées par des empreintes.
 
 | HTTP | `code` | Quand |
 | --- | --- | --- |
 | 400 | `invalid_json` | corps vide, JSON cassé ou UTF-8 invalide |
 | 422 | `invalid_alert` | JSON valide mais structure incorrecte : champ manquant ou mal typé, `source`/`language` inconnus, question trop longue, imbrication trop profonde, rapport invalide dans `/chat`, requête `/retrieve` invalide (section 8.1) |
 | 413 | `payload_too_large` | corps plus grand que la limite de la route (taille annoncée **ou** octets réellement reçus) |
+| 413 | `context_budget_exceeded` | en mode réel, jetons du prompt et sortie réservée dépassent le contexte du modèle |
 | 415 | `unsupported_media_type` | `Content-Type` autre que `application/json` (`; charset=utf-8` accepté) |
-| 504 | `timeout` | le pipeline ou le chat dépasse `ANALYZE_TIMEOUT_SECONDS` |
-| 500 | `internal_error` | erreur inattendue (détails dans le journal du serveur seulement) |
+| 503 | `analysis_busy` | le créneau partagé du mode réel est occupé |
+| 503 | `analysis_unavailable` | moteur temporairement indisponible ou reprise de l'inférence non confirmée |
+| 504 | `timeout` | expiration du délai applicable à l'opération ou du délai du moteur de génération |
+| 500 | `internal_error` | erreur inattendue, sortie de génération invalide ou échec de validation du rapport |
 | 404 | `not_found` | route inconnue |
 | 405 | `method_not_allowed` | mauvaise méthode HTTP sur une route existante |
+
+Messages fixes des erreurs propres au mode réel :
+
+| Code | Français | English |
+| --- | --- | --- |
+| `context_budget_exceeded` | Le contexte de l'analyse dépasse la capacité du modèle. | The analysis context exceeds the model's capacity. |
+| `analysis_busy` | Une autre requête utilise la capacité d'analyse. | Another request is using the analysis capacity. |
+| `analysis_unavailable` | Le service d'analyse est temporairement indisponible. | The analysis service is temporarily unavailable. |
+
+Le mode réel admet une seule opération à la fois. `POST /retrieve` partage ce créneau lorsque
+`RETRIEVER=dense`. Les requêtes excédentaires reçoivent immédiatement `analysis_busy`.
+Si le démarrage ASGI n'a pas initialisé le moteur dense sélectionné, `POST /retrieve` renvoie
+`analysis_unavailable`.
+Un délai dépassé ou une déconnexion pendant la recherche conserve le créneau jusqu'à la fin du
+travail de recherche. Le résultat tardif est écarté avant toute génération. Une déconnexion
+pendant la génération annule la requête locale au moteur. Une annulation, une expiration ou un
+échec de transport laissant l'état d'une inférence incertain bloque ensuite l'analyse réelle
+avec `analysis_unavailable` jusqu'au redémarrage contrôlé du moteur et de l'application. La
+première requête reçoit `internal_error` lorsque le moteur rejette la requête HTTP et que le
+fournisseur ne peut pas établir si l'inférence a démarré ou s'est terminée. Ce rejet bloque aussi
+les analyses suivantes. Les erreurs de validation avant l'envoi laissent le moteur disponible.
+La vérification de vivacité et les observations d'un créneau inoccupé ne suffisent pas à confirmer
+la fin d'une requête précise. Chaque requête admise peut déclencher au plus un appel de génération.
+
+Les valeurs expérimentales du mode réel sont `REAL_ANALYZE_TIMEOUT_SECONDS=330`,
+`LLM_TIMEOUT_SECONDS=300` et `REAL_CONTEXT_TOKENS=8192`.
+`REAL_REPORT_GENERATION` vaut `full` par défaut en mode réel, avec une réservation
+`LLM_MAX_OUTPUT_TOKENS=2048`. La stratégie `compact` réserve 1 200 jetons par
+défaut. `GET /version` indique la version du prompt de la stratégie initialisée.
+Le délai de l'analyse couvre la recherche, le précontrôle, la génération et la validation.
+`ANALYZE_TIMEOUT_SECONDS` reste le délai du mode factice, du chat et de `/retrieve`.
+
+Le démarrage réel vérifie l'alias annoncé via `GET /v1/models`, puis le contexte configuré et
+l'unique créneau via `GET /props`. Il teste ensuite `POST /v1/chat/completions/input_tokens` avec
+une requête synthétique.
+L'analyse avec preuve suffisante envoie à cette route les mêmes octets qu'à la génération.
+Elle exige `input_tokens + LLM_MAX_OUTPUT_TOKENS <= REAL_CONTEXT_TOKENS`. La limite
+`payload_too_large` s'applique séparément aux octets du corps HTTP. L'abstention déterministe
+évite les deux appels pendant l'analyse.
+
+Le précontrôle et la génération partagent le délai du fournisseur. Un précontrôle incompatible
+ou indisponible renvoie `analysis_unavailable`. Une expiration renvoie `timeout`. Les échecs
+et annulations avant l'envoi de la génération laissent la prochaine analyse disponible.
+L'état d'inférence reste incertain en cas d'échec ambigu après l'envoi possible de la génération.
+Une réponse complète dont l'usage du prompt manque ou diffère du compte natif est rejetée avec
+`internal_error`. La génération tronquée est aussi rejetée.
 
 Limites, réglables par variables d'environnement ([`src/api/settings.py`](../../src/api/settings.py)) ; l'interface lit les mêmes variables :
 

@@ -9,7 +9,7 @@ and can be reused by the future report pipeline.
 
 | Item | Value |
 | --- | --- |
-| Current version | `PROMPT_VERSION = "0.3.4"` |
+| Current version | `PROMPT_VERSION = "0.3.6"` |
 | Format | Semantic versioning (`MAJOR.MINOR.PATCH`) |
 | Patch bump | Wording or clarity changes with no contract change |
 | Minor bump | New field, new rule or changed generation behavior |
@@ -87,6 +87,12 @@ Version `0.3.4` defines the `evidence` entry format used by S4-03: `<field>`,
 `<field>: <text>` or `<field> contains <text>`, where the field is present in
 `observed_facts` and the text is a contiguous substring of its observed value.
 The saved `0.3.3` outputs already use these forms and remain readable.
+
+Version `0.3.5` directs the model to copy exact field names from the report's
+`observed_facts` array and prefer bare field names in `evidence`.
+
+Version `0.3.6` prioritizes decision-relevant facts, gaps and actions, and
+prefers the strongest supported hypothesis for each observed behaviour.
 
 ## 3. Response contract
 
