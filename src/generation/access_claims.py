@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from json import dumps
 from pathlib import PureWindowsPath
+from string import hexdigits
 from typing import Any
 
 ACCESS_PLAN_PROMPT = """You are a Level-1 SOC triage assistant. Return only the selection-plan JSON.
@@ -20,6 +21,8 @@ Process access and GrantedAccess do not establish an attempted memory read,
 a successful read or a dump. Never infer those operations from permission bits.
 A target filename or path does not verify genuine Windows LSASS identity.
 T1003.001 is only a low-confidence investigation candidate, conditional on identity verification.
+T1218.011 needs both its authorized source and call-trace evidence IDs, at low confidence.
+These recorded artifacts warrant investigation, not proof of malicious proxy execution or intent.
 Return hypotheses=[] if no candidate is supported. Do not supply prose, names,
 citations or an abstention reason: Python renders bounded bilingual statements.
 """
@@ -47,16 +50,45 @@ def is_lsass_access_context(
     This is a safety route, not an allowlist of genuine Windows processes.
     """
     values = {names[key]: fact["value"] for key, fact in facts.items()}
-    target = values.get("TargetImage", "").strip()
+    return _recorded_basename(values.get("TargetImage", "")) == "lsass.exe"
+
+
+def _recorded_basename(value: str) -> str | None:
+    """Recognize a recorded Windows basename without authenticating a binary."""
+    target = value.strip()
     if target[:1] in {'"', "'"}:
         if len(target) < 2 or target[-1] != target[0]:
-            return False
+            return None
         target = target[1:-1]
     if '"' in target or "\x00" in target or target.endswith(("\\", "/", "\\.", "/.")):
-        return False
+        return None
     # Only matching outer quotes and surrounding whitespace are normalized.
     # Other ambiguity must abstain, never fall back to model-authored prose.
-    return PureWindowsPath(target).name.casefold() == "lsass.exe"
+    return PureWindowsPath(target).name.casefold()
+
+
+def rundll32_access_support(
+    facts: Mapping[str, Mapping[str, str]], names: Mapping[str, str]
+) -> list[str]:
+    """Bound the LSASS-access Rundll32 candidate to two authorized artifacts.
+
+    A recorded source plus comsvcs/rundll32 trace modules motivate investigation;
+    they prove neither the invoked DLL/export nor proxy-execution abuse/intent.
+    This is deliberately limited to the access-plan representation.
+    """
+    fields = {names[key]: (key, fact["value"]) for key, fact in facts.items()}
+    source = fields.get("SourceImage")
+    trace = fields.get("CallTrace")
+    if source is None or trace is None or _recorded_basename(source[1]) != "rundll32.exe":
+        return []
+    modules = set()
+    for frame in trace[1].split("|"):
+        path, separator, offset = frame.strip().rpartition("+")
+        if separator and offset and all(char in hexdigits for char in offset):
+            modules.add(_recorded_basename(path))
+    if not {"rundll32.exe", "comsvcs.dll"}.issubset(modules):
+        return []
+    return [source[0], trace[0]]
 
 
 def access_narrative(
@@ -95,6 +127,21 @@ def access_narrative(
                     "the target's Windows LSASS identity. " + justification["en"]
                 ),
             }
+        elif hypothesis["mitre_id"] == "T1218.011":
+            hypothesis["justification"] = {
+                "fr": (
+                    "La source Rundll32 et la trace comsvcs/rundll32 enregistrées motivent "
+                    "l'examen d'une possible exécution par procuration via Rundll32. "
+                    "L'exécution malveillante par procuration, la DLL/export invoqué et "
+                    "l'intention ne sont pas confirmés. " + justification["fr"]
+                ),
+                "en": (
+                    "The recorded Rundll32 source and comsvcs/rundll32 call trace warrant "
+                    "investigating possible Rundll32 proxy execution. Malicious proxy "
+                    "execution, the invoked DLL/export and intent are unconfirmed. "
+                    + justification["en"]
+                ),
+            }
     missing = [
         {
             "fr": (
@@ -120,6 +167,22 @@ def access_narrative(
     for gap in gaps:
         if gap not in missing:
             missing.append(dict(gap))
+    rundll32_selected = any(h["mitre_id"] == "T1218.011" for h in hypotheses)
+    if rundll32_selected:
+        missing.append(
+            {
+                "fr": (
+                    "Vérifier la ligne de commande source, la DLL/export invoqué, le parent, "
+                    "l'identité du binaire et le contexte d'autorisation ; la trace seule "
+                    "n'établit pas ces éléments ni un abus de Rundll32."
+                ),
+                "en": (
+                    "Verify the source command line, invoked DLL/export, parent, binary "
+                    "identity and authorization context; the trace alone establishes "
+                    "neither these details nor Rundll32 abuse."
+                ),
+            }
+        )
     # JSON quoting alone leaves bidi/format controls active with ensure_ascii=False.
     # Escape the narrative copy; the original observed fact stays untouched.
     recorded_target = dumps(target_image, ensure_ascii=True)
@@ -166,7 +229,29 @@ def access_narrative(
                 "priority": "low",
                 "requires_analyst_approval": True,
             }
-        ],
+        ]
+        + (
+            [
+                {
+                    "action": {
+                        "fr": (
+                            "Faire recueillir et examiner par un analyste la ligne de commande "
+                            "source, la DLL/export invoqué, le parent, l'identité du binaire "
+                            "et le contexte d'autorisation avant de conclure à un abus de Rundll32."
+                        ),
+                        "en": (
+                            "Have an analyst collect and review the source command line, "
+                            "invoked DLL/export, parent, binary identity and authorization "
+                            "context before concluding Rundll32 abuse."
+                        ),
+                    },
+                    "priority": "low",
+                    "requires_analyst_approval": True,
+                }
+            ]
+            if rundll32_selected
+            else []
+        ),
         "missing_evidence": missing,
         "benign_alternatives": [],
         "abstained": not hypotheses,
