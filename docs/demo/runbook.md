@@ -120,6 +120,8 @@ demo_compose down
 
 ## Presenter note: PowerShell impact (open demo blocker R1-F3)
 
+**Internal rehearsals only, not a mitigation for the final presentation.**
+
 Until [R1-F3](#rehearsal-log) is fixed, the simulated PowerShell report shows an impact that its own evidence does not support. **Impact potentiel** reads *« Exécution de code arbitraire sur le poste… »* and **Potential impact** reads *"Arbitrary code execution on the host…"*. Recommendation 1 says *decode and analyse in an isolated environment* but does not say the analysis must not execute anything. Saying "simulated" does not fix this. It only identifies the source and does not limit the claim.
 
 When the impact field appears in either walkthrough, say the sentence for that report language before moving on.
@@ -216,7 +218,7 @@ Copy this record per run. Save sanitized synthetic captures or excerpts in the e
 
 ### Rehearsal log
 
-Both rehearsals used simulated mode, source revision `7aca39d`, API port 18058, and UI port 18558. Evidence stays in each run's evidence directory and is not committed.
+R1 and R2 used simulated mode, source revision `7aca39d`, API port 18058, and UI port 18558. Evidence stays in each run's evidence directory and is not committed.
 
 **R1** — 2026-12-10, project `soc-rag-s6-03-r1`, image `sha256:9559e088…`.
 
@@ -238,6 +240,13 @@ Both rehearsals used simulated mode, source revision `7aca39d`, API port 18058, 
 - `recommendations[0].action.fr`: « Décoder et analyser la commande PowerShell dans un environnement isolé. » (`priority` `high`, `requires_analyst_approval` `true`)
 - `recommendations[0].action.en`: "Decode and analyse the PowerShell command in an isolated environment." (`priority` `high`, `requires_analyst_approval` `true`)
 
+**R3, 2026-12-11: R1-F3 reproduced through the app API (fake mode)** — source `31993fe`, image `sha256:33c814579fb0…`, project `soc-rag-s6-03-r3`, API and UI published on loopback only (`127.0.0.1:18058` and `127.0.0.1:18558`). The resolved configuration had `PIPELINE=fake`, `RETRIEVER=fake`, and `LLM_PROVIDER=disabled`, with no live inference. `POST /analyze` was sent twice with `data/samples/sysmon_suspicious_powershell.json`, once with `language` `fr` and once with `language` `en`. Both returned HTTP 200, `T1059.001` at medium confidence, and analyst approval required on every recommendation. The two reports differ only in report ID and timestamp. The quoted fields below are identical to the earlier `FakePipeline` reproduction. Evidence stays in the local r3 evidence directory and is not committed.
+
+- `potential_impact.fr`: « Exécution de code arbitraire sur le poste, pouvant mener au téléchargement d'une charge malveillante ou à une persistance. »
+- `potential_impact.en`: "Arbitrary code execution on the host, which could lead to a malicious payload download or persistence."
+- `recommendations[0].action.fr`: « Décoder et analyser la commande PowerShell dans un environnement isolé. » (`priority` `high`, `requires_analyst_approval` `true`)
+- `recommendations[0].action.en`: "Decode and analyse the PowerShell command in an isolated environment." (`priority` `high`, `requires_analyst_approval` `true`)
+
 Findings are open, have no owner yet, and are not fixed in this change.
 
 | ID | Finding |
@@ -245,7 +254,7 @@ Findings are open, have no owner yet, and are not fixed in this change.
 | R1-F1 | The UI error banner shows **JSON invalide :** with an empty detail. |
 | R1-F2 | The follow-up **« Quelles preuves manquent ? »** returns a generic answer. It lists image, command line, and parent as missing although the PowerShell report uses them. The walkthrough expects report-specific gaps. |
 | R1-O1 | The simulated LSASS template calls `rundll32.exe` a "non-system process". This affects simulated text only. |
-| R1-F3 | **Open demo blocker.** The fake PowerShell report claims "arbitrary code execution on the host" in FR and EN. The process and command-line evidence shows that Word started PowerShell with an encoded argument. It does not show that the encoded payload ran or what it did. Recommendation 1 asks to decode and analyse the command in an isolated environment but does not require static, non-executing analysis. The fix belongs to the `FakePipeline` owner and is outside this docs change. Until it lands, use the [presenter note](#presenter-note-powershell-impact-open-demo-blocker-r1-f3). |
+| R1-F3 | **Blocking for the final presentation**, issue [#124](https://github.com/nine11-tech/soc-rag-assistant/issues/124), owner unassigned (lead to assign). Gate: fixed at source, then FR/EN UI retest by integration. The fake PowerShell report claims "arbitrary code execution on the host" in FR and EN. The process and command-line evidence shows that Word started PowerShell with an encoded argument. It does not show that the encoded payload ran or what it did. Recommendation 1 asks to decode and analyse the command in an isolated environment but does not require static, non-executing analysis. The fix belongs to the `FakePipeline` owner and is outside this docs change. Until it lands, use the [presenter note](#presenter-note-powershell-impact-open-demo-blocker-r1-f3) in internal rehearsals only. |
 
 ### Local harness troubleshooting
 
