@@ -1,0 +1,21 @@
+manifest_schema_version: 1
+source_id: mitre_attack_enterprise
+source_name: "MITRE ATT&CK Enterprise STIX 2.1"
+version: "20.0"
+source_revision: "v20.0 (tag commit 5bbae6aa5bf4197aa7abd44b4864d8043d4fed98)"
+retrieval_date: "2026-11-28"
+license:
+  identifier: MITRE-ATTACK-Terms-of-Use-custom
+  url: https://github.com/mitre-attack/attack-stix-data/blob/v20.0/LICENSE.txt
+artifacts:
+  - path: enterprise-attack.json
+    url: https://raw.githubusercontent.com/mitre-attack/attack-stix-data/v20.0/enterprise-attack/enterprise-attack-20.0.json
+    sha256: 2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278
+    size_bytes: 55271014
+verification_status: verified_pinned_artifact_checksum_and_real_ingestion
+notes: >-
+  The v20.0 release asset was verified against its official GitHub release
+  digest on 2026-11-28. The earlier manifest digest and tag commit no longer
+  matched the published release. Real ingestion produced 867 attack-pattern objects,
+  706 active normalized records and 479 sub-techniques. The raw file stays
+  outside Git and is fetched or verified with scripts/fetch_sources.py.
