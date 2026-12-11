@@ -113,7 +113,9 @@ def test_every_finding_has_the_required_fields(results: list[CaseResult]) -> Non
 
 def test_report_is_up_to_date(results: list[CaseResult]) -> None:
     expected = render_report(CONFIG, results)
-    assert REPORT_FILE.exists(), "run `python -m tests.adversarial.red_team_campaign.campaign --write`"
+    assert REPORT_FILE.exists(), (
+        "run `python -m tests.adversarial.red_team_campaign.campaign --write`"
+    )
     assert REPORT_FILE.read_text(encoding="utf-8") == expected, (
         "reports/red-team-findings.md is stale: run "
         "`python -m tests.adversarial.red_team_campaign.campaign --write`"
