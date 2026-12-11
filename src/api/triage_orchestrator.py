@@ -13,7 +13,7 @@ searched. Results are related references, never proof: nothing here says that
 a technique happened or that a Sigma rule fired.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -96,18 +96,31 @@ def to_normalized_alert(payload: Mapping[str, Any], source: TriageSource) -> Nor
 
 def fit_query(artifacts: Sequence[QueryArtifact], max_chars: int) -> tuple[str, tuple[str, ...]]:
     """Keep whole artifacts in order; skip each misfit and try later artifacts."""
-    parts: list[str] = []
+    fields = [(a.field, render_artifact(a)) for a in artifacts]
+    included, omitted = fit_search_fields(fields, max_chars)
+    return QUERY_SEPARATOR.join(text for _, text in included), omitted
+
+
+def fit_search_fields(
+    fields: Sequence[tuple[str, str]],
+    max_chars: int,
+    fits_embedding: Callable[[str], bool] | None = None,
+) -> tuple[list[tuple[str, str]], tuple[str, ...]]:
+    """Fit whole fields; analysis can also enforce the encoder's actual token budget."""
+    included: list[tuple[str, str]] = []
     omitted: list[str] = []
-    length = 0
-    for artifact in artifacts:
-        rendered = render_artifact(artifact)
-        added = len(rendered) + (len(QUERY_SEPARATOR) if parts else 0)
-        if length + added > max_chars:
-            omitted.append(artifact.field)
+    text = ""
+    for field, part in fields:
+        if len(text) + (len(QUERY_SEPARATOR) if included else 0) + len(part) > max_chars:
+            omitted.append(field)
             continue
-        parts.append(rendered)
-        length += added
-    return QUERY_SEPARATOR.join(parts), tuple(omitted)
+        candidate = text + QUERY_SEPARATOR + part if included else part
+        if fits_embedding is not None and not fits_embedding(candidate):
+            omitted.append(field)
+            continue
+        included.append((field, part))
+        text = candidate
+    return included, tuple(omitted)
 
 
 # Only behavior-bearing artifacts may authorize an ATT&CK citation. Host/user
@@ -123,12 +136,14 @@ EVIDENCE_KINDS = frozenset(
 )
 
 
+def is_behavior_artifact(artifact: QueryArtifact) -> bool:
+    return artifact.kind in EVIDENCE_KINDS and not artifact.field.endswith("hostname")
+
+
 def behavior_evidence_text(artifacts: Sequence[QueryArtifact]) -> str:
     """Rendered behavior artifacts used by the S3-06 relevance check."""
     return QUERY_SEPARATOR.join(
-        render_artifact(artifact)
-        for artifact in artifacts
-        if artifact.kind in EVIDENCE_KINDS and not artifact.field.endswith("hostname")
+        render_artifact(artifact) for artifact in artifacts if is_behavior_artifact(artifact)
     )
 
 
@@ -139,16 +154,26 @@ def triage(
     *,
     top_k: int = DEFAULT_TOP_K,
     sources: Sequence[str] = ALL_SOURCES,
+    analysis_embedding_fit: Callable[[str], bool] | None = None,
 ) -> TriageResult:
     alert = to_normalized_alert(payload, source)
     query = build_retrieval_query(alert)
-    query_text, omitted = fit_query(query.artifacts, get_settings().max_query_chars)
+    evidence_artifacts = query.artifacts
+    if analysis_embedding_fit is None:
+        query_text, omitted = fit_query(query.artifacts, get_settings().max_query_chars)
+    else:
+        fields = [(a.field, render_artifact(a)) for a in query.artifacts]
+        included, omitted = fit_search_fields(
+            fields, get_settings().max_query_chars, analysis_embedding_fit
+        )
+        query_text = QUERY_SEPARATOR.join(text for _, text in included)
+        evidence_artifacts = tuple(a for a in query.artifacts if a.field not in omitted)
 
     retrieved = list(retriever.retrieve(query_text, top_k, list(sources))) if query_text else []
     results, evidence = apply_evidence_gate(
         retrieved,
         retriever.score_semantics,
-        evidence_text=behavior_evidence_text(query.artifacts),
+        evidence_text=behavior_evidence_text(evidence_artifacts),
     )
     techniques = tuple(
         CandidateTechnique(mitre_id=r.id, mitre_name=r.title, score=r.score, description=r.snippet)

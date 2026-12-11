@@ -110,14 +110,23 @@ shell; the template documents the same settings without any secret.
 | `LLM_MAX_REQUEST_BYTES` | `262144` | Whole serialized request, 1–1048576 bytes |
 | `LLM_MAX_RESPONSE_BYTES` | `262144` | Uncompressed response body, 1–1048576 bytes |
 
-Invalid or empty settings fail explicitly. The context window is a **server**
-setting (`--ctx-size`), not the byte limit. Keep context shifting disabled;
-oversized prompts must be rejected rather than silently losing evidence.
-The adapter reports HTTP rejection, including a rejected schema/context, as
-`request_rejected`. For later API integration, leave time for retrieval and
-validation inside `ANALYZE_TIMEOUT_SECONDS`; the 25-second provider default
-is below the API's 30-second outer default. Increase both deliberately if
-the CPU demo needs a larger budget, and record this in evaluation results.
+Invalid or empty settings fail explicitly. Keep server context shifting disabled.
+Standalone provider callers keep the existing single-request behavior by default.
+The real API passes `LlamaCppProvider(settings, context_tokens=...)` using
+`REAL_CONTEXT_TOKENS`. Startup verifies the advertised alias, the context and single
+slot from `GET /props`, and native counting with a synthetic request that performs
+no inference. The alias and context metadata describe the advertised configuration.
+Serving-weight identity requires separate verification.
+
+The provider validates and serializes the generation request once. Preflight sends
+those bytes to `POST /v1/chat/completions/input_tokens` and requires a positive
+integer `input_tokens` in a bounded, uncompressed HTTP 200 JSON response.
+Generation receives the same bytes only when
+`input_tokens + max_output_tokens <= context_tokens`. The request-byte limit
+applies before either POST. The existing provider deadline spans both exchanges.
+The real API's experimental deadlines are 300 seconds for the provider and 330
+seconds for analysis, including retrieval and validation. The provider requires
+completed prompt usage to match the count when preflight is enabled.
 
 ```powershell
 $env:LLM_PROVIDER = "llama_cpp"
@@ -182,7 +191,16 @@ exception details. No raw output is returned on failure.
 | `response_too_large` | Response body over byte limit; stop reading |
 | `invalid_response` | Compressed/unsupported content encoding, malformed completion envelope, wrong model or invalid usage |
 | `output_truncated` | `finish_reason="length"`; even parseable partial JSON is rejected |
-| `invalid_output` | Invalid schema/content, refusal, tool call or other finish reason |
+| `invalid_output` | Invalid schema/content, refusal, tool call, other finish reason, or missing/mismatched prompt usage with preflight |
+| `context_budget_exceeded` | Counted prompt plus reserved output exceeds the configured context. The real API returns bilingual HTTP 413. |
+| `preflight_unavailable` | Native token counting failed or returned an incompatible response. The real API returns HTTP 503. |
+
+Preflight and generation deadline failures return HTTP 504 in real analysis.
+The API tracks when the generation POST may have been sent. A preflight-only
+failure or cancellation leaves the next request available. Ambiguous failures
+after possible transmission block real analysis until controlled runtime restart.
+Mocked regressions cover the context boundary. Live boundary acceptance and
+complete live report generation remain to be verified.
 
 There are **no automatic retries, remote fallbacks or fake success responses**.
 Requests explicitly advertise `Accept-Encoding: identity`. Responses must

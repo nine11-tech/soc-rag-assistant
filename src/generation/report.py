@@ -115,13 +115,19 @@ ReportErrorCode = Literal[
     "unsupported_hypothesis",
     "inconsistent_report",
 ]
+HypothesisRejectionReason = Literal[
+    "missing_evidence", "ungrounded_evidence", "missing_attack_citation"
+]
 
 
 class ReportGenerationError(RuntimeError):
     """Fixed code and message: no alert value, prompt, output or traceback."""
 
-    def __init__(self, code: ReportErrorCode) -> None:
+    def __init__(
+        self, code: ReportErrorCode, *, hypothesis_reason: HypothesisRejectionReason | None = None
+    ) -> None:
         self.code = code
+        self.hypothesis_reason = hypothesis_reason
         super().__init__(ERROR_MESSAGES[code])
 
 
@@ -313,6 +319,7 @@ def fact_is_copied(alert: Mapping[str, Any], field: str, value: str) -> bool:
 def _evidence_is_grounded(
     evidence: str,
     facts: Sequence[prompt_contract.ObservedFact],
+    authorized_evidence_fields: frozenset[str] | None,
 ) -> bool:
     """Whether one evidence entry follows the documented field-reference format.
 
@@ -326,19 +333,21 @@ def _evidence_is_grounded(
     non-empty contiguous substring of that field's observed value. Anything
     else (free-form prose, an unknown field, a fabricated value) is rejected.
     Longer field names are checked first so ``a.b`` wins over ``a``.
+    With an explicit authorization scope, the matched field must be in it.
     """
     text = evidence.strip()
     if not text:
         return False
     for fact in sorted(facts, key=lambda item: len(item.field), reverse=True):
+        authorized = authorized_evidence_fields is None or fact.field in authorized_evidence_fields
         if text == fact.field:
-            return True
+            return authorized
         for separator in (":", " contains "):
             prefix = f"{fact.field}{separator}"
             if text.startswith(prefix):
                 referenced = text[len(prefix) :].strip()
                 if referenced and referenced in fact.value:
-                    return True
+                    return authorized
     return False
 
 
@@ -441,6 +450,7 @@ def _validate_generated(
     alert: Mapping[str, Any],
     permitted: frozenset[tuple[str, str, str]],
     corpus: CorpusRegistry,
+    authorized_evidence_fields: frozenset[str] | None,
 ) -> None:
     """Mechanical grounding, citation and abstention checks."""
     _require_text(generated.summary)
@@ -486,12 +496,16 @@ def _validate_generated(
         if _normalize_name(hypothesis.mitre_name) != _normalize_name(technique.name):
             raise ReportGenerationError("technique_name_mismatch")
         if not hypothesis.evidence:
-            raise ReportGenerationError("unsupported_hypothesis")
+            raise ReportGenerationError(
+                "unsupported_hypothesis", hypothesis_reason="missing_evidence"
+            )
         if any(
-            not _evidence_is_grounded(entry, generated.observed_facts)
+            not _evidence_is_grounded(entry, generated.observed_facts, authorized_evidence_fields)
             for entry in hypothesis.evidence
         ):
-            raise ReportGenerationError("unsupported_hypothesis")
+            raise ReportGenerationError(
+                "unsupported_hypothesis", hypothesis_reason="ungrounded_evidence"
+            )
         hypothesis_ids.add(hypothesis.mitre_id)
 
     cited_ids: set[str] = set()
@@ -513,7 +527,9 @@ def _validate_generated(
 
     for hypothesis in generated.hypotheses:
         if hypothesis.mitre_id not in cited_ids:
-            raise ReportGenerationError("unsupported_hypothesis")
+            raise ReportGenerationError(
+                "unsupported_hypothesis", hypothesis_reason="missing_attack_citation"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -668,6 +684,7 @@ async def generate_report(
     references: Sequence[Reference] = (),
     known_gaps: Iterable[str] = (),
     evidence: EvidenceDecision | None = None,
+    authorized_evidence_fields: Iterable[str] | None = None,
 ) -> schemas.IncidentReport:
     """Generate one structured incident report from an alert and its context.
 
@@ -694,6 +711,10 @@ async def generate_report(
         The existing S3-06 evidence decision, or ``None`` when the caller did
         not assess the retriever's score scale. A non-sufficient decision
         returns a deterministic abstained report without calling the model.
+    authorized_evidence_fields:
+        Trusted exact alert paths allowed as hypothesis evidence. An empty
+        scope authorizes no fields; None allows evidence from any copied
+        observation. The original alert still supplies observations and hashing.
 
     Returns
     -------
@@ -743,6 +764,9 @@ async def generate_report(
         alert=alert,
         permitted=_permitted(normalized_references),
         corpus=corpus,
+        authorized_evidence_fields=(
+            None if authorized_evidence_fields is None else frozenset(authorized_evidence_fields)
+        ),
     )
     return _to_report(
         generated,
@@ -758,6 +782,7 @@ __all__ = [
     "ERROR_MESSAGES",
     "AttackTechnique",
     "CorpusRegistry",
+    "HypothesisRejectionReason",
     "Reference",
     "ReportErrorCode",
     "ReportGenerationError",

@@ -122,6 +122,8 @@ In Compose, the UI calls the API at `API_URL=http://api:8000`; ports are publish
 
 **Windows sans virtualisation.** Si la virtualisation est désactivée dans le BIOS, ni Docker Desktop ni WSL2 ne peuvent fonctionner. Utiliser alors la méthode avec l'environnement virtuel ci-dessus (même code, mêmes ports) ; la preuve que l'image démarre est donnée par le workflow GitHub Actions. Les tests `tests/test_docker_files.py` vérifient les fichiers Docker sans Docker.
 
+Pour le déploiement Docker local avec analyse réelle et llama.cpp, suivre le [guide de déploiement réel](docs/runbooks/real-deployment.md). Il utilise le projet Compose distinct `soc-rag-assistant-real`.
+
 ### Évolutions du contrat de rapport (Report contract changes)
 
 Le contrat `IncidentReport` est défini dans `src/api/schemas.py` et décrit dans [`docs/contracts/triage-api.md`](docs/contracts/triage-api.md). À l'attention de l'équipe data : tout producteur (futur pipeline RAG) et tout consommateur du rapport doit suivre la version courante (**v0.2**). L'historique des versions est à la section 10 du contrat.

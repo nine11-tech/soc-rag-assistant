@@ -234,6 +234,131 @@ def test_usage_may_be_absent() -> None:
     assert result.prompt_tokens is None and result.completion_tokens is None
 
 
+@pytest.mark.parametrize("count", [6143, 6144, 6145])
+def test_native_preflight_context_boundary_and_identical_body(count: int) -> None:
+    posts: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        posts.append(request)
+        if request.url.path.endswith("/input_tokens"):
+            return httpx.Response(200, json={"input_tokens": count})
+        return httpx.Response(
+            200, json=completion(usage={"prompt_tokens": count, "completion_tokens": 40})
+        )
+
+    provider = LlamaCppProvider(
+        SETTINGS, context_tokens=8192, transport=httpx.MockTransport(respond)
+    )
+    if count == 6145:
+        with pytest.raises(ProviderError) as error:
+            generate(provider)
+        assert error.value.code == "context_budget_exceeded"
+        assert len(posts) == 1
+    else:
+        assert generate(provider).prompt_tokens == count
+        assert [request.url.path for request in posts] == [
+            "/v1/chat/completions/input_tokens",
+            "/v1/chat/completions",
+        ]
+        assert posts[0].content == posts[1].content
+    assert all(request.method == "POST" for request in posts)
+    assert posts[0].url.path == "/v1/chat/completions/input_tokens"
+    assert json.loads(posts[0].content)["max_tokens"] == 2048
+
+
+def test_request_byte_limit_precedes_native_token_counting() -> None:
+    def unexpected_request(_: httpx.Request) -> httpx.Response:
+        pytest.fail("oversized request was transmitted")
+
+    provider = LlamaCppProvider(
+        replace(SETTINGS, max_request_bytes=1),
+        context_tokens=8192,
+        transport=httpx.MockTransport(unexpected_request),
+    )
+    with pytest.raises(ProviderError) as error:
+        generate(provider)
+    assert error.value.code == "request_too_large"
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "headers"),
+    [
+        (200, b"{}", {}),
+        (200, b'{"input_tokens":true}', {}),
+        (200, b'{"input_tokens":2.0}', {}),
+        (200, b'{"input_tokens":"2"}', {}),
+        (200, b'{"input_tokens":null}', {}),
+        (200, b'{"input_tokens":0}', {}),
+        (200, b'{"input_tokens":-1}', {}),
+        (200, b'{"input_tokens":1,"input_tokens":2}', {}),
+        (200, b'{"input_tokens":NaN}', {}),
+        (200, b'{"input_tokens":1e999}', {}),
+        (200, b" " * 257, {}),
+        (200, b'{"input_tokens":2}', {"Content-Encoding": "gzip"}),
+        (302, b"", {}),
+        (404, b"", {}),
+        (503, b"", {}),
+    ],
+)
+def test_incompatible_native_count_prevents_generation(
+    status: int, body: bytes, headers: dict[str, str]
+) -> None:
+    paths: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(status, stream=httpx.ByteStream(body), headers=headers)
+
+    provider = LlamaCppProvider(
+        replace(SETTINGS, max_response_bytes=256),
+        context_tokens=8192,
+        transport=httpx.MockTransport(respond),
+    )
+    with pytest.raises(ProviderError) as error:
+        generate(provider)
+    assert error.value.code == "preflight_unavailable"
+    assert paths == ["/v1/chat/completions/input_tokens"]
+
+
+def test_preflight_and_generation_share_one_deadline() -> None:
+    paths: list[str] = []
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        await asyncio.sleep(0.16)
+        if request.url.path.endswith("/input_tokens"):
+            return httpx.Response(200, json={"input_tokens": 80})
+        return httpx.Response(200, json=completion())
+
+    provider = LlamaCppProvider(
+        replace(SETTINGS, timeout_seconds=0.25),
+        context_tokens=8192,
+        transport=httpx.MockTransport(respond),
+    )
+    with pytest.raises(ProviderError) as error:
+        generate(provider)
+    assert error.value.code == "timeout"
+    assert paths == ["/v1/chat/completions/input_tokens", "/v1/chat/completions"]
+
+
+@pytest.mark.parametrize("usage", [None, {"prompt_tokens": 81, "completion_tokens": 40}])
+def test_preflight_requires_matching_completion_usage(usage: dict[str, int] | None) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/input_tokens"):
+            return httpx.Response(200, json={"input_tokens": 80})
+        result = completion(usage=usage)
+        if usage is None:
+            del result["usage"]
+        return httpx.Response(200, json=result)
+
+    provider = LlamaCppProvider(
+        SETTINGS, context_tokens=8192, transport=httpx.MockTransport(respond)
+    )
+    with pytest.raises(ProviderError) as error:
+        generate(provider)
+    assert error.value.code == "invalid_output"
+
+
 def test_existing_report_contract_including_datetime_is_supported() -> None:
     # This tests shape compatibility, not the truth of a generated report.
     report = FakePipeline().analyze({}, "both", "json")

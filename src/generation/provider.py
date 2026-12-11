@@ -45,6 +45,8 @@ ERROR_MESSAGES = {
     "invalid_response": "The local LLM returned an invalid completion envelope.",
     "output_truncated": "The local LLM stopped at its output limit.",
     "invalid_output": "The local LLM output does not satisfy the requested schema.",
+    "context_budget_exceeded": "The generation request exceeds the model context budget.",
+    "preflight_unavailable": "The local LLM token-count service is unavailable or incompatible.",
 }
 ErrorCode = Literal[
     "configuration_error",
@@ -58,6 +60,8 @@ ErrorCode = Literal[
     "invalid_response",
     "output_truncated",
     "invalid_output",
+    "context_budget_exceeded",
+    "preflight_unavailable",
 ]
 
 
@@ -161,6 +165,13 @@ class GenerationResult(Generic[OutputT]):
     completion_tokens: int | None
 
 
+@dataclass
+class GenerationExecution:
+    """Per-call state that remains visible to the caller during cancellation."""
+
+    generation_may_have_been_sent: bool = False
+
+
 class LLMProvider(Protocol):
     async def generate(
         self, *, system_prompt: str, data: Mapping[str, Any], output_model: type[OutputT]
@@ -245,87 +256,147 @@ def _check_local_refs(value: Any) -> None:
             _check_local_refs(item)
 
 
+def _prepare_request(
+    settings: ProviderSettings,
+    system_prompt: str,
+    data: Mapping[str, Any],
+    output_model: type[BaseModel],
+) -> tuple[bytes, dict[str, Any]]:
+    try:
+        if not system_prompt.strip():
+            raise ValueError("Empty trusted prompt")
+        schema = output_model.model_json_schema()
+        _check_local_refs(schema)
+        Draft202012Validator.check_schema(schema)
+        request = {
+            "model": settings.model,
+            "messages": [
+                {"role": "system", "content": f"{DATA_POLICY}\n\n{system_prompt}"},
+                {"role": "user", "content": json.dumps(dict(data), allow_nan=False)},
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "structured_output", "strict": True, "schema": schema},
+            },
+            "stream": False,
+            "n": 1,
+            "max_tokens": settings.max_output_tokens,
+            "temperature": settings.temperature,
+            "seed": settings.seed,
+            "cache_prompt": False,
+        }
+        body = json.dumps(request, allow_nan=False).encode("utf-8")
+    except (ValueError, TypeError, RecursionError, SchemaError):
+        raise ProviderError("invalid_request") from None
+    if len(body) > settings.max_request_bytes:
+        raise ProviderError("request_too_large")
+    return body, schema
+
+
+async def _post_response(
+    client: httpx.AsyncClient, settings: ProviderSettings, path: str, body: bytes
+) -> bytearray:
+    async with client.stream(
+        "POST",
+        f"{settings.base_url}{path}",
+        content=body,
+        headers={"Content-Type": "application/json", "Accept-Encoding": "identity"},
+    ) as response:
+        if response.status_code >= 500 or response.status_code == 429:
+            raise ProviderError("unavailable")
+        if response.status_code != 200:
+            raise ProviderError("request_rejected")
+        # Check the encoding before HTTPX can decompress the body.
+        if response.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
+            raise ProviderError("invalid_response")
+        raw = bytearray()
+        async for chunk in response.aiter_bytes():
+            if len(raw) + len(chunk) > settings.max_response_bytes:
+                raise ProviderError("response_too_large")
+            raw.extend(chunk)
+    return raw
+
+
+async def _count_input_tokens(
+    client: httpx.AsyncClient, settings: ProviderSettings, body: bytes
+) -> int:
+    try:
+        raw = await _post_response(client, settings, "/chat/completions/input_tokens", body)
+        payload = read_strict_json(bytes(raw))
+        count = payload.get("input_tokens") if isinstance(payload, dict) else None
+        if type(count) is not int or count <= 0:
+            raise ValueError("Invalid token count")
+        return count
+    except httpx.TimeoutException:
+        raise
+    except (ProviderError, httpx.HTTPError, ValueError, RecursionError):
+        raise ProviderError("preflight_unavailable") from None
+
+
+class _TokenProbeOutput(BaseModel):
+    ready: bool
+
+
+async def probe_input_tokens(client: httpx.AsyncClient, settings: ProviderSettings) -> int:
+    """Check the native token-count capability with a trusted synthetic request."""
+    body, _ = _prepare_request(
+        settings, "Return a JSON readiness flag.", {"synthetic": True}, _TokenProbeOutput
+    )
+    return await _count_input_tokens(client, settings, body)
+
+
 class LlamaCppProvider:
-    """One async request per generation; no import-time or constructor I/O."""
+    """Keyless generation with optional native context preflight."""
 
     def __init__(
-        self, settings: ProviderSettings, *, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        settings: ProviderSettings,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        context_tokens: int | None = None,
     ) -> None:
-        if settings.provider != "llama_cpp":
+        if settings.provider != "llama_cpp" or (
+            context_tokens is not None
+            and (type(context_tokens) is not int or context_tokens <= settings.max_output_tokens)
+        ):
             raise ProviderError("configuration_error")
         self.settings = settings
         self._transport = transport
+        self._context_tokens = context_tokens
 
     async def generate(
-        self, *, system_prompt: str, data: Mapping[str, Any], output_model: type[OutputT]
+        self,
+        *,
+        system_prompt: str,
+        data: Mapping[str, Any],
+        output_model: type[OutputT],
+        execution: GenerationExecution | None = None,
     ) -> GenerationResult[OutputT]:
         started = monotonic()
-        try:
-            if not system_prompt.strip():
-                raise ValueError("Empty trusted prompt")
-            schema = output_model.model_json_schema()
-            _check_local_refs(schema)
-            Draft202012Validator.check_schema(schema)
-            request = {
-                "model": self.settings.model,
-                "messages": [
-                    {"role": "system", "content": f"{DATA_POLICY}\n\n{system_prompt}"},
-                    {"role": "user", "content": json.dumps(dict(data), allow_nan=False)},
-                ],
-                "response_format": {
-                    "type": "json_schema",
-                    "json_schema": {"name": "structured_output", "strict": True, "schema": schema},
-                },
-                "stream": False,
-                "n": 1,
-                "max_tokens": self.settings.max_output_tokens,
-                "temperature": self.settings.temperature,
-                "seed": self.settings.seed,
-                "cache_prompt": False,
-            }
-            body = json.dumps(request, allow_nan=False).encode("utf-8")
-        except (ValueError, TypeError, RecursionError, SchemaError):
-            raise ProviderError("invalid_request") from None
-        if len(body) > self.settings.max_request_bytes:
-            raise ProviderError("request_too_large")
+        body, schema = _prepare_request(self.settings, system_prompt, data, output_model)
+        input_tokens = None
 
         try:
-            # asyncio.timeout bounds the entire exchange, including a slow trickle
-            # of chunks. HTTPX's own timeout bounds individual socket operations.
-            async with asyncio.timeout(self.settings.timeout_seconds):
-                async with (
-                    httpx.AsyncClient(
-                        transport=self._transport,
-                        trust_env=False,
-                        follow_redirects=False,
-                        timeout=httpx.Timeout(self.settings.timeout_seconds, connect=5.0),
-                    ) as client,
-                    client.stream(
-                        "POST",
-                        f"{self.settings.base_url}/chat/completions",
-                        content=body,
-                        headers={
-                            "Content-Type": "application/json",
-                            "Accept-Encoding": "identity",
-                        },
-                    ) as response,
-                ):
-                    if response.status_code >= 500 or response.status_code == 429:
-                        raise ProviderError("unavailable")
-                    if response.status_code != 200:
-                        raise ProviderError("request_rejected")
-                    # Reject compression before iterating: aiter_bytes decodes
-                    # chunks before our byte limit can inspect their size.
-                    if (
-                        response.headers.get("Content-Encoding", "identity").strip().lower()
-                        != "identity"
-                    ):
-                        raise ProviderError("invalid_response")
-                    raw = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        if len(raw) + len(chunk) > self.settings.max_response_bytes:
-                            raise ProviderError("response_too_large")
-                        raw.extend(chunk)
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + self.settings.timeout_seconds
+            async with (
+                asyncio.timeout_at(deadline),
+                httpx.AsyncClient(
+                    transport=self._transport,
+                    trust_env=False,
+                    follow_redirects=False,
+                    timeout=httpx.Timeout(self.settings.timeout_seconds, connect=5.0),
+                ) as client,
+            ):
+                if self._context_tokens is not None:
+                    input_tokens = await _count_input_tokens(client, self.settings, body)
+                    if loop.time() >= deadline:
+                        raise TimeoutError
+                    if input_tokens + self.settings.max_output_tokens > self._context_tokens:
+                        raise ProviderError("context_budget_exceeded")
+                if execution is not None:
+                    execution.generation_may_have_been_sent = True
+                raw = await _post_response(client, self.settings, "/chat/completions", body)
         except (TimeoutError, httpx.TimeoutException):
             raise ProviderError("timeout") from None
         except httpx.HTTPError:
@@ -345,6 +416,10 @@ class LlamaCppProvider:
             or choice.message.refusal
             or choice.message.tool_calls
             or not choice.message.content
+        ):
+            raise ProviderError("invalid_output")
+        if input_tokens is not None and (
+            completion.usage is None or completion.usage.prompt_tokens != input_tokens
         ):
             raise ProviderError("invalid_output")
         try:

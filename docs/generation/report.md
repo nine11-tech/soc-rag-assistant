@@ -259,7 +259,7 @@ The model never supplies these fields; the generator adds them:
 | `created_at` | timezone-aware UTC timestamp |
 | `input_hash` | `api.pipeline.hash_alert` (sorted keys, compact JSON, UTF-8, SHA-256) |
 | `pipeline_version.model` | actual `GenerationResult.model` from the provider, or `none-deterministic` |
-| `pipeline_version.prompt_version` | S4-02 `PROMPT_VERSION` (`0.3.4`) |
+| `pipeline_version.prompt_version` | S4-02 `PROMPT_VERSION` (`0.3.6`) |
 | `pipeline_version.corpus_version` | caller-supplied `CorpusRegistry.version` |
 
 The alert and reference mappings are not mutated.
