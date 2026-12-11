@@ -1,0 +1,23 @@
+{
+  "status": "mechanical pass; actual FR/EN SOC review pending",
+  "generation_seconds": 29.749935492000077,
+  "native_count_posts": 1,
+  "native_completion_posts": 1,
+  "api_posts": 0,
+  "usage": {
+    "completion_tokens": 92,
+    "prompt_tokens": 800,
+    "total_tokens": 892,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    }
+  },
+  "input_hash": "c4b82ea9854976e1bbf3b4890847c7115a524f096b29c1fbdaa289e843e8bef7",
+  "report_id": "1588854f-f0d2-4fb4-a5cc-e6f46f24f8cb",
+  "abstained": false,
+  "hypotheses": [
+    "T1218.011",
+    "T1003.001"
+  ],
+  "provenance_findings": []
+}

@@ -1,5 +1,11 @@
 # LSASS access-only claim boundary — proposed correction
 
+The original compact-0.6.3 generation component described below was approved and
+merged in PR #117. The current [compact-0.6.4 Rundll32 follow-up](rundll32-access-grounding.md)
+preserves these LSASS identity/read boundaries and proposes a technique-specific
+source/trace policy and narrative. That follow-up and actual output require their
+own review; the historical test counts below concern the preceding correction.
+
 The access-plan implementation from PR #116 is merged. This identity follow-up
 starts from dev `da38eb3` and records `compact-0.6.3`. It changes the generation
 library only. The S4-07 branch, API schemas, timeout/admission/runtime controls,
