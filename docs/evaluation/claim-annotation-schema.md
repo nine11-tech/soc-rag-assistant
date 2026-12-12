@@ -70,12 +70,21 @@ The header is in `docs/evaluation/claim-annotations.template.csv`. List cells us
   CSV value must equal both.
 - **Report.** `report_path` must be inside `reports/evaluation-runs/<run_id>/`, named for the case
   (a `<case_id>/` directory or a `<case_id>.*` file). It must be listed with `report_sha256` in the
-  run receipt `reports/evaluation-runs/<run_id>/SHA256SUMS` (`<sha256>  <path relative to the run
-  directory>`), and the file must hash to that digest. The receipt format is proposed here until
-  S5-01 fixes the run layout.
-- **Hash policy.** Text files are hashed after CRLF -> LF normalization, the rule used by
-  `reports/eval-manifest.yml`, so a Windows checkout gives the same digest. `--hash exact` hashes
-  the raw bytes instead.
+  run receipt (`<sha256>  <path relative to the run directory>`), and the exact bytes of the file
+  must hash to that digest.
+- **Two digest rules, kept apart** (as in PR #134):
+  - *Benchmark inputs* (alert files) are repository files. They are hashed after CRLF -> LF
+    normalization, so a Windows checkout gives the gold digest. On current `dev`, the 20 gold
+    `alert_sha256` values match their alert files under this rule. `--input-hash exact` disables
+    the normalization.
+  - *Run artifacts* (reports) keep exact-byte identity: `report_sha256` and the receipt are always
+    compared with the raw bytes, never normalized. A report that differs only by line endings is a
+    different artifact. Checkouts must therefore keep run files byte for byte (for example
+    `reports/evaluation-runs/** -text` in `.gitattributes`; to be set with the S5-01 run).
+- **Receipt (provisional).** The receipt file name defaults to `SHA256SUMS` and is set with
+  `--receipt`. Compatibility with S5-01 is not claimed: once the frozen run exists, the checker
+  must be pointed at its actual receipt, and its digests must be exact-byte digests of the
+  artifacts. If S5-01 chooses another receipt format, the reader is changed, not the rule.
 - **Claim pointer.** `claim_pointer` is an RFC 6901 pointer that must resolve in the report JSON.
   The normalized `claim_text` (Unicode NFKC, case and spaces ignored) must appear in one text value
   under that pointer. A claim split out of a longer sentence is a substring of it; `...` marks
@@ -96,24 +105,63 @@ case-by-case comparison (proposed by Khalid and Anass).
 
 Until that decision, a report that names a successor is recorded as
 `mitre_comparison = successor_candidate`. This is a pointer for the reviewers, not a match:
-each reviewer judges whether the observed behavior supports the technique and writes why. The
-checker accepts `successor_candidate` only for the two v20.0 revoked-by links above. If
+each reviewer judges whether the observed behavior supports the technique and writes why. If
 `gold-v2` is approved, the file is checked with `--gold data/benchmark/gold-v2.jsonl` and those
 IDs become `exact`.
+
+## MITRE comparison and the frozen corpus
+
+| Value | Rule checked with `--attack-stix` |
+| --- | --- |
+| `exact` | The ID is in the gold record (a legacy gold ID may be revoked) |
+| `successor_candidate` | Active in the corpus and a `revoked-by` successor of a gold ID |
+| `not_in_gold` | Active in the corpus (exists, not revoked, not deprecated) and absent from gold |
+| `invalid_id` | Malformed, unknown, revoked or deprecated in the corpus |
+
+`--attack-stix` takes the ATT&CK Enterprise v20.0 STIX bundle fetched by the data pipeline
+(`data/sources/mitre_attack/v20.0/manifest.yml`). Its exact SHA-256 must be the pinned
+`2339a3c3…4278`, otherwise the checker stops. The `revoked-by` links are read from the bundle.
+Without the bundle, `successor_candidate`, `not_in_gold` and `invalid_id` are only checked for form
+and reported as pending corpus validation; `--final` then fails. A syntactically valid but unknown
+ID such as `T9999` is therefore never accepted as `not_in_gold` in a final check.
 
 ## Open decisions (to record before scoring)
 
 - Claim denominator: whether recommendations and abstention sentences count as claims.
-- Abstentions, failed cases and errors: counted or excluded, and how.
+- Abstentions, failed cases and errors: counted or excluded in the scores, and how. The outcome
+  file below only records them.
 - Legacy ID policy above.
+
+## Case outcomes (`reports/claim-annotation-cases.csv`)
+
+Columns: `run_id,case_id,outcome,output_path,note`. Each of the 20 cases is declared once:
+
+| Outcome | Meaning | Rule |
+| --- | --- | --- |
+| `annotated` | The run produced a report and its claims are in the claim file | At least one claim |
+| `failed` | The run produced no usable report (error, timeout, invalid output) | No claim; `output_path` is the run's record of the failure |
+| `missing` | The run has no output at all for the case | No claim; `note` says why |
+
+A failed or missing output is declared here. No claim is invented for it, and the checker refuses a
+claim for a case declared `failed` or `missing`.
 
 ## Commands
 
 ```bash
-python scripts/check_claim_annotations.py
-python scripts/check_claim_annotations.py --final
+python scripts/check_claim_annotations.py --attack-stix <path to enterprise-attack-20.0.json>
+python scripts/check_claim_annotations.py --final --attack-stix <path to enterprise-attack-20.0.json>
 ```
 
-The first command checks structure and the traceability rules above, plus labels, two distinct
-reviewers, agreement and status. `--final` also requires claims for all 20
-cases and no disputed claim. A passing check does not mean the labels are right or approved.
+The first command checks structure, the traceability rules above, MITRE categories, labels, two
+distinct reviewer names, agreement and status. `--final` also requires the frozen corpus, a
+consistent outcome file for all 20 cases and no disputed claim.
+
+## What the checker cannot establish
+
+- **Complete claim extraction.** It checks the claims that are listed. It cannot tell whether every
+  claim of a report was extracted. Completeness is checked by the second reviewer, who reads the
+  whole report.
+- **Independent review.** It checks that two different names gave labels, not that the two
+  reviewers worked without seeing each other's labels. Independence is a process rule: B labels
+  from the claim list without A's labels and rationales, and the order of work is recorded.
+- **Correct labels.** A passing check does not mean the labels are right or approved.

@@ -1,9 +1,10 @@
 """S5-02 claim annotation checker (scripts/check_claim_annotations.py).
 
 Synthetic fixtures only: two benchmark cases with real alert files, a gold file whose
-digests are computed from those files, and a run directory with reports and a SHA256SUMS
-receipt. Every pointer used by a valid row resolves. No label here is an official
-annotation.
+digests are computed from those files (LF rule), a run directory with reports and a receipt
+of their exact bytes, a tiny synthetic ATT&CK STIX bundle and a case outcome file. Every
+pointer used by a valid row resolves. No label here is an official annotation, and the STIX
+bundle is not the real ATT&CK release.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ ALERTS = {
     ],
 }
 # Hypotheses of the BM-017 report, one per technique the tests use.
-MAPPINGS = ["T1070.001", "T1685", "T1685.005", "T1003.001", "T1562", "T9999.999x"]
+MAPPINGS = ["T1070.001", "T1685", "T1685.005", "T1003.001", "T1562", "T9999.999x", "T9999", "T1999"]
 REPORTS = {
     "BM-001": {
         "observed_facts": [
@@ -90,6 +91,46 @@ def lf_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def exact_sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# Synthetic STIX: status of each technique and the revoked-by links of ATT&CK v20.0.
+STIX_TECHNIQUES = {
+    "T1059.001": {},
+    "T1003.001": {},
+    "T1685": {},
+    "T1685.005": {},
+    "T1562": {"revoked": True},
+    "T1070.001": {"revoked": True},
+    "T1999": {"x_mitre_deprecated": True},
+}
+STIX_REVOKED_BY = [("T1562", "T1685"), ("T1070.001", "T1685.005")]
+
+
+def write_stix(path: Path) -> str:
+    objects: list[dict[str, Any]] = [
+        {
+            "type": "attack-pattern",
+            "id": f"attack-pattern--{technique}",
+            "external_references": [{"source_name": "mitre-attack", "external_id": technique}],
+            **flags,
+        }
+        for technique, flags in STIX_TECHNIQUES.items()
+    ]
+    objects += [
+        {
+            "type": "relationship",
+            "relationship_type": "revoked-by",
+            "source_ref": f"attack-pattern--{old}",
+            "target_ref": f"attack-pattern--{new}",
+        }
+        for old, new in STIX_REVOKED_BY
+    ]
+    path.write_text(json.dumps({"type": "bundle", "objects": objects}), encoding="utf-8")
+    return exact_sha(path)
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     bench = tmp_path / "data/benchmark"
@@ -112,7 +153,7 @@ def repo(tmp_path: Path) -> Path:
         report_path = run / case / "report.json"
         report_path.parent.mkdir(parents=True)
         report_path.write_text(json.dumps(REPORTS[case], indent=2) + "\n", encoding="utf-8")
-        sums.append(f"{lf_sha(report_path)}  {case}/report.json")
+        sums.append(f"{exact_sha(report_path)}  {case}/report.json")
     (run / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
     gold = "\n".join(json.dumps(record) for record in records) + "\n"
     (bench / "gold-v1.jsonl").write_text(gold, encoding="utf-8")
@@ -139,7 +180,7 @@ def row(repo: Path, **changes: str) -> dict[str, str]:
         "case_id": case,
         "alert_sha256": gold_sha(repo, known),
         "report_path": report,
-        "report_sha256": lf_sha(repo / report),
+        "report_sha256": exact_sha(repo / report),
         "claim_id": "C1",
         "claim_pointer": "/observed_facts/0/text/en",
         "claim_text": "The command line contains -EncodedCommand",
@@ -165,20 +206,31 @@ def row(repo: Path, **changes: str) -> dict[str, str]:
     return base
 
 
-def context(repo: Path, hash_mode: str = "lf") -> Any:
+def corpus(repo: Path) -> Any:
+    path = repo / "attack-synthetic.json"
+    return checker.load_corpus(path, write_stix(path))
+
+
+def context(repo: Path, input_hash: str = "lf", with_corpus: bool = False) -> Any:
     bench = repo / "data/benchmark"
     return checker.Context(
         root=repo,
         gold=checker.load_gold(bench / "gold-v1.jsonl"),
         manifest=checker.load_manifest(bench / "manifest.csv"),
-        hash_mode=hash_mode,
+        input_hash=input_hash,
+        corpus=corpus(repo) if with_corpus else None,
     )
 
 
 def errors(
-    repo: Path, rows: list[dict[str, str]], hash_mode: str = "lf", **options: Any
+    repo: Path,
+    rows: list[dict[str, str]],
+    input_hash: str = "lf",
+    with_corpus: bool = False,
+    **options: Any,
 ) -> list[str]:
-    return list(checker.check_rows(rows, context(repo, hash_mode), **options).errors)
+    ctx = context(repo, input_hash, with_corpus)
+    return list(checker.check_rows(rows, ctx, **options).errors)
 
 
 def assert_error(found: list[str], message: str) -> None:
@@ -294,7 +346,7 @@ def test_untraceable_claims_are_refused(repo: Path, changes: dict[str, str], mes
 def test_unreadable_report_json_is_refused(repo: Path) -> None:
     report = repo / RUN / "BM-001/report.json"
     report.write_text("{not json", encoding="utf-8")
-    digest = lf_sha(report)
+    digest = exact_sha(report)
     (repo / RUN / "SHA256SUMS").write_text(f"{digest}  BM-001/report.json\n", encoding="utf-8")
     assert_error(errors(repo, [row(repo, report_sha256=digest)]), "not readable JSON")
 
@@ -322,7 +374,7 @@ def test_crlf_checkout_follows_the_hash_policy(repo: Path) -> None:
     alert = repo / "data/benchmark/alerts/BM-001.json"
     alert.write_bytes(alert.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     assert errors(repo, [row(repo)]) == []
-    assert_error(errors(repo, [row(repo)], hash_mode="exact"), "does not hash")
+    assert_error(errors(repo, [row(repo)], input_hash="exact"), "does not hash")
 
 
 @pytest.mark.parametrize(
@@ -355,7 +407,31 @@ def test_edited_report_is_refused(repo: Path) -> None:
     report.write_text(
         report.read_text(encoding="utf-8").replace("-NoProfile", "-NoP"), encoding="utf-8"
     )
-    assert_error(errors(repo, [claim]), "does not match the report bytes")
+    assert_error(errors(repo, [claim]), "does not match the exact report bytes")
+
+
+def test_report_identity_is_exact_bytes(repo: Path) -> None:
+    """Run artifacts keep exact-byte identity: a report that differs only by line endings is
+    a different artifact, even though benchmark inputs are compared after LF normalization."""
+    report = repo / RUN / "BM-001/report.json"
+    lf = json.dumps(REPORTS["BM-001"], indent=2).encode("utf-8") + b"\n"
+    report.write_bytes(lf.replace(b"\n", b"\r\n"))
+    crlf_digest = hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()
+    lf_digest = hashlib.sha256(lf).hexdigest()
+    receipt = repo / RUN / "SHA256SUMS"
+    receipt.write_bytes(f"{crlf_digest}  BM-001/report.json\n".encode())
+    assert errors(repo, [row(repo, report_sha256=crlf_digest)]) == []
+    assert_error(errors(repo, [row(repo, report_sha256=lf_digest)]), "not listed")
+    receipt.write_bytes(f"{lf_digest}  BM-001/report.json\n".encode())
+    found = errors(repo, [row(repo, report_sha256=lf_digest)])
+    assert_error(found, "does not match the exact report bytes")
+
+
+def test_receipt_name_is_configurable(repo: Path) -> None:
+    (repo / RUN / "SHA256SUMS").rename(repo / RUN / "receipt.sha256")
+    ctx = context(repo)
+    ctx.receipt_name = "receipt.sha256"
+    assert checker.check_rows([row(repo)], ctx).errors == []
 
 
 # --- structure, review and MITRE rules --------------------------------------------------
@@ -411,7 +487,7 @@ def test_successor_is_a_candidate_not_a_match(repo: Path) -> None:
     assert errors(repo, [mapping(repo, "T1685", "successor_candidate")]) == []
     assert errors(repo, [mapping(repo, "T1685.005", "successor_candidate")]) == []
     found = errors(repo, [mapping(repo, "T1003.001", "successor_candidate")])
-    assert_error(found, "not a v20.0 successor")
+    assert_error(found, "not a revoked-by successor")
 
 
 def test_mitre_comparison_rules(repo: Path) -> None:
@@ -436,8 +512,106 @@ def test_reported_mitre_must_be_at_the_pointer(repo: Path) -> None:
     assert_error(errors(repo, [empty]), "exactly one")
 
 
-def test_final_mode_requires_all_twenty_cases(repo: Path) -> None:
-    assert_error(errors(repo, [row(repo)], final=True), "BM-020")
+# --- frozen ATT&CK corpus -------------------------------------------------------------
+
+
+def test_corpus_validation_is_pending_without_the_bundle(repo: Path) -> None:
+    result = checker.check_rows([mapping(repo, "T9999", "not_in_gold")], context(repo))
+    assert result.errors == []
+    assert result.corpus_pending == 1
+
+
+@pytest.mark.parametrize(
+    ("reported", "comparison", "message"),
+    [
+        ("T9999", "not_in_gold", "T9999 is unknown in the frozen corpus"),
+        ("T1999", "not_in_gold", "T1999 is deprecated in the frozen corpus"),
+        ("T1003.001", "invalid_id", "active in the frozen corpus"),
+        ("T1003.001", "successor_candidate", "not a revoked-by successor"),
+    ],
+)
+def test_corpus_rejects_wrong_categories(
+    repo: Path, reported: str, comparison: str, message: str
+) -> None:
+    found = errors(repo, [mapping(repo, reported, comparison)], with_corpus=True)
+    assert_error(found, message)
+
+
+@pytest.mark.parametrize(
+    ("reported", "comparison"),
+    [
+        ("T1003.001", "not_in_gold"),
+        ("T1685", "successor_candidate"),
+        ("T1685.005", "successor_candidate"),
+        ("T9999", "invalid_id"),
+        ("T1999", "invalid_id"),
+        ("T9999.999x", "invalid_id"),
+        ("T1070.001", "exact"),
+    ],
+)
+def test_corpus_accepts_right_categories(repo: Path, reported: str, comparison: str) -> None:
+    assert errors(repo, [mapping(repo, reported, comparison)], with_corpus=True) == []
+
+
+def test_corpus_bundle_must_be_the_pinned_one(repo: Path) -> None:
+    path = repo / "attack-synthetic.json"
+    write_stix(path)
+    with pytest.raises(ValueError, match="expected"):
+        checker.load_corpus(path)
+
+
+# --- --final: outcomes of all 20 cases, corpus, no dispute -----------------------------
+
+
+def outcomes(repo: Path, **changes: dict[str, str]) -> list[dict[str, str]]:
+    failure = repo / RUN / "BM-005/error.json"
+    failure.parent.mkdir(parents=True, exist_ok=True)
+    failure.write_text('{"error": "synthetic timeout"}', encoding="utf-8")
+    items = []
+    for case in checker.ALL_CASES:
+        item = {"run_id": "run-test", "case_id": case, "output_path": "", "note": ""}
+        if case == "BM-001":
+            item["outcome"] = "annotated"
+        elif case == "BM-005":
+            item.update(outcome="failed", output_path=f"{RUN}/BM-005/error.json")
+        else:
+            item.update(outcome="missing", note="Synthetic: no output in the test run.")
+        item.update(changes.get(case, {}))
+        items.append(item)
+    return items
+
+
+def final_errors(repo: Path, items: list[dict[str, str]] | None) -> list[str]:
+    return errors(repo, [row(repo)], with_corpus=True, final=True, outcomes=items)
+
+
+def test_final_accepts_declared_failed_and_missing_cases(repo: Path) -> None:
+    assert final_errors(repo, outcomes(repo)) == []
+
+
+def test_final_needs_outcomes_and_corpus(repo: Path) -> None:
+    assert_error(final_errors(repo, None), "--outcomes")
+    found = errors(repo, [row(repo)], final=True, outcomes=outcomes(repo))
+    assert_error(found, "--attack-stix")
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"BM-002": {"outcome": "annotated"}}, "BM-002 is annotated but has no claim"),
+        ({"BM-001": {"outcome": "missing", "note": "x"}}, "BM-001 is missing but has claims"),
+        ({"BM-005": {"output_path": ""}}, "failed case needs output_path"),
+        ({"BM-005": {"output_path": "data/benchmark/manifest.csv"}}, "failed case needs"),
+        ({"BM-006": {"note": ""}}, "missing case needs a note"),
+        ({"BM-007": {"outcome": "skipped"}}, "outcome must be one of"),
+        ({"BM-008": {"run_id": "run-other"}}, "run_id must be"),
+        ({"BM-009": {"case_id": "BM-001"}}, "BM-009 must be declared exactly once"),
+    ],
+)
+def test_final_rejects_inconsistent_outcomes(
+    repo: Path, changes: dict[str, dict[str, str]], message: str
+) -> None:
+    assert_error(final_errors(repo, outcomes(repo, **changes)), message)
 
 
 # --- pointer helper (RFC 6901) ---------------------------------------------------------
@@ -467,6 +641,14 @@ def test_command_line(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert checker.main(["--root", str(repo)]) == 0
     assert "1 claims, 1 cases" in capsys.readouterr().out
     assert checker.main(["--root", str(repo), "--final"]) == 1
+    stix = repo / "attack-synthetic.json"
+    digest = write_stix(stix)
+    items = outcomes(repo)
+    write_csv(repo / "reports/claim-annotation-cases.csv", checker.OUTCOME_COLUMNS, items)
+    final = ["--root", str(repo), "--final", "--attack-stix", str(stix), "--attack-sha256", digest]
+    assert checker.main(final) == 0
+    assert checker.main(["--root", str(repo), "--attack-stix", str(stix)]) == 1
+    assert "expected 2339a3c3" in capsys.readouterr().out
     write_csv(target, checker.COLUMNS, [row(repo, claim_pointer="/does/not/exist")])
     assert checker.main(["--root", str(repo)]) == 1
     assert "does not resolve" in capsys.readouterr().out
