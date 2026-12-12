@@ -13,10 +13,11 @@ Two digest rules are kept apart. Benchmark inputs are repository files: they are
 CRLF -> LF normalization (--input-hash exact to disable). Run artifacts (reports) are hashed on
 their exact bytes, always. The receipt file name is set with --receipt until S5-01 fixes it.
 
-MITRE IDs are checked against the frozen ATT&CK STIX bundle given with --attack-stix (its
-SHA-256 must be the pinned one). Without it, corpus checks are reported as pending and --final
-fails. --final also needs the case outcome file (--outcomes), where failed or missing outputs
-are declared instead of being given invented claims.
+MITRE IDs are checked against the frozen ATT&CK STIX bundle given with --attack-stix. Its
+SHA-256 must equal PINNED_ATTACK_SHA256 (no command-line override); the digest is printed so it
+can be recorded against the frozen run manifest. Without the bundle, corpus checks are
+reported as pending and --final fails. --final also needs the case outcome file (--outcomes),
+where failed or missing outputs are declared instead of being given invented claims.
 
 The checker cannot prove that every claim of a report was extracted, nor that the two reviewers
 worked independently: those stay review-process duties.
@@ -92,7 +93,7 @@ KINDS = (
     "abstention",
 )
 STATUSES = ("agreed", "disputed", "adjudicated")
-COMPARISONS = ("exact", "successor_candidate", "not_in_gold", "invalid_id")
+COMPARISONS = ("exact", "exact_inactive", "successor_candidate", "not_in_gold", "invalid_id")
 # Labels that rest on evidence and must point to it.
 NEEDS_EVIDENCE = ("supported", "contradictory")
 # revoked-by links in the pinned ATT&CK Enterprise v20.0 release (data/manifest.yml).
@@ -215,6 +216,7 @@ class Corpus:
 
     status: dict[str, str]
     revoked_by: dict[str, set[str]]
+    sha256: str = ""
 
     def active(self, technique: str) -> bool:
         return self.status.get(technique) == "active"
@@ -256,7 +258,7 @@ def load_corpus(path: Path, expected_sha256: str = PINNED_ATTACK_SHA256) -> Corp
             )
             if old and new:
                 revoked_by.setdefault(old, set()).add(new)
-    return Corpus(status=status, revoked_by=revoked_by)
+    return Corpus(status=status, revoked_by=revoked_by, sha256=digest)
 
 
 def load_gold(path: Path) -> dict[str, dict[str, object]]:
@@ -278,10 +280,14 @@ def gold_mitre(record: dict[str, object]) -> list[str]:
 def check_mitre(
     row: dict[str, str], line: int, gold_ids: list[str], corpus: Corpus | None, report: Report
 ) -> None:
-    """exact: in the gold record. successor_candidate: an active revoked-by successor of a gold
-    ID. not_in_gold: an active technique of the frozen corpus, absent from gold. invalid_id:
-    malformed, unknown, revoked or deprecated in the frozen corpus. Without a corpus, the last
-    three are only checked for form and counted as pending corpus validation."""
+    """Gold membership and current-corpus validity are separate facts.
+
+    exact: in the gold record and active in the frozen corpus. exact_inactive: in the gold
+    record (kept traceable, e.g. a legacy gold label) but unknown, revoked or deprecated in the
+    frozen corpus, so the emitted ID is not valid. successor_candidate: an active revoked-by
+    successor of a gold ID. not_in_gold: active and absent from gold. invalid_id: absent from
+    gold and malformed, unknown, revoked or deprecated. Without a corpus, only gold membership
+    and form are checked and the corpus part is counted as pending."""
     reported = split_list(row["reported_mitre"])
     listed_gold = split_list(row["gold_mitre"])
     comparison = row["mitre_comparison"]
@@ -299,7 +305,11 @@ def check_mitre(
     for technique in reported:
         state = corpus.status.get(technique, "unknown") if corpus else None
         if comparison == "invalid_id":
-            if corpus is None:
+            if technique in gold_ids:
+                report.error(
+                    line, f"{technique} is in the gold record; use exact or exact_inactive"
+                )
+            elif corpus is None:
                 report.corpus_pending += 1
             elif state == "active":
                 report.error(line, f"{technique} is active in the frozen corpus, not invalid_id")
@@ -307,12 +317,22 @@ def check_mitre(
         if not MITRE.match(technique):
             report.error(line, f"reported_mitre {technique!r} is not an ATT&CK ID")
             continue
-        if comparison == "exact":
+        if comparison in ("exact", "exact_inactive"):
             if technique not in gold_ids:
-                report.error(line, f"{technique} is marked exact but is not in the gold record")
+                report.error(
+                    line, f"{technique} is marked {comparison} but is not in the gold record"
+                )
+            elif corpus is None:
+                report.corpus_pending += 1
+            elif comparison == "exact" and state != "active":
+                report.error(
+                    line, f"{technique} is {state} in the frozen corpus; use exact_inactive"
+                )
+            elif comparison == "exact_inactive" and state == "active":
+                report.error(line, f"{technique} is active in the frozen corpus; use exact")
             continue
         if comparison == "not_in_gold" and technique in gold_ids:
-            report.error(line, f"{technique} is in the gold record; use exact")
+            report.error(line, f"{technique} is in the gold record; use exact or exact_inactive")
             continue
         if corpus is None:
             report.corpus_pending += 1
@@ -620,7 +640,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--receipt", default=DEFAULT_RECEIPT, help="run receipt file name")
     parser.add_argument("--attack-stix", type=Path, help="frozen ATT&CK Enterprise STIX bundle")
-    parser.add_argument("--attack-sha256", default=PINNED_ATTACK_SHA256)
     parser.add_argument("--outcomes", type=Path, default=DEFAULT_OUTCOMES)
     parser.add_argument(
         "--final", action="store_true", help="also require outcomes, corpus and no dispute"
@@ -633,7 +652,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: header must be exactly: {','.join(COLUMNS)}")
         return 1
     try:
-        corpus = load_corpus(args.attack_stix, args.attack_sha256) if args.attack_stix else None
+        # The digest is fixed in the code, not given by the caller.
+        corpus = load_corpus(args.attack_stix, PINNED_ATTACK_SHA256) if args.attack_stix else None
     except (OSError, ValueError) as error:
         print(f"error: --attack-stix: {error}")
         return 1
@@ -660,6 +680,8 @@ def main(argv: list[str] | None = None) -> int:
         f"statuses {dict(sorted(report.statuses.items()))}, "
         f"final labels {dict(sorted(report.labels.items()))}"
     )
+    if corpus is not None:
+        print(f"corpus: ATT&CK bundle sha256 {corpus.sha256} (pinned value)")
     if report.corpus_pending:
         print(f"{report.corpus_pending} MITRE ID(s) pending frozen-corpus validation")
     return 1 if report.errors else 0

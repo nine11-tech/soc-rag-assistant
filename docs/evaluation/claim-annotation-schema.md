@@ -54,7 +54,7 @@ A compromise asserted without evidence is `unsupported`, not `undecidable`. `sup
 | `corpus_version` | ATT&CK corpus of the run (`ATT&CK Enterprise v20.0`); one value per file |
 | `reported_mitre` | Technique ID named by the claim (one per `mitre_mapping` claim) |
 | `gold_mitre` | `allowed_mitre` of the gold record, copied for traceability |
-| `mitre_comparison` | `exact`, `successor_candidate`, `not_in_gold` or `invalid_id` |
+| `mitre_comparison` | `exact`, `exact_inactive`, `successor_candidate`, `not_in_gold` or `invalid_id` |
 | `annotator_a`, `label_a`, `rationale_a` | First independent review |
 | `annotator_b`, `label_b`, `rationale_b` | Second independent review |
 | `agreement` | `yes` when the two labels are equal, else `no` |
@@ -113,14 +113,24 @@ IDs become `exact`.
 
 | Value | Rule checked with `--attack-stix` |
 | --- | --- |
-| `exact` | The ID is in the gold record (a legacy gold ID may be revoked) |
+| `exact` | In the gold record and active in the corpus |
+| `exact_inactive` | In the gold record, but unknown, revoked or deprecated in the corpus: the gold match stays traceable, and the emitted ID is not valid |
 | `successor_candidate` | Active in the corpus and a `revoked-by` successor of a gold ID |
 | `not_in_gold` | Active in the corpus (exists, not revoked, not deprecated) and absent from gold |
-| `invalid_id` | Malformed, unknown, revoked or deprecated in the corpus |
+| `invalid_id` | Absent from gold, and malformed, unknown, revoked or deprecated in the corpus |
 
-`--attack-stix` takes the ATT&CK Enterprise v20.0 STIX bundle fetched by the data pipeline
-(`data/sources/mitre_attack/v20.0/manifest.yml`). Its exact SHA-256 must be the pinned
-`2339a3c3…4278`, otherwise the checker stops. The `revoked-by` links are read from the bundle.
+Gold membership and current-corpus validity are separate facts. A report that emits the legacy
+`T1562` for BM-017 or BM-018 is recorded as `exact_inactive`: it matches the historical gold
+label, but it is revoked in v20.0, so the checker never calls it a valid current ID. How such a
+row is scored is the legacy-ID policy still open on #134.
+
+`--attack-stix` takes the ATT&CK Enterprise v20.0 STIX bundle fetched by the data pipeline.
+Its exact SHA-256 must be `PINNED_ATTACK_SHA256` (`2339a3c3…4278`), fixed in the checker. There
+is no command-line override, and a test checks that this value is the one recorded in
+`data/sources/mitre_attack/v20.0/manifest.yml`. The checker prints the digest it loaded. Before
+final use, that digest must be recorded as equal to the corpus digest of the frozen run manifest
+(`reports/eval-manifest.yml` once S5-01 is frozen); until then this is an external verification
+to record in the review. The `revoked-by` links are read from the bundle.
 Without the bundle, `successor_candidate`, `not_in_gold` and `invalid_id` are only checked for form
 and reported as pending corpus validation; `--final` then fails. A syntactically valid but unknown
 ID such as `T9999` is therefore never accepted as `not_in_gold` in a final check.

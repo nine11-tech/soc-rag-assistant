@@ -57,7 +57,17 @@ ALERTS = {
     ],
 }
 # Hypotheses of the BM-017 report, one per technique the tests use.
-MAPPINGS = ["T1070.001", "T1685", "T1685.005", "T1003.001", "T1562", "T9999.999x", "T9999", "T1999"]
+MAPPINGS = [
+    "T1070.001",
+    "T1685",
+    "T1685.005",
+    "T1003.001",
+    "T1562",
+    "T9999.999x",
+    "T9999",
+    "T1999",
+    "T1888",
+]
 REPORTS = {
     "BM-001": {
         "observed_facts": [
@@ -84,7 +94,8 @@ REPORTS = {
         ]
     },
 }
-GOLD_MITRE = {"BM-001": ["T1059.001"], "BM-017": ["T1562", "T1070.001"]}
+# T1888 is a gold ID unknown to the synthetic corpus (regression for exact matches).
+GOLD_MITRE = {"BM-001": ["T1059.001"], "BM-017": ["T1562", "T1070.001", "T1888"]}
 
 
 def lf_sha(path: Path) -> str:
@@ -528,6 +539,11 @@ def test_corpus_validation_is_pending_without_the_bundle(repo: Path) -> None:
         ("T1999", "not_in_gold", "T1999 is deprecated in the frozen corpus"),
         ("T1003.001", "invalid_id", "active in the frozen corpus"),
         ("T1003.001", "successor_candidate", "not a revoked-by successor"),
+        ("T1562", "exact", "T1562 is revoked in the frozen corpus; use exact_inactive"),
+        ("T1070.001", "exact", "revoked in the frozen corpus; use exact_inactive"),
+        ("T1888", "exact", "T1888 is unknown in the frozen corpus; use exact_inactive"),
+        ("T1562", "invalid_id", "in the gold record; use exact or exact_inactive"),
+        ("T1003.001", "exact_inactive", "not in the gold record"),
     ],
 )
 def test_corpus_rejects_wrong_categories(
@@ -546,11 +562,31 @@ def test_corpus_rejects_wrong_categories(
         ("T9999", "invalid_id"),
         ("T1999", "invalid_id"),
         ("T9999.999x", "invalid_id"),
-        ("T1070.001", "exact"),
+        ("T1070.001", "exact_inactive"),
+        ("T1562", "exact_inactive"),
+        ("T1888", "exact_inactive"),
     ],
 )
 def test_corpus_accepts_right_categories(repo: Path, reported: str, comparison: str) -> None:
     assert errors(repo, [mapping(repo, reported, comparison)], with_corpus=True) == []
+
+
+def test_active_gold_id_is_exact(repo: Path) -> None:
+    claim = {
+        "claim_kind": "mitre_mapping",
+        "claim_pointer": "/hypotheses/0",
+        "claim_text": "PowerShell runs an encoded command",
+        "reported_mitre": "T1059.001",
+    }
+    assert errors(repo, [row(repo, **claim, mitre_comparison="exact")], with_corpus=True) == []
+    found = errors(repo, [row(repo, **claim, mitre_comparison="exact_inactive")], with_corpus=True)
+    assert_error(found, "T1059.001 is active in the frozen corpus; use exact")
+
+
+def test_exact_without_corpus_is_pending(repo: Path) -> None:
+    result = checker.check_rows([mapping(repo, "T1562", "exact")], context(repo))
+    assert result.errors == []
+    assert result.corpus_pending == 1
 
 
 def test_corpus_bundle_must_be_the_pinned_one(repo: Path) -> None:
@@ -635,7 +671,9 @@ def write_csv(path: Path, header: list[str], rows: list[dict[str, str]]) -> None
         writer.writerows(rows)
 
 
-def test_command_line(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_command_line(
+    repo: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     target = repo / "reports/claim-annotations.csv"
     write_csv(target, checker.COLUMNS, [row(repo)])
     assert checker.main(["--root", str(repo)]) == 0
@@ -645,16 +683,28 @@ def test_command_line(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     digest = write_stix(stix)
     items = outcomes(repo)
     write_csv(repo / "reports/claim-annotation-cases.csv", checker.OUTCOME_COLUMNS, items)
-    final = ["--root", str(repo), "--final", "--attack-stix", str(stix), "--attack-sha256", digest]
-    assert checker.main(final) == 0
-    assert checker.main(["--root", str(repo), "--attack-stix", str(stix)]) == 1
+    final = ["--root", str(repo), "--final", "--attack-stix", str(stix)]
+    assert checker.main(final) == 1
     assert "expected 2339a3c3" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        checker.main([*final, "--attack-sha256", digest])
+    monkeypatch.setattr(checker, "PINNED_ATTACK_SHA256", digest)
+    assert checker.main(final) == 0
+    assert f"corpus: ATT&CK bundle sha256 {digest}" in capsys.readouterr().out
     write_csv(target, checker.COLUMNS, [row(repo, claim_pointer="/does/not/exist")])
     assert checker.main(["--root", str(repo)]) == 1
     assert "does not resolve" in capsys.readouterr().out
     write_csv(target, checker.COLUMNS[:-1], [])
     assert checker.main(["--root", str(repo)]) == 1
     assert "header must be exactly" in capsys.readouterr().out
+
+
+def test_pinned_digest_matches_the_repository_source_manifest() -> None:
+    """The pinned corpus digest is the one recorded for the ATT&CK v20.0 source."""
+    manifest = SCRIPT.parents[1] / "data/sources/mitre_attack/v20.0/manifest.yml"
+    if not manifest.is_file():
+        pytest.skip("ATT&CK source manifest not in this checkout")
+    assert checker.PINNED_ATTACK_SHA256 in manifest.read_text(encoding="utf-8")
 
 
 def test_template_header_matches_the_checker() -> None:
