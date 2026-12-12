@@ -599,14 +599,7 @@ class FakePipeline(Pipeline):
                     ),
                 ),
             ],
-            "missing_evidence": _items(
-                (
-                    "Image et ligne de commande du processus (Sysmon Event ID 1)",
-                    "Process image and command line (Sysmon Event ID 1)",
-                ),
-                ("Processus parent", "Parent process"),
-                ("Contexte de l'hôte et de l'utilisateur", "Host and user context"),
-            ),
+            "missing_evidence": _abstention_missing_evidence(alert),
             "benign_alternatives": [],
             "sources": [],
             "abstained": True,
@@ -616,6 +609,45 @@ class FakePipeline(Pipeline):
                 en="No rule matches this alert (expected: a PowerShell process creation).",
             ),
         }
+
+
+# #128 R1-F2: what an abstention report lists as missing. Each item names the alert
+# fields it is about and is listed ONLY when none of them is in the alert, so a
+# field that was observed (and appears in observed_facts) is never called missing.
+ABSTENTION_GAPS: list[tuple[tuple[str, ...], str, str]] = [
+    (
+        ("Image",),
+        "Image du processus (Image, Sysmon Event ID 1)",
+        "Process image (Image, Sysmon Event ID 1)",
+    ),
+    (
+        ("CommandLine",),
+        "Ligne de commande du processus (CommandLine, Sysmon Event ID 1)",
+        "Process command line (CommandLine, Sysmon Event ID 1)",
+    ),
+    (
+        ("ParentImage", "ParentCommandLine"),
+        "Processus parent (ParentImage, ParentCommandLine)",
+        "Parent process (ParentImage, ParentCommandLine)",
+    ),
+    (("Computer",), "Hôte concerné (Computer)", "Affected host (Computer)"),
+    (("User", "SourceUser"), "Compte utilisateur (User)", "User account (User)"),
+]
+# Always listed, names no alert field: the context an analyst still needs to decide.
+ABSTENTION_CONTEXT = (
+    "Activité liée sur le même hôte autour de cet événement (autres événements Sysmon, "
+    "alertes EDR), nécessaire pour décider",
+    "Related activity on the same host around this event (other Sysmon events, EDR "
+    "alerts), needed to decide",
+)
+
+
+def _abstention_missing_evidence(alert: dict[str, Any]) -> list[BilingualText]:
+    """Gaps of an abstention report, built from what THIS alert lacks (never empty)."""
+    gaps = [
+        (fr, en) for names, fr, en in ABSTENTION_GAPS if not any(_field(alert, n) for n in names)
+    ]
+    return _items(*gaps, ABSTENTION_CONTEXT)
 
 
 def get_pipeline() -> Pipeline:
