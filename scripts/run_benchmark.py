@@ -9,13 +9,18 @@ Raw-response handling:
   Benchmark inputs and fixture responses must be synthetic or sanitized: no real
   alerts, hostnames, accounts, credentials or customer data. Every raw response,
   including invalid and non-JSON ones, is kept verbatim in executions.jsonl in the
-  run directory. A fixture run is refused unless --inputs-are-synthetic is given;
-  the acknowledgement is recorded in the run's manifest.json.
+  run directory. A fixture run is refused unless --inputs-are-synthetic is given.
+  That flag records the operator's declaration in the run's manifest.json; the
+  runner does not verify that the content is synthetic or sanitized.
 
-Output storage:
-  Keep run directories local (the default artifacts/evaluation/ is git-ignored),
-  never commit or upload them, and keep them access-restricted. The run directory
-  is created with mode 0700 (owner only) on POSIX systems.
+Output storage (operator responsibility):
+  The runner does not guarantee where outputs go or who can read them. The
+  operator is responsible for keeping run directories local, never committing or
+  uploading them, and restricting access to them. Only the default
+  artifacts/evaluation/ is git-ignored; a custom output destination may be
+  tracked by Git or shared. The run directory is created with mode 0700 (owner
+  only) on POSIX systems only; on Windows, protection depends on the directory's
+  ACLs.
 
 Provenance:
   manifest.json records baseline_sha (the pinned benchmark-input commit) separately
@@ -480,8 +485,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--inputs-are-synthetic",
         action="store_true",
-        help="required for a fixture run: confirm that inputs and responses are synthetic "
-        "or sanitized, since raw responses are kept verbatim in the run directory",
+        help="required for a fixture run: declare that inputs and responses are synthetic "
+        "or sanitized, since raw responses are kept verbatim in the run directory "
+        "(the declaration is recorded, not verified)",
     )
     parser.add_argument("--run-id", help="override the generated development run ID")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "artifacts" / "evaluation")

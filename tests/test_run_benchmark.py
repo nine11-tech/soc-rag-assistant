@@ -565,8 +565,15 @@ def test_help_documents_raw_response_handling(capsys: pytest.CaptureFixture[str]
         "--inputs-are-synthetic",
         "synthetic or sanitized",
         "including invalid and non-JSON ones, is kept verbatim",
-        "never commit or upload them",
-        "access-restricted",
+        "records the operator's declaration",
+        "does not verify that the content is synthetic or sanitized",
+        "Output storage (operator responsibility)",
+        "does not guarantee where outputs go or who can read them",
+        "never committing or uploading them, and restricting access to them",
+        "a custom output destination may be tracked by Git or shared",
+        "mode 0700 (owner only) on POSIX systems only",
+        "on Windows, protection depends on the directory's ACLs",
+        "the declaration is recorded, not verified",
     ):
         assert phrase in text
 
