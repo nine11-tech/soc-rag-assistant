@@ -29,3 +29,26 @@ def test_tampering_and_unapproved_freeze_are_rejected(tmp_path: Path) -> None:
     errors = module.check(manifest)
     assert any("hash mismatch" in error for error in errors)
     assert any("only proposed" in error for error in errors)
+
+
+def test_valid_proposal_is_not_freeze_ready() -> None:
+    manifest = ROOT / "reports/eval-manifest.yml"
+    assert module.check(manifest) == []
+    blockers = module.freeze_blockers(manifest)
+    assert any("gold_policy: pending" in blocker for blocker in blockers)
+    assert any("actual_runtime_and_assets: pending" in blocker for blocker in blockers)
+    assert any("independent verification" in blocker for blocker in blockers)
+
+
+def test_missing_obligation_and_claimed_verification_fail_closed(tmp_path: Path) -> None:
+    data = yaml.safe_load((ROOT / "reports/eval-manifest.yml").read_text(encoding="utf-8"))
+    manifest = tmp_path / "manifest.yml"
+    del data["freeze_requirements"]["gold_policy"]
+    manifest.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert any("gold_policy" in error for error in module.check(manifest))
+    data = yaml.safe_load((ROOT / "reports/eval-manifest.yml").read_text(encoding="utf-8"))
+    for requirement in data["freeze_requirements"].values():
+        requirement["status"] = "verified"
+    manifest.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert module.check(manifest) == []
+    assert any("independent verification" in error for error in module.freeze_blockers(manifest))

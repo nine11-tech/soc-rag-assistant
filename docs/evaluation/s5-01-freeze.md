@@ -7,8 +7,11 @@ SHA-256 after CRLF-to-LF normalization; external artifact digests use raw bytes.
 Local paths are location hints, not asset identities.
 
 1. Run `python scripts/check_eval_manifest.py` offline in the source checkout.
-   This checks the proposed snapshot and repository files, not external assets,
-   model serving weights, human approvals or actual run reproducibility.
+   This checks proposal structure and repository file hashes, not external assets,
+   model serving weights, human approvals or actual run reproducibility. Run
+   `python scripts/check_eval_manifest.py --check-freeze-readiness` separately
+   to report outstanding requirements. It exits nonzero and cannot certify
+   human decisions or repeatability, even if someone edits statuses to verified.
 2. Before approval, confirm independent benchmark review and the scoring policy
    with Aziz, Khalid and Anass. Decide how current ATT&CK successors compare to
    legacy labels in BM-017–019; alternatively migrate only with fresh human
@@ -21,8 +24,7 @@ Local paths are location hints, not asset identities.
    Document the exact executable campaign command only when an approved real
    adapter exists. PR #130 currently supplies fixture mode only.
 4. Record the approvals and all effective values in a reviewed manifest revision.
-   Extend or replace the proposed-only verifier with an approved-freeze validator;
-   its passing result alone must never imply human approval. Ensure the selected
+   No checker result alone constitutes human approval. Ensure the selected
    code commit and referenced files still match after any intervening changes.
 5. Each future run must record the code commit, dirty state, manifest commit and
    SHA-256 of its exact bytes, assets and effective settings. Use a unique run
@@ -33,3 +35,31 @@ Local paths are location hints, not asset identities.
 Aziz can inspect the 20 case inputs and references, plan the claim-label schema,
 and prepare independent review without treating those labels or any outputs as
 official. No S5-01 evaluated campaign is claimed here.
+
+## Policy and receipt proposals, not decisions
+
+Khalid proposed preserving historical gold and reviewing active successors per
+case; Anass provided supporting SecOps input. Aziz proposed retaining gold-v1
+as history while preparing a separately reviewed gold-v2. Sources and reviewer
+names are recorded in the manifest. Hamza's preparation of this document does
+not select either option. The final team decision and independent review remain
+pending. A `revoked-by` link is a comparison candidate, not proof of behavioral
+equivalence, malicious intent or successful effect.
+
+The case-level record should retain historical gold ID and reported ID, corpus
+version and exact digest, active/revoked status and source, behavior evidence
+pointers, reviewer rationales, identities, decisions and disagreements. The
+candidate #136 receipt uses case-specific reports under
+`reports/evaluation-runs/<run-id>/`, with exact-byte SHA-256 entries in
+`SHA256SUMS`. Benchmark input hashes use CRLF-to-LF normalization; report and
+manifest artifact hashes use exact bytes. The evaluated code commit, manifest
+revision, exact manifest hash and run artifact hashes are separate identities.
+Failed/missing cases require outcomes and evidence rather than fabricated claims.
+The format is proposed until the team agrees it. A checker cannot establish
+independent reviewer work or that every claim was extracted.
+
+The candidate #138 compact configuration is not an observation or approval.
+Abdelhak and the operator must verify actual settings and assets; Chaoui and
+the team must decide complete multi-event handling; Aziz, Anass and Khalid must
+review scoring, benchmark and corpus decisions. Each outstanding requirement,
+owner and expected evidence is listed in `freeze_requirements` in the manifest.

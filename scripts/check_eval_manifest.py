@@ -10,6 +10,18 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+FREEZE_REQUIREMENTS = frozenset(
+    {
+        "gold_policy",
+        "benchmark_review",
+        "scoring_protocol",
+        "event_and_context_policy",
+        "actual_runtime_and_assets",
+        "execution_and_receipt",
+        "repeatability",
+        "human_approval",
+    }
+)
 
 
 def check(path: Path) -> list[str]:
@@ -104,9 +116,37 @@ def check(path: Path) -> list[str]:
             if isinstance(data.get(section), dict):
                 for field in sorted(fields - data[section].keys()):
                     errors.append(f"missing field: {section}.{field}")
+        requirements = data.get("freeze_requirements")
+        if not isinstance(requirements, dict):
+            errors.append("freeze_requirements must be a mapping")
+        else:
+            for name in sorted(FREEZE_REQUIREMENTS):
+                item = requirements.get(name)
+                if not isinstance(item, dict) or any(
+                    not isinstance(item.get(field), str) or not item[field].strip()
+                    for field in ("status", "owner", "evidence")
+                ):
+                    errors.append(f"invalid freeze requirement: {name}")
     except (OSError, ValueError, TypeError, yaml.YAMLError) as exc:
         errors.append(f"invalid manifest: {exc}")
     return errors
+
+
+def freeze_blockers(path: Path) -> list[str]:
+    """Report outstanding requirements; never certify human or run evidence."""
+    errors = check(path)
+    if errors:
+        return [f"structural: {error}" for error in errors]
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    requirements = data["freeze_requirements"]
+    blockers = [
+        f"{name}: {requirements[name]['status']} (owner: {requirements[name]['owner']}; "
+        f"evidence: {requirements[name]['evidence']})"
+        for name in sorted(FREEZE_REQUIREMENTS)
+        if requirements[name]["status"] != "verified"
+    ]
+    blockers.append("human approvals and reproducibility evidence require independent verification")
+    return blockers
 
 
 def main() -> int:
@@ -114,13 +154,18 @@ def main() -> int:
     parser.add_argument(
         "manifest", nargs="?", type=Path, default=ROOT / "reports/eval-manifest.yml"
     )
+    parser.add_argument(
+        "--check-freeze-readiness",
+        action="store_true",
+        help="report blockers; offline checks never certify human approval or repeatability",
+    )
     args = parser.parse_args()
-    errors = check(args.manifest)
+    errors = freeze_blockers(args.manifest) if args.check_freeze_readiness else check(args.manifest)
     if errors:
         for error in errors:
             print(f"FAIL: {error}")
         return 1
-    print("PASS: proposed snapshot files and hashes; this is not freeze approval")
+    print("PASS: proposed snapshot structurally valid; freeze readiness was not established")
     return 0
 
 

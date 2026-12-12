@@ -220,6 +220,7 @@
     "index_note": "Record active manifest, source and index digests, build config and embedding artifact digests after local preparation; not yet verified."
   },
   "runtime": {
+    "identity_status": "candidate source pins only; effective runtime and assets not observed or verified",
     "provider": "llama.cpp local, proposed from real deployment runbook",
     "model": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
     "model_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
@@ -232,7 +233,22 @@
     "real_provider_timeout_seconds": 300,
     "real_analyze_timeout_seconds": 330,
     "retrieval_parameters": null,
-    "environment": "Linux Docker; Dockerfile pins Python 3.12.16 and constraints.txt; record OS, CPU, memory, Docker/Compose and image IDs at run time."
+    "environment": "Linux Docker; Dockerfile pins Python 3.12.16 and constraints.txt; record OS, CPU, memory, Docker/Compose and image IDs at run time.",
+    "candidate_model_card": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/138",
+      "source_revision": "115773db6d300922290158fac9903623a4404f56",
+      "status": "candidate_not_observed_or_approved",
+      "context_tokens": 8192,
+      "slots": 1,
+      "cpu_threads": 6,
+      "llm_memory_limit_gib": 5,
+      "temperature": 0,
+      "seed": 42,
+      "max_output_tokens": 1200,
+      "provider_timeout_seconds": 300,
+      "embedding": "all-MiniLM-L6-v2",
+      "note": "Candidate must be reconciled with effective full/compact strategy and actual deployment; 5 GiB is not total host RAM."
+    }
   },
   "scoring": {
     "protocol": "docs/evaluation/protocole-evaluation.md",
@@ -257,14 +273,86 @@
       "T1562": "T1685",
       "T1070.001": "T1685.005"
     },
-    "denominator_abstention_and_exclusions": "pending approval before campaign"
+    "denominator_abstention_and_exclusions": "pending approval before campaign",
+    "policy_status": "pending_team_decision",
+    "proposals": [
+      {
+        "id": "legacy_case_by_case",
+        "status": "proposed_not_approved",
+        "authors": [
+          "khalidfaqir",
+          "nine11-tech"
+        ],
+        "sources": [
+          "https://github.com/nine11-tech/soc-rag-assistant/pull/134#pullrequestreview-6315850567",
+          "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980"
+        ],
+        "description": "Preserve versioned gold and compare current IDs case by case with active-corpus and behavior review; do not reject a supported current ID solely because the historical ID differs."
+      },
+      {
+        "id": "gold_v2",
+        "status": "proposed_not_approved",
+        "authors": [
+          "aziz-benihya"
+        ],
+        "sources": [
+          "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661162046"
+        ],
+        "description": "Preserve gold-v1; propose independently reviewed gold-v2 and updated references, manifest and hashes for BM-017 to BM-019."
+      }
+    ],
+    "comparison_record_fields": [
+      "case_id",
+      "historical_gold_id",
+      "reported_id",
+      "corpus_version",
+      "corpus_sha256",
+      "reported_id_status",
+      "status_source",
+      "behavior_evidence_pointers",
+      "reviewer_rationale",
+      "reviewer_ids",
+      "decision",
+      "disagreement_and_adjudication"
+    ],
+    "successor_limit": "Revoked-by links are comparison candidates, not proof of behavioral equivalence, malicious intent, or successful effect.",
+    "outcome_categories_proposed": [
+      "supported",
+      "unsupported",
+      "contradictory",
+      "undecidable"
+    ],
+    "unresolved": [
+      "claim_denominators",
+      "contradictory_and_undecidable",
+      "abstentions",
+      "exclusions",
+      "execution_errors_and_missing_outputs",
+      "retrieval_relevance",
+      "multi_event_semantics",
+      "analyst_context_vs_log_facts"
+    ]
   },
   "run": {
     "state": "no evaluated S5-01 run recorded",
     "command": null,
     "command_blocker": "No approved real multi-event endpoint adapter; PR #130 is fixture-only and does not capture retrieval. Do not treat it as an evaluation command.",
     "storage": "reports/evaluation-runs/<run-id>/ (proposed; do not create placeholder outputs)",
-    "receipt": "Record exact code commit, clean/dirty state, manifest commit and exact byte SHA-256, configuration, runtime and asset fingerprints, timestamps, per-case raw output and hashes, retrievals, failures, and reviewer decisions. Do not store secrets."
+    "receipt": "Record exact code commit, clean/dirty state, manifest commit and exact byte SHA-256, configuration, runtime and asset fingerprints, timestamps, per-case raw output and hashes, retrievals, failures, and reviewer decisions. Do not store secrets.",
+    "receipt_format": {
+      "status": "proposed_not_approved",
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/136",
+      "source_revision": "47629b5927b8092a7dcb8a1b0ec87eff1ddf41f0",
+      "run_directory": "reports/evaluation-runs/<run-id>/",
+      "report_identity": "exact SHA-256 of report bytes, no line-ending normalization",
+      "input_identity": "SHA-256 after CRLF-to-LF normalization for repository benchmark inputs",
+      "manifest_identity": "manifest repository revision plus SHA-256 of exact manifest bytes",
+      "code_identity": "evaluated code commit and clean/dirty state; distinct from manifest revision",
+      "receipt_inventory": "SHA256SUMS with exact report-byte digests; layout pending team agreement",
+      "case_outcomes": "one outcome per case: annotated, failed with failure record, or missing with note",
+      "annotation": "claim/report and evidence JSON pointers, two independent reviewer labels/rationales, disagreements and third-party adjudication",
+      "limits": "No proposed receipt or checker proves independent work, complete claim extraction, semantic validity or an actual run."
+    }
   },
   "approvals": {
     "legacy_policy": "pending SecOps and team",
@@ -272,5 +360,48 @@
     "generation_retrieval_and_multievent": "pending team agreement",
     "scoring_protocol": "pending evaluator and SecOps",
     "reproducibility": "pending actual environment and repeatability evidence"
+  },
+  "code_commit_status": "candidate source snapshot; not an approved or observed run revision",
+  "freeze_requirements": {
+    "gold_policy": {
+      "status": "pending",
+      "owner": "Hamza, Aziz, Khalid, Anass",
+      "evidence": "linked explicit team decision and reviewed policy or gold-v2 revision and hashes"
+    },
+    "benchmark_review": {
+      "status": "pending",
+      "owner": "Aziz, independent reviewer and SecOps",
+      "evidence": "case-level independent review and approvals for the selected benchmark"
+    },
+    "scoring_protocol": {
+      "status": "pending",
+      "owner": "Aziz, Khalid, Anass, Hamza",
+      "evidence": "approved denominators, contradictory and undecidable claims, abstentions, exclusions, failures and retrieval relevance rules"
+    },
+    "event_and_context_policy": {
+      "status": "pending",
+      "owner": "Chaoui, Aziz, Khalid, Hamza",
+      "evidence": "reviewed multi-event adapter and analyst-context versus log-fact rules"
+    },
+    "actual_runtime_and_assets": {
+      "status": "pending",
+      "owner": "Abdelhak, runtime operator, Anass",
+      "evidence": "verified effective code, model, provider, prompt, schema, corpus, index, embedding, settings, hardware and environment identities"
+    },
+    "execution_and_receipt": {
+      "status": "pending",
+      "owner": "Hamza, Chaoui, runtime operator",
+      "evidence": "reviewed command, exact-byte receipt, evidence location, budget, no-call and retry policy"
+    },
+    "repeatability": {
+      "status": "pending",
+      "owner": "Hamza, runtime operator and independent reviewer",
+      "evidence": "documented environment and independently assessed reproducibility evidence"
+    },
+    "human_approval": {
+      "status": "pending",
+      "owner": "Aziz, Khalid, Anass, Hamza",
+      "evidence": "explicit linked decisions and independent approvals for the chosen revision"
+    }
   }
 }
