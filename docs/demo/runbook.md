@@ -118,23 +118,10 @@ set -euo pipefail
 demo_compose down
 ```
 
-## Presenter note: PowerShell impact (open demo blocker R1-F3)
-
-**Internal rehearsals only, not a mitigation for the final presentation.**
-
-Until [R1-F3](#rehearsal-log) is fixed, the simulated PowerShell report shows an impact that its own evidence does not support. **Impact potentiel** reads *« Exécution de code arbitraire sur le poste… »* and **Potential impact** reads *"Arbitrary code execution on the host…"*. Recommendation 1 says *decode and analyse in an isolated environment* but does not say the analysis must not execute anything. Saying "simulated" does not fix this. It only identifies the source and does not limit the claim.
-
-When the impact field appears in either walkthrough, say the sentence for that report language before moving on.
-
-- FR : « Ce champ d'impact est le pire scénario hypothétique du simulateur. Les preuves affichées ne l'établissent pas. Rien ici ne montre que la commande encodée s'est exécutée, ni ce qu'elle a fait. Ses effets restent donc non résolus. Tout décodage doit être statique, par exemple décoder le base64 puis l'UTF-16LE en simple texte, dans un environnement isolé. La charge ne doit jamais être exécutée. »
-- EN: "This impact field is the simulator's hypothetical worst case. The evidence shown does not establish it. Nothing here shows that the encoded command ran or what it did, so its effects remain unresolved. Any decoding must be static, for example decoding the base64 and then UTF-16LE as text only, in an isolated environment. The payload must never be executed."
-
-Say the same thing when you present recommendation 1. If the walkthrough runs in **FR + EN**, say both sentences.
-
 ## French walkthrough
 
 1. Open a fresh browser session. In **Paramètres**, select **Français** under **Langue**, source `sysmon`, and **FR** under **Langue du rapport**. The queue shows alert facts and status before triage.
-2. In **File d'alertes**, triage the Sysmon 1 row for `WS-LAB-042.lab.local` ([suspicious sample](../../data/samples/sysmon_suspicious_powershell.json)). Show **À INVESTIGUER**, Word launching PowerShell, and candidate `T1059.001` at medium confidence. Point to the observed facts and analyst review requirement. Keep the effects of the encoded argument unresolved. When the impact field appears, say the FR sentence from the [presenter note](#presenter-note-powershell-impact-open-demo-blocker-r1-f3).
+2. In **File d'alertes**, triage the Sysmon 1 row for `WS-LAB-042.lab.local` ([suspicious sample](../../data/samples/sysmon_suspicious_powershell.json)). Show **À INVESTIGUER**, Word launching PowerShell, and candidate `T1059.001` at medium confidence. Point to the observed facts and analyst review requirement. Keep the effects of the encoded argument unresolved. Show that **Impact potentiel** is stated as an unconfirmed hypothesis and that recommendation 1 requires static, text-only decoding without executing the payload (R1-F3, fixed in #126).
 3. Select **Nouveau triage**, attach [sysmon_benign_admin.json](../../data/samples/sysmon_benign_admin.json) in the chat box, and submit. Show **PROBABLEMENT LÉGITIME** and explain that the scheduled administration script and account still need verification.
 4. Select **Nouveau triage**, then paste and submit the [network JSON sample](../../data/samples/sysmon_network_unknown.json). Show **PREUVES INSUFFISANTES**, the French abstention reason, and empty hypotheses and sources. The network event remains visible in observed facts.
 5. Reopen the PowerShell conversation from sidebar history. Ask **« Quelles preuves manquent ? »**. The answer repeats the evidence gaps from that report. Show that the report is still available in the conversation without resubmitting the alert.
@@ -143,7 +130,7 @@ Say the same thing when you present recommendation 1. If the walkthrough runs in
 ## English walkthrough
 
 1. Open a fresh browser session. In **Settings**, select **English** under **Language**, source `sysmon`, and **EN** under **Report language**. Confirm English labels and a fresh **Alert queue**.
-2. Triage the Sysmon 1 row for `WS-LAB-042.lab.local`. Show **NEEDS INVESTIGATION**, the Word → PowerShell observation, and candidate `T1059.001` at medium confidence. Show the analyst review requirement. When the impact field appears, say the EN sentence from the [presenter note](#presenter-note-powershell-impact-open-demo-blocker-r1-f3).
+2. Triage the Sysmon 1 row for `WS-LAB-042.lab.local`. Show **NEEDS INVESTIGATION**, the Word → PowerShell observation, and candidate `T1059.001` at medium confidence. Show the analyst review requirement. Show that **Potential impact** is stated as an unconfirmed hypothesis and that recommendation 1 requires static, text-only decoding without executing the payload (R1-F3, fixed in #126).
 3. Select **New triage**, attach `sysmon_benign_admin.json`, and submit. Show **PROBABLY LEGITIMATE** and identify what would confirm the expected administration activity.
 4. Select **New triage**, paste `sysmon_network_unknown.json`, and submit. Show **INSUFFICIENT EVIDENCE**, the English abstention reason, observed network facts, and empty hypotheses and sources.
 5. Reopen the PowerShell report from history. Ask **“What evidence is missing?”**. Compare the meaning and cited sources with the French walkthrough.
@@ -242,6 +229,8 @@ R1 and R2 used simulated mode, source revision `7aca39d`, API port 18058, and UI
 
 **R3, 2026-12-11: R1-F3 reproduced through the app API (fake mode)** — source `31993fe`, image `sha256:33c814579fb0…`, project `soc-rag-s6-03-r3`, API and UI published on loopback only (`127.0.0.1:18058` and `127.0.0.1:18558`). The resolved configuration had `PIPELINE=fake`, `RETRIEVER=fake`, and `LLM_PROVIDER=disabled`, with no live inference. `POST /analyze` was sent twice with `data/samples/sysmon_suspicious_powershell.json`, once with `language` `fr` and once with `language` `en`. Both returned HTTP 200, `T1059.001` at medium confidence, and analyst approval required on every recommendation. The two reports differ only in report ID and timestamp. The quoted fields below are identical to the earlier `FakePipeline` reproduction. Evidence stays in the local r3 evidence directory and is not committed.
 
+**R4, 2026-12-12: R1-F3 retest passed (fake mode)** — dev `998b155` (includes #126), image `sha256:29f6515d220a…`, project `soc-rag-r4`, API and UI on loopback only (`127.0.0.1:18058` and `127.0.0.1:18558`), `PIPELINE=fake`, no live inference. `POST /analyze` with `data/samples/sysmon_suspicious_powershell.json`, language `fr` and `en`: HTTP 200. The potential impact is stated as a hypothesis the evidence does not establish, and recommendation 1 requires static, text-only decoding without executing the payload. The FR and EN UI walkthroughs (step 2, separate sessions) show the same texts. Evidence (API responses, two screenshots, `SHA256SUMS`) stays in the local r4 evidence directory and is not committed.
+
 - `potential_impact.fr`: « Exécution de code arbitraire sur le poste, pouvant mener au téléchargement d'une charge malveillante ou à une persistance. »
 - `potential_impact.en`: "Arbitrary code execution on the host, which could lead to a malicious payload download or persistence."
 - `recommendations[0].action.fr`: « Décoder et analyser la commande PowerShell dans un environnement isolé. » (`priority` `high`, `requires_analyst_approval` `true`)
@@ -254,7 +243,7 @@ Findings are open, have no owner yet, and are not fixed in this change.
 | R1-F1 | The UI error banner shows **JSON invalide :** with an empty detail. |
 | R1-F2 | The follow-up **« Quelles preuves manquent ? »** returns a generic answer. It lists image, command line, and parent as missing although the PowerShell report uses them. The walkthrough expects report-specific gaps. |
 | R1-O1 | The simulated LSASS template calls `rundll32.exe` a "non-system process". This affects simulated text only. |
-| R1-F3 | **Blocking for the final presentation**, issue [#124](https://github.com/nine11-tech/soc-rag-assistant/issues/124), owner unassigned (lead to assign). Gate: fixed at source, then FR/EN UI retest by integration. The fake PowerShell report claims "arbitrary code execution on the host" in FR and EN. The process and command-line evidence shows that Word started PowerShell with an encoded argument. It does not show that the encoded payload ran or what it did. Recommendation 1 asks to decode and analyse the command in an isolated environment but does not require static, non-executing analysis. The fix belongs to the `FakePipeline` owner and is outside this docs change. Until it lands, use the [presenter note](#presenter-note-powershell-impact-open-demo-blocker-r1-f3) in internal rehearsals only. |
+| R1-F3 | **Fixed** by [#126](https://github.com/nine11-tech/soc-rag-assistant/pull/126); issue [#124](https://github.com/nine11-tech/soc-rag-assistant/issues/124) closed after the FR/EN API and UI retest passed (R4). Original finding: The fake PowerShell report claims "arbitrary code execution on the host" in FR and EN. The process and command-line evidence shows that Word started PowerShell with an encoded argument. It does not show that the encoded payload ran or what it did. Recommendation 1 asks to decode and analyse the command in an isolated environment but does not require static, non-executing analysis. |
 
 ### Local harness troubleshooting
 
