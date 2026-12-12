@@ -94,6 +94,27 @@ def test_repeated_spans_are_retained_and_flagged(report: IncidentReport, clock: 
     assert row["stage_ms"]["retrieval"] == [1.0, 1.0]
 
 
+def test_mixed_campaign_counts_planned_blocked_and_attempted_separately(
+    report: IncidentReport, clock: None
+) -> None:
+    good = measure(callback_for(report))
+    rows = [good]
+    for status in ("error", "timeout", "incomplete", "blocked"):
+        rows.append(dict(good, status=status, attempted_events=0 if status == "blocked" else 1))
+    group = summarize(rows, mode="simulated")[0]
+    assert group["planned"] == 5 and group["blocked"] == 1
+    assert group["attempted"] == group["results"] == 4
+    assert group["errors"] == group["timeouts"] == group["incomplete"] == 1
+    assert group["n"] == 1 and group["failed"] == 3
+
+
+def test_pre_request_error_is_not_an_attempt(report: IncidentReport, clock: None) -> None:
+    row = dict(measure(callback_for(report)), status="error", attempted_events=0)
+    group = summarize([row], mode="simulated")[0]
+    assert group["planned"] == group["results"] == group["unattempted_errors"] == 1
+    assert group["attempted"] == group["errors"] == group["failed"] == 0
+
+
 @pytest.mark.parametrize(
     "exception,status,code",
     [
@@ -342,7 +363,7 @@ def test_file_presence_cannot_certify_real_pipeline_readiness(input_root: Path) 
     manifest = latency_alpha.inspect(input_root)
     assert "local_index_missing" not in manifest["blockers"]
     assert manifest["status"] == "blocked"
-    assert "s4_07_latency_adapter_missing" in manifest["blockers"]
+    assert "in_process_stage_adapter_missing" in manifest["blockers"]
 
 
 def test_unique_destinations_preserve_historical_results(input_root: Path) -> None:
@@ -355,6 +376,10 @@ def test_unique_destinations_preserve_historical_results(input_root: Path) -> No
     assert {path.name: path.read_bytes() for path in destination.iterdir()} == before
     assert before["attempts.jsonl"] == b""
     assert "not measured" in before["summary.md"].decode()
+    summary = json.loads(before["summary.json"])
+    assert sum(group["planned"] for group in summary) == 20
+    assert sum(group["blocked"] for group in summary) == 20
+    assert sum(group["attempted"] for group in summary) == 0
     assert "SECRET" not in str(before)
 
 

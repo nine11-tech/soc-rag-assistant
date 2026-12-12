@@ -106,10 +106,10 @@ def inspect(root: Path) -> dict[str, Any]:
             root / "data/sources/mitre_attack/v20.0/enterprise-attack.json"
         ).is_file(),
         "runtime_probed": False,
-        "s4_07_adapter_implemented": False,
+        "in_process_stage_adapter_implemented": False,
     }
     blockers = [
-        "s4_07_latency_adapter_missing",
+        "in_process_stage_adapter_missing",
         "multi_event_adapter_missing",
     ]
     if not availability["active_index_present"]:
@@ -184,10 +184,21 @@ def write_preflight(output: Path, manifest: dict[str, Any]) -> None:
     output.mkdir(parents=True, exist_ok=False)
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (output / "attempts.jsonl").write_text("", encoding="utf-8")
+    planned = [
+        {
+            "scenario": case["scenario"],
+            "phase": phase,
+            "mode": "real",
+            "status": "blocked",
+            "attempted_events": 0,
+        }
+        for case in manifest["cases"]
+        for phase in ("first_call", "warm", "warm", "warm")
+    ]
     (output / "summary.json").write_text(
-        json.dumps(summarize([], mode="real"), indent=2) + "\n", encoding="utf-8"
+        json.dumps(summarize(planned, mode="real"), indent=2) + "\n", encoding="utf-8"
     )
-    (output / "summary.md").write_text(render_summary([], mode="real"), encoding="utf-8")
+    (output / "summary.md").write_text(render_summary(planned, mode="real"), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:

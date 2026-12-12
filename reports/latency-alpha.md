@@ -30,6 +30,35 @@ Summaries retain observation counts, median and nearest-rank p95. With three
 warm observations p95 is the maximum, not a robust estimate. Errors, timeouts
 and incomplete samples remain in counts but not successful percentiles.
 
+### Campaign accounting and runtime preflight
+
+Each supplied row represents one planned slot: `planned` counts all rows,
+including blocked slots; `blocked` counts refusals before a request;
+`attempted` counts rows where an operation was actually attempted; `results`
+counts non-blocked result rows, including a pre-request input error. `errors`,
+`timeouts`, `incomplete` and `failed` count attempted operations only;
+`unattempted_errors` reports input errors before a request separately. `successes`
+counts successful attempts across scopes. The `n`, median and p95 fields use
+only successful in-process samples; HTTP and server-pipeline summaries have
+separate `n`, median and p95 populations. Blocked rows remain in planned
+coverage and must not become request failures. These are descriptive counts,
+not an approved scoring or acceptance rule.
+
+HTTP results carry caller-supplied `scenario`, `phase` and `mode`; missing values
+remain null and the campaign summary rejects such rows instead of silently
+discarding or guessing them. A `real` label is a caller declaration: the HTTP
+adapter does not establish that the backend is real, and a fake backend can
+produce a technically valid sample. Before a future real campaign, inspect
+`/version` before and after the run; verify model alias, index version and
+`retrieval_backend`, reject fake mode/backend, and reconcile the actual runtime,
+assets and parameters with the approved frozen configuration. #134 remains a
+proposal until approved; fingerprints alone do not prove runtime identity.
+
+The in-process stage-order check compares stage **start times**. It does not
+detect a dependent stage starting before its predecessor has finished and does
+not establish full dependency ordering or non-overlap. Nested or concurrent
+intervals may be valid, so a stronger policy needs explicit review.
+
 Current local validation on Windows/Python 3.12.10: focused API and latency
 tests passed (131 tests); the full suite reported 2,073 passed, 32 failed,
 14 skipped and 6 subtests passed. A separate run of the affected test files on

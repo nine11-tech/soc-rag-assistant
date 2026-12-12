@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from api.schemas import IncidentReport
 from ingestion.sysmon import SysmonParseError, parse_sysmon_event
+from observability.latency import PHASES, SCENARIOS
 from observability.tracing import fingerprint
 
 
@@ -22,6 +23,9 @@ async def measure_http(
     events: Sequence[Mapping[str, Any]],
     *,
     timeout_seconds: float,
+    scenario: str | None = None,
+    phase: str | None = None,
+    mode: str | None = None,
 ) -> dict[str, Any]:
     """Measure HTTP and server-reported pipeline duration for one event.
 
@@ -34,7 +38,17 @@ async def measure_http(
         or timeout_seconds <= 0
     ):
         raise ValueError("timeout_seconds must be finite and positive")
+    if (
+        (scenario is not None and scenario not in SCENARIOS)
+        or (phase is not None and phase not in PHASES)
+        or (mode is not None and mode not in {"real", "simulated"})
+    ):
+        raise ValueError("Unknown measurement category")
     result: dict[str, Any] = {
+        "scenario": scenario,
+        "phase": phase,
+        "mode": mode,
+        "scope": "http_endpoint",
         "event_count": len(events),
         "attempted_events": 0,
         "http_ms": None,

@@ -145,6 +145,10 @@ async def measure_attempt(
     }
 
 
+def _http_latency(rows: Sequence[dict[str, Any]], key: str) -> dict[str, Any]:
+    return latency_summary([{"status": row["status"], "duration_ms": row.get(key)} for row in rows])
+
+
 def summarize(attempts: Sequence[dict[str, Any]], *, mode: Mode) -> list[dict[str, Any]]:
     """Keep first/warm calls and generated/abstained outcomes distinguishable.
 
@@ -152,6 +156,35 @@ def summarize(attempts: Sequence[dict[str, Any]], *, mode: Mode) -> list[dict[st
     latency percentiles. Empty populations yield null, not zero milliseconds.
     Reuse S3-12's median and nearest-rank p95 calculation.
     """
+    for row in attempts:
+        if (
+            row.get("scenario") not in SCENARIOS
+            or row.get("phase") not in PHASES
+            or row.get("mode") not in {"real", "simulated"}
+        ):
+            raise ValueError("Every campaign row needs a valid scenario, phase and mode")
+        if row.get("status") not in {"ok", "error", "timeout", "incomplete", "blocked"}:
+            raise ValueError("Unknown campaign status")
+        if row.get("status") == "blocked" and row.get("attempted_events", 0) != 0:
+            raise ValueError("Blocked rows cannot contain attempted events")
+        if row.get("scope") == "http_endpoint" and (
+            type(row.get("attempted_events")) is not int
+            or row["attempted_events"] not in {0, 1}
+            or (row["status"] == "ok" and row["attempted_events"] != 1)
+        ):
+            raise ValueError("HTTP rows need a valid request attempt count")
+        if (
+            row.get("scope") == "http_endpoint"
+            and row["status"] == "ok"
+            and any(
+                not isinstance(row.get(key), (int, float))
+                or isinstance(row.get(key), bool)
+                or not math.isfinite(row[key])
+                or row[key] < 0
+                for key in ("http_ms", "pipeline_ms")
+            )
+        ):
+            raise ValueError("Successful HTTP rows need valid HTTP and pipeline durations")
     groups = []
     for scenario in SCENARIOS:
         for phase in PHASES:
@@ -160,20 +193,43 @@ def summarize(attempts: Sequence[dict[str, Any]], *, mode: Mode) -> list[dict[st
                 for row in attempts
                 if row["scenario"] == scenario and row["phase"] == phase and row["mode"] == mode
             ]
-            valid = [row for row in rows if row["status"] == "ok"]
+            attempted = [
+                row
+                for row in rows
+                if row["status"] != "blocked" and row.get("attempted_events", 1) > 0
+            ]
+            valid = [row for row in attempted if row["status"] == "ok"]
+            in_process = [row for row in attempted if row.get("scope") != "http_endpoint"]
+            valid_staged = [row for row in valid if row.get("scope") != "http_endpoint"]
+            http = [row for row in attempted if row.get("scope") == "http_endpoint"]
+
             groups.append(
                 {
                     "scenario": scenario,
                     "phase": phase,
                     "mode": mode,
-                    "attempted": len(rows),
-                    "errors": sum(row["status"] == "error" for row in rows),
-                    "timeouts": sum(row["status"] == "timeout" for row in rows),
-                    "incomplete": sum(row["status"] == "incomplete" for row in rows),
-                    **latency_summary(rows),
+                    "planned": len(rows),
+                    "blocked": sum(row["status"] == "blocked" for row in rows),
+                    "attempted": len(attempted),
+                    "results": len(rows) - sum(row["status"] == "blocked" for row in rows),
+                    "successes": len(valid),
+                    "unattempted_errors": sum(
+                        row["status"] == "error" and row.get("attempted_events", 1) == 0
+                        for row in rows
+                    ),
+                    "errors": sum(row["status"] == "error" for row in attempted),
+                    "timeouts": sum(row["status"] == "timeout" for row in attempted),
+                    "incomplete": sum(row["status"] == "incomplete" for row in attempted),
+                    **latency_summary(in_process),
+                    "failed": sum(row["status"] != "ok" for row in attempted),
+                    "http_latency": _http_latency(http, "http_ms"),
+                    "pipeline_latency": _http_latency(http, "pipeline_ms"),
+                    "runtime_unverified": sum(
+                        row.get("runtime_identity") != "verified" for row in http
+                    ),
                     "outcomes": {
                         outcome: latency_summary(
-                            [row for row in valid if row["outcome"] == outcome]
+                            [row for row in valid_staged if row.get("outcome") == outcome]
                         )
                         for outcome in ("generated", "model_abstention", "deterministic_abstention")
                     },
@@ -181,7 +237,7 @@ def summarize(attempts: Sequence[dict[str, Any]], *, mode: Mode) -> list[dict[st
                         stage: latency_summary(
                             [
                                 {"status": "ok", "duration_ms": row["stage_ms"][stage][0]}
-                                for row in valid
+                                for row in valid_staged
                             ]
                         )
                         for stage in REQUIRED_STAGES
@@ -196,10 +252,12 @@ def render_summary(attempts: Sequence[dict[str, Any]], *, mode: Mode) -> str:
     lines = [
         f"# Latency campaign ({mode})",
         "",
-        "Scope: in-process analysis through JSON; initialization and HTTP/UI excluded.",
+        "In-process timings and HTTP/server pipeline timings use separate populations.",
+        "Mode is caller-declared; HTTP runtime identity may be unverified.",
         "",
-        "| Scenario | Phase | Attempts | OK | Errors | Timeouts | Incomplete | Med ms | p95 ms |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Scenario | Phase | Planned | Blocked | Attempted | Results | OK | Errors | Timeouts "
+        "| Incomplete | Pre-request errors | In-process n | Med ms | p95 ms |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for group in summarize(attempts, mode=mode):
         cells = [
@@ -207,14 +265,44 @@ def render_summary(attempts: Sequence[dict[str, Any]], *, mode: Mode) -> str:
             for key in (
                 "scenario",
                 "phase",
+                "planned",
+                "blocked",
                 "attempted",
-                "n",
+                "results",
+                "successes",
                 "errors",
                 "timeouts",
                 "incomplete",
+                "unattempted_errors",
+                "n",
                 "median_ms",
                 "p95_ms",
             )
+        ]
+        lines.append(
+            "| " + " | ".join("not measured" if c is None else str(c) for c in cells) + " |"
+        )
+    lines += [
+        "",
+        "## HTTP and server pipeline durations",
+        "",
+        "Successful HTTP samples only; these populations are not mixed with in-process timings.",
+        "",
+        "| Scenario | Phase | HTTP n | HTTP median ms | HTTP p95 ms | Pipeline n "
+        "| Pipeline median ms | Pipeline p95 ms |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for group in summarize(attempts, mode=mode):
+        http, pipeline = group["http_latency"], group["pipeline_latency"]
+        cells = [
+            group["scenario"],
+            group["phase"],
+            http["n"],
+            http["median_ms"],
+            http["p95_ms"],
+            pipeline["n"],
+            pipeline["median_ms"],
+            pipeline["p95_ms"],
         ]
         lines.append(
             "| " + " | ".join("not measured" if c is None else str(c) for c in cells) + " |"
