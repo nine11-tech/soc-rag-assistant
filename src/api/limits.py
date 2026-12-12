@@ -10,6 +10,7 @@ one or more chunks). For POST /analyze, /chat and /retrieve it checks, in order:
    missing or wrong, so we count them ourselves)                       -> else 413
 4. The body is not empty                                                -> else 400
 5. The JSON nesting depth is not above MAX_JSON_DEPTH                   -> else 422
+6. No JSON string holds an unpaired UTF-16 surrogate escape         -> else 400
 
 Then the body is handed to FastAPI unchanged. Checking the depth on the raw
 bytes protects the JSON parser: a body like "[[[[...]]]]" with thousands of
@@ -59,6 +60,50 @@ def json_depth(body: bytes) -> int:
         elif byte in CLOSERS:
             depth -= 1
     return deepest
+
+
+HEX_DIGITS = frozenset(b"0123456789abcdefABCDEF")
+U = ord("u")
+
+
+def has_lone_surrogate(body: bytes) -> bool:
+    """True if a JSON string holds a \\uD800-\\uDFFF escape that is not a valid pair.
+
+    Python's JSON parser accepts such an escape ("\\ud800" alone) and makes a
+    str that cannot be encoded to UTF-8, so the request failed later with a
+    500 (#123). A valid pair is a high surrogate (D800-DBFF) immediately
+    followed by a low one (DC00-DFFF), like "\\ud83d\\ude00" (an emoji).
+    Counted on the raw bytes, like json_depth(). Raw surrogate bytes are not
+    valid UTF-8, so the parser already rejects those.
+    """
+    i, size = 0, len(body)
+    in_string = high_pending = False
+    while i < size:
+        byte = body[i]
+        if not in_string:
+            in_string = byte == QUOTE
+            i += 1
+            continue
+        if byte == BACKSLASH and i + 1 < size:
+            hex_part = body[i + 2 : i + 6]
+            if body[i + 1] == U and len(hex_part) == 4 and HEX_DIGITS.issuperset(hex_part):
+                code = int(hex_part, 16)
+                is_low = 0xDC00 <= code <= 0xDFFF
+                if is_low != high_pending:
+                    return True  # low without a high before it, or high without a low after it
+                high_pending = 0xD800 <= code <= 0xDBFF
+                i += 6
+                continue
+            if high_pending:
+                return True
+            i += 2
+            continue
+        if high_pending:
+            return True
+        if byte == QUOTE:
+            in_string = False
+        i += 1
+    return high_pending
 
 
 def is_json_content_type(value: bytes | None) -> bool:
@@ -116,6 +161,11 @@ class RequestLimitsMiddleware:
         # 5. Nesting depth
         if json_depth(body) > settings.max_json_depth:
             return await reject("invalid_alert")
+
+        # 6. Unpaired UTF-16 surrogate escape (#123): accepted by the JSON parser,
+        # but the string cannot be encoded to UTF-8 later on (was a 500).
+        if has_lone_surrogate(body):
+            return await reject("invalid_json")
 
         # Give the body we already read to FastAPI, as if it came from the client.
         await self.app(scope, replay_body(body, receive), send)

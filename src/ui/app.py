@@ -259,7 +259,12 @@ def render_alert(alert: dict[str, Any], origin: str | None, index: int | str) ->
                 st.text(origin)
     with st.expander(L["show_raw_json"]):
         # The alert is untrusted data: shown as code, never rendered.
-        st.code(json.dumps(alert, indent=2, ensure_ascii=False), language="json")
+        try:
+            raw_json = json.dumps(alert, indent=2, ensure_ascii=False)
+        except RecursionError:
+            # A high configured depth can exceed the pretty printer's recursion limit.
+            raw_json = json.dumps(alert, ensure_ascii=False)
+        st.code(raw_json, language="json")
 
 
 def render_header_card(report: dict[str, Any], index: int | str) -> None:
@@ -419,6 +424,8 @@ def render_message(index: int | str, message: dict[str, Any], is_last: bool = Fa
             render_alert(message["alert"], None if chip else message.get("origin"), index)
         elif kind == "attachment":
             pass  # the chip above is the whole message; the error is in the reply
+        elif kind == "rejected_input":
+            st.text(message.get("text") or L["rejected_input"])
         elif kind == "question":
             st.text(message["text"])
         elif kind == "report":
@@ -435,7 +442,9 @@ def render_message(index: int | str, message: dict[str, Any], is_last: bool = Fa
                 st.error(L[message["label"]], icon=None)
             else:
                 st.text(L[message["label"]])
-            if message.get("details"):
+            if validation := message.get("validation"):
+                st.text(L[f"input_{validation['code']}"].format(**validation["params"]))
+            elif message.get("details"):
                 st.code(message["details"], language=None)
 
         # Suggestions only under the latest assistant message (older ones are stale).
