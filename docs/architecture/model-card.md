@@ -39,3 +39,21 @@ local storage and writable runtime files. No remote fallback is allowed.
 This candidate remains pending the #42 evaluation freeze, a reproducible
 controlled run, and team sign-off on the limitations above.
 
+## Required freeze record before #65
+
+This card must not authorize a live campaign by itself. The final reviewed
+record must attach one immutable receipt containing:
+
+- application commit, full versus compact generation mode, prompt version and
+  response-schema version;
+- verified embedding model, active-index manifest, ATT&CK corpus and model-file
+  fingerprints;
+- host OS/WSL and runtime versions, CPU count, total RAM, container limits,
+  operator and private evidence location;
+- one-request-per-scenario budget, the SC-03 insufficient-evidence no-call
+  decision, timeout, and an explicit no-retry policy.
+
+The 5 GiB LLM container limit is only one process limit; it is not a statement
+of the total RAM required by the host or by other services. Khalid's SecOps
+review and the operator's machine check must be recorded with the receipt.
+
