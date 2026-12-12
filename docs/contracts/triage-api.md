@@ -239,14 +239,14 @@ Réponse produite :
     }
   ],
   "potential_impact": {
-    "fr": "Exécution de code arbitraire sur le poste, pouvant mener au téléchargement d'une charge malveillante ou à une persistance.",
-    "en": "Arbitrary code execution on the host, which could lead to a malicious payload download or persistence."
+    "fr": "Hypothèse non établie par les preuves : si le contenu de la commande s'est réellement exécuté, il a pu lancer du code arbitraire sur le poste (téléchargement d'une charge malveillante ou persistance). L'alerte montre seulement le lancement du processus, ni l'exécution effective de ce contenu ni ses effets.",
+    "en": "Hypothesis not established by the evidence: if the command content actually ran, it may have executed arbitrary code on the host (malicious payload download or persistence). The alert only shows the process start, not that this content ran or what it did."
   },
   "recommendations": [
     {
       "action": {
-        "fr": "Décoder et analyser la commande PowerShell dans un environnement isolé.",
-        "en": "Decode and analyse the PowerShell command in an isolated environment."
+        "fr": "Décoder la commande encodée de façon statique, comme texte uniquement (Base64, UTF-16LE), sans jamais l'exécuter, puis analyser le texte obtenu.",
+        "en": "Decode the encoded command statically, as text only (Base64, UTF-16LE), without ever executing it, then analyse the resulting text."
       },
       "priority": "high",
       "requires_analyst_approval": true
@@ -502,14 +502,14 @@ Exemple de requête (le rapport de l'exemple 2.3 et une question en français) :
       }
     ],
     "potential_impact": {
-      "fr": "Exécution de code arbitraire sur le poste, pouvant mener au téléchargement d'une charge malveillante ou à une persistance.",
-      "en": "Arbitrary code execution on the host, which could lead to a malicious payload download or persistence."
+      "fr": "Hypothèse non établie par les preuves : si le contenu de la commande s'est réellement exécuté, il a pu lancer du code arbitraire sur le poste (téléchargement d'une charge malveillante ou persistance). L'alerte montre seulement le lancement du processus, ni l'exécution effective de ce contenu ni ses effets.",
+      "en": "Hypothesis not established by the evidence: if the command content actually ran, it may have executed arbitrary code on the host (malicious payload download or persistence). The alert only shows the process start, not that this content ran or what it did."
     },
     "recommendations": [
       {
         "action": {
-          "fr": "Décoder et analyser la commande PowerShell dans un environnement isolé.",
-          "en": "Decode and analyse the PowerShell command in an isolated environment."
+          "fr": "Décoder la commande encodée de façon statique, comme texte uniquement (Base64, UTF-16LE), sans jamais l'exécuter, puis analyser le texte obtenu.",
+          "en": "Decode the encoded command statically, as text only (Base64, UTF-16LE), without ever executing it, then analyse the resulting text."
         },
         "priority": "high",
         "requires_analyst_approval": true
@@ -1601,6 +1601,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + R1-F3 (#124) | Moteur factice, modèle PowerShell suspect : l'impact potentiel devient une hypothèse non établie par les preuves (l'alerte montre le lancement du processus, pas l'exécution effective de la charge ni ses effets) ; la recommandation 1 exige un décodage statique, comme texte uniquement, sans jamais exécuter la charge (plus d'« environnement isolé »). Textes FR/EN équivalents. Le format du rapport ne change pas. |
 | v0.2 + S3-06 | `/retrieve` avec le retriever dense (`RETRIEVER=dense`) ajoute `evidence_status` (`"supported"`, `"weak"`, `"none"`) et `abstention_reason` (`{fr, en}`). Une réponse `"weak"` ou `"none"` renvoie `results: []` avec une raison bilingue et ne cite donc aucune source ; `"supported"` exige un document **ATT&CK pertinent** au-dessus du seuil de support, et ne cite que de tels résultats au-dessus du plancher de citation. La pertinence est un contrôle lexical provisoire sur le **titre** ou un jeton identifiant (chiffre et lettre) : seuls les artefacts de comportement comptent (pas `host`, `user`, `event_id` ni `destination_hostname`, y compris en `sysmon`/`json`), les jetons de moins de 4 caractères, nombres purs, prose/tactiques génériques sont ignorés ; les chemins (disque, UNC, relatifs, espaces intermédiaires, barres obliques) sont retirés et seuls les exécutables **terminaux** sont capturés, afin de conserver `lsass`/`powershell` tout en écartant `Injection`/`2015`/`tool.exe` et les répertoires nommés comme des exécutables, même avec plusieurs chemins ; un identifiant ATT&CK présent uniquement dans les champs de l'alerte (`normalized`/`sysmon`/`json`) est ignoré comme preuve et ne peut jamais autoriser `"supported"` ni une citation ; seule une requête texte explicite peut l'utiliser comme recherche exacte ; une URL s'arrête à l'espace suivant ; les identifiants ATT&CK gardent leur suffixe (`t1003_001` ≠ `t1003_006`). Un nom d'hôte, un fragment de chemin, un nombre ou une prose ne peut donc pas autoriser une technique sans rapport. Les règles Sigma ne sont jamais citées comme support tant qu'elles ne sont pas évaluées. `"supported"` signifie qu'une source ATT&CK est pertinente pour la requête, pas que l'activité est malveillante ni qu'une règle a déclenché. Les deux champs sont omis quand le retriever n'a pas d'échelle calibrée (moteur factice), dont le format reste inchangé. Seuils provisoires `0.30` / `0.50` / `0.35` (S3-02). Contrat toujours en brouillon v0.2. |
 | v0.2 + revue S3-08 (#95) | Le budget des requêtes normalisées omet chaque artefact trop grand et continue avec les suivants, toujours entiers et dans l'ordre d'origine. Ajout de `omitted_artifacts` (défaut `[]`, noms seuls) à la réponse `/retrieve`. HTTP `200` est conservé pour les recherches partielles et sans artefact retenu et ne garantit pas une recherche de tous les artefacts. Les requêtes à plat `sysmon` / `json` conservent leur troncature historique, non signalée par ce champ. Mise à jour des clients stricts nécessaire ; contrat toujours en brouillon v0.2, approbation des leads en attente. |
 | v0.2 + S3-08 | `/retrieve` avec `source: "normalized"` passe par l'orchestrateur de triage : `query_used` suit le format S3-04 (`champ=valeur JSON`, tous les artefacts présents, artefacts entiers seulement sous `MAX_QUERY_CHARS`). À cette étape, avant le correctif de revue de la PR #95 ajoutant `omitted_artifacts`, la forme de la réponse était inchangée ; les formats `sysmon` et `json` ne changent pas. |
