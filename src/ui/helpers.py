@@ -384,8 +384,14 @@ def detect_input(text: str) -> dict[str, Any]:
     if not stripped:
         return {"kind": "empty"}
     if stripped[0] in "{[":  # it looks like JSON: never send it as a question
+        # Parse the paste as typed so every reported line/column (decoder,
+        # bracket check, long integer) points into the original text (#127).
+        # Leading whitespace json.loads would refuse (e.g. a no-break space)
+        # becomes plain spaces of the same length; line breaks are kept.
+        leading = text[: len(text) - len(text.lstrip())]
+        json_text = re.sub(r"[^\r\n]", " ", leading) + stripped
         try:
-            return {"kind": "alert", "alert": parse_alert_text(stripped)}
+            return {"kind": "alert", "alert": parse_alert_text(json_text)}
         except InputValidationError as exc:
             return {"kind": "invalid_json", "validation": exc.issue}
     if contains_surrogate(stripped):

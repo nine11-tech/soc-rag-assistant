@@ -417,3 +417,71 @@ def test_runbook_invalid_json_paste_shows_line_and_column(
     assert post_requests == []
     assert [error.value for error in at.error] == [labels["invalid_json"]]
     assert expected in [element.value for element in at.text]
+
+
+# ---------------------------------------------------------------------------
+# #127 review of PR #141: positions refer to the original paste, whitespace included
+# ---------------------------------------------------------------------------
+
+
+def _pasted_position(text: str) -> dict[str, Any]:
+    result = helpers.detect_input(text)
+    assert result["kind"] == "invalid_json"
+    issue: dict[str, Any] = result["validation"]
+    assert issue["code"] == "invalid_json"
+    params: dict[str, Any] = issue["params"]
+    return params
+
+
+@pytest.mark.parametrize(
+    ("text", "line", "column"),
+    [
+        ('\n  {"x":}', 2, 8),  # the reviewers' example (was line 1, column 6)
+        ('   {"x":}', 1, 9),  # leading spaces only, still line 1
+        ('\r\n\r\n {"x": 1,\r\n "y": }', 4, 7),  # CRLF paste
+        ('\u00a0\n {"x":}', 2, 7),  # whitespace json.loads refuses is still accepted
+        ('\n\n  {"data": [1, 2}', 3, 17),  # bracket check, before the decoder
+    ],
+)
+def test_pasted_invalid_json_position_counts_leading_whitespace(
+    text: str, line: int, column: int
+) -> None:
+    assert _pasted_position(text) == {"line": line, "column": column}
+
+
+@pytest.mark.parametrize("text", ['\r\n {"x": 1}\r\n\r\n', '\u00a0\n{"x": 1}\u00a0'])
+def test_pasted_alert_with_surrounding_whitespace_still_parses(text: str) -> None:
+    assert helpers.detect_input(text) == {"kind": "alert", "alert": {"x": 1}}
+
+
+def test_pasted_long_integer_position_counts_leading_whitespace() -> None:
+    digits = sys.get_int_max_str_digits() + 1
+    text = '\n\n  {"count":\n -' + "1" * digits + "}"
+    assert _pasted_position(text) == {"line": 4, "column": 2}
+
+
+def test_uploaded_file_position_matches_the_pasted_text() -> None:
+    """The file path parses the bytes as they are; a paste of the same text agrees."""
+    text = '\r\n  {"x":}'
+    with pytest.raises(helpers.InputValidationError) as error:
+        helpers.parse_alert_text(text.encode("utf-8"))
+    assert error.value.issue["params"] == {"line": 2, "column": 8}
+    assert _pasted_position(text) == {"line": 2, "column": 8}
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("fr", "L\u2019alerte contient du JSON mal formé (ligne 2, colonne 8)."),
+        ("en", "The alert contains malformed JSON (line 2, column 8)."),
+    ],
+)
+def test_pasted_invalid_json_with_leading_newline_renders_original_position(
+    post_requests: list[str], language: str, expected: str
+) -> None:
+    at = AppTest.from_file(APP_PATH, default_timeout=30).run()
+    at.sidebar.radio(key="ui_language").set_value(language).run()
+    at.chat_input(key="chat_box").set_value('\n  {"x":}').run()
+    assert not at.exception
+    assert post_requests == []
+    assert expected in [element.value for element in at.text]
