@@ -2,9 +2,9 @@
 
 Related to [#39](https://github.com/nine11-tech/soc-rag-assistant/issues/39).
 
-Status: implemented and passing offline; overall validation remains pending.
-Keep the PR in Draft while the full-suite/CI validation is unresolved. This
-document does not mark the issue complete.
+Status: implemented and passing focused tests; scope acceptance remains pending.
+Keep the PR in Draft and issue #39 open until the owner's changes-requested
+review is revisited and the validation scope is accepted.
 
 ## Components and scope
 
@@ -99,15 +99,44 @@ index, one requires fetched Sigma sources, and one needs symlink privileges.
 The three warnings are existing Chroma legacy embedding configuration
 deprecations. The new tests have no skips or expected failures.
 
+On 2026-12-12, the focused command was run again on Windows / Python 3.12.10
+with the unchanged test code at `f0c675fd7902a2ebf7014a19d4fc2b9c7e2823ae`
+and this documentation edit: **136 passed in 8.88s**. The full Windows suite
+was not rerun for this documentation-only correction.
+
+## GitHub CI and independent review of the original PR head
+
+The following checks passed on PR head
+`f0c675fd7902a2ebf7014a19d4fc2b9c7e2823ae` on 2026-12-03:
+
+- [quality](https://github.com/nine11-tech/soc-rag-assistant/actions/runs/47006027684/job/143911269217):
+  pinned Linux / Python 3.12.16. Abdelhak's independent inspection of this job
+  reports **1,403 passed, 12 skipped, 6 subtests passed**, with no failures.
+- [secret-scan](https://github.com/nine11-tech/soc-rag-assistant/actions/runs/47006027684/job/143911269706): passed.
+- [compose-health](https://github.com/nine11-tech/soc-rag-assistant/actions/runs/47006027654/job/143911268237): passed.
+
+These are GitHub results on the original head, not a new local Docker run or
+evidence for a later commit. The GitHub job metadata confirms the tested SHA
+and success; the detailed test count and Python version above are attributed
+to [Abdelhak's review](https://github.com/nine11-tech/soc-rag-assistant/pull/112#pullrequestreview-6214552255).
+That review separately reports **1,403 passed, 12 skipped, 6 subtests** on the
+same head using local Linux / Python 3.14.8, and **1,691 passed, 12 skipped,
+6 subtests** after applying the patch to dev `da38eb37e2afe8536f29b562143cd44631c6f2db`.
+These colleague-reported runs are distinct from the Windows results above.
+
+Abdelhak approved the library contract-test scope on the original head. This
+does not dismiss or replace the owner's existing changes-requested review.
+Revalidation of the updated PR and acceptance of its scope remain human decisions.
+
 ## Remaining validation and limitations
 
 - No S4-03/S4-04 integration test is blocked by a missing component: both real
   components execute in this suite.
-- Full Linux CI (`quality`, `secret-scan`, `compose-health`) remains to be
-  confirmed on the PR; the local full suite is not green on Windows.
-- Wiring the structured generator into `POST /analyze` remains S4-07 work,
-  as documented in `docs/generation/report.md`. These library tests do not
-  establish end-to-end endpoint enforcement.
+- CI for any subsequent commit must be checked on that commit; the documented
+  local Windows full suite above was not green and its five baseline failures
+  are not Linux failures.
+- S4-07 endpoint integration was subsequently merged into dev in PR #118.
+  These library tests do not establish end-to-end endpoint enforcement.
 - The transport fixture proves validation of supplied JSON, not that a real
   model generates compliant output. Bilingual semantic equivalence, factual
   prose quality, real model inference and analyst sign-off remain outside
