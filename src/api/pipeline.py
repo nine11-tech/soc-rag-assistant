@@ -252,13 +252,13 @@ class FakePipeline(Pipeline):
                     mitre_name="OS Credential Dumping: LSASS Memory",
                     confidence="low",
                     justification=BilingualText(
-                        fr="Possible activité d'accès aux identifiants : un processus non système "
-                        f"({source}) a accédé "
+                        fr="Possible activité d'accès aux identifiants : le processus source "
+                        f"enregistré ({source}) a accédé "
                         f"à lsass.exe (GrantedAccess {access}). Sans comportement de dump "
                         "confirmé, c'est une "
                         "hypothèse, pas une conclusion.",
-                        en=f"Possible credential-access activity: a non-system process ({source}) "
-                        "accessed lsass.exe "
+                        en="Possible credential-access activity: the recorded source process "
+                        f"({source}) accessed lsass.exe "
                         f"(GrantedAccess {access}). Without confirmed dump behaviour, this is a "
                         "hypothesis, "
                         "not a conclusion.",
