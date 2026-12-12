@@ -138,7 +138,11 @@ def test_every_analyst_message_gets_an_answer_or_an_error(
     send(
         state, api, conversation.alert_request({"EventID": 3}, None, "json", "en")
     )  # unknown -> abstains
-    send(state, api, conversation.file_error_request("bad.json", "Invalid JSON"))
+    send(
+        state,
+        api,
+        conversation.file_error_request("bad.json", {"code": "invalid_json", "params": {}}),
+    )
 
     monkeypatch.setattr(helpers, "get_api_url", lambda: "http://127.0.0.1:1")  # API down
     monkeypatch.setattr(
@@ -229,20 +233,20 @@ def test_file_plus_question_answers_about_the_new_report(api: Any) -> None:
 @pytest.mark.parametrize(
     "data, expected",
     [
-        (b"{not json", "Invalid JSON"),
-        (b"[1, 2, 3]", "JSON object"),
-        (b"\xff\xfe\x00bad", None),  # not UTF-8
+        (b"{not json", "invalid_json"),
+        (b"[1, 2, 3]", "not_object"),
+        (b"\xff\xfe\x00bad", "invalid_utf8"),
     ],
     ids=["broken-json", "not-an-object", "not-utf8"],
 )
-def test_invalid_file_gives_a_clear_error(api: Any, data: bytes, expected: str | None) -> None:
+def test_invalid_file_gives_a_clear_error(api: Any, data: bytes, expected: str) -> None:
     state = new_state()
     attach(state, api, "bad.json", data)
     chip_msg, reply = state["messages"]
     assert chip_msg["kind"] == "attachment" and chip_msg["file"]["name"] == "bad.json"
     assert reply["label"] == "file_error" and reply["error"]
-    if expected:
-        assert expected in reply["details"]
+    assert reply["validation"] == {"code": expected, "params": {}}
+    assert reply["details"] is None
     assert state["report"] is None
 
 
@@ -250,8 +254,13 @@ def test_oversized_file_is_refused_before_parsing(api: Any) -> None:
     state = new_state()
     data = b"{" + b" " * helpers.MAX_UPLOAD_BYTES + b"}"
     attach(state, api, "huge.json", data)
-    assert state["messages"][-1]["label"] == "file_error"
-    assert "too large" in state["messages"][-1]["details"]
+    reply = state["messages"][-1]
+    assert reply["label"] == "file_error"
+    assert reply["validation"] == {
+        "code": "too_large",
+        "params": {"size": len(data), "limit": helpers.MAX_UPLOAD_BYTES},
+    }
+    assert reply["details"] is None
 
 
 def test_file_too_big_for_the_api_plus_question(api: Any) -> None:
