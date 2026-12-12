@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
@@ -133,12 +134,46 @@ def contains_surrogate(text: str) -> bool:
     return re.search(r"[\ud800-\udfff]", text) is not None
 
 
+def _line_column(text: str, position: int) -> tuple[int, int]:
+    """1-based line and column of a character index, counted like json.JSONDecodeError.
+
+    Only these two numbers are shown to the analyst, never the input itself (#127).
+    """
+    line = text.count("\n", 0, position) + 1
+    column = position - text.rfind("\n", 0, position)  # rfind gives -1 on line 1
+    return line, column
+
+
+def _invalid_json_at(text: str, position: int) -> InputValidationError:
+    line, column = _line_column(text, position)
+    return InputValidationError("invalid_json", line=line, column=column)
+
+
+# Strings and integer literals in JSON text (used only after a decoder failure).
+_JSON_STRING = re.compile(r'"(?:\\.|[^"\\])*"')
+_JSON_INTEGER = re.compile(r"(?:(?<=[\[:,\s])|^)-?(\d+)(?![\d.eE])")
+
+
+def _too_long_integer_position(text: str) -> int:
+    """Where the first integer longer than Python's digit limit starts (0 if none found).
+
+    json.loads raises a plain ValueError, without a position, for such an
+    integer. Strings are blanked (same length) so digits inside them are skipped.
+    """
+    limit = sys.get_int_max_str_digits()
+    blanked = _JSON_STRING.sub(lambda match: " " * len(match.group()), text)
+    for match in _JSON_INTEGER.finditer(blanked):
+        if limit and len(match.group(1)) > limit:
+            return match.start()
+    return 0
+
+
 def _check_json_text_depth(text: str) -> None:
     """Count containers outside strings before invoking the JSON decoder."""
     closers: list[str] = []
     closing = {"{": "}", "[": "]"}
     in_string = escaped = False
-    for char in text:
+    for position, char in enumerate(text):
         if in_string:
             if escaped:
                 escaped = False
@@ -153,7 +188,7 @@ def _check_json_text_depth(text: str) -> None:
             if len(closers) > MAX_JSON_DEPTH:
                 raise InputValidationError("too_deep", limit=MAX_JSON_DEPTH)
         elif char in "}]" and (not closers or closers.pop() != char):
-            raise InputValidationError("invalid_json")
+            raise _invalid_json_at(text, position)
 
 
 def _check_json_values(value: Any, parent_depth: int) -> None:
@@ -211,8 +246,11 @@ def parse_alert_text(text: str | bytes) -> dict[str, Any]:
         raise
     except RecursionError:
         raise InputValidationError("decoder_depth") from None
+    except json.JSONDecodeError as exc:
+        raise _invalid_json_at(text, exc.pos) from None
     except ValueError:
-        raise InputValidationError("invalid_json") from None
+        # Only an integer over Python's digit limit gets here (no position given).
+        raise _invalid_json_at(text, _too_long_integer_position(text)) from None
 
     if not isinstance(data, dict):
         raise InputValidationError("not_object")
@@ -346,8 +384,14 @@ def detect_input(text: str) -> dict[str, Any]:
     if not stripped:
         return {"kind": "empty"}
     if stripped[0] in "{[":  # it looks like JSON: never send it as a question
+        # Parse the paste as typed so every reported line/column (decoder,
+        # bracket check, long integer) points into the original text (#127).
+        # Leading whitespace json.loads would refuse (e.g. a no-break space)
+        # becomes plain spaces of the same length; line breaks are kept.
+        leading = text[: len(text) - len(text.lstrip())]
+        json_text = re.sub(r"[^\r\n]", " ", leading) + stripped
         try:
-            return {"kind": "alert", "alert": parse_alert_text(stripped)}
+            return {"kind": "alert", "alert": parse_alert_text(json_text)}
         except InputValidationError as exc:
             return {"kind": "invalid_json", "validation": exc.issue}
     if contains_surrogate(stripped):
