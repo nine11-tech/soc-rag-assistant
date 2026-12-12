@@ -63,6 +63,30 @@ A compromise asserted without evidence is `unsupported`, not `undecidable`. `sup
 
 The header is in `docs/evaluation/claim-annotations.template.csv`. List cells use `;`.
 
+## Traceability rules (checked)
+
+- **Alert input.** The alert file of the case is the `alert_file` of
+  `data/benchmark/manifest.csv`. Its digest must equal `alert_sha256` in the gold record, and the
+  CSV value must equal both.
+- **Report.** `report_path` must be inside `reports/evaluation-runs/<run_id>/`, named for the case
+  (a `<case_id>/` directory or a `<case_id>.*` file). It must be listed with `report_sha256` in the
+  run receipt `reports/evaluation-runs/<run_id>/SHA256SUMS` (`<sha256>  <path relative to the run
+  directory>`), and the file must hash to that digest. The receipt format is proposed here until
+  S5-01 fixes the run layout.
+- **Hash policy.** Text files are hashed after CRLF -> LF normalization, the rule used by
+  `reports/eval-manifest.yml`, so a Windows checkout gives the same digest. `--hash exact` hashes
+  the raw bytes instead.
+- **Claim pointer.** `claim_pointer` is an RFC 6901 pointer that must resolve in the report JSON.
+  The normalized `claim_text` (Unicode NFKC, case and spaces ignored) must appear in one text value
+  under that pointer. A claim split out of a longer sentence is a substring of it; `...` marks
+  omitted words, and the parts must appear in order. A paraphrase is refused: copy the words of the
+  report. For a `mitre_mapping` claim, `reported_mitre` must also appear under the pointer.
+- **Evidence pointers.** Each pointer is `file#/json/pointer`. The file must be the alert, the
+  context file or the report of the same case and run, and the pointer must resolve.
+
+These checks prove that a claim and its evidence exist where the row says. They do not prove that
+the evidence supports the claim: that is the reviewers' label.
+
 ## Legacy ATT&CK IDs (BM-017, BM-018, BM-019)
 
 The gold file keeps `T1562` and `T1070.001`, revoked in the pinned ATT&CK Enterprise v20.0
@@ -90,6 +114,6 @@ python scripts/check_claim_annotations.py
 python scripts/check_claim_annotations.py --final
 ```
 
-The first command checks structure and traceability: hashes of alerts and reports, pointers,
-labels, two distinct reviewers, agreement and status. `--final` also requires claims for all 20
+The first command checks structure and the traceability rules above, plus labels, two distinct
+reviewers, agreement and status. `--final` also requires claims for all 20
 cases and no disputed claim. A passing check does not mean the labels are right or approved.

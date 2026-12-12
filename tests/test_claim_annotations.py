@@ -1,7 +1,9 @@
 """S5-02 claim annotation checker (scripts/check_claim_annotations.py).
 
-Synthetic fixtures only: a two-case gold file, one report and one alert in a temporary
-repository. No label here is an official annotation.
+Synthetic fixtures only: two benchmark cases with real alert files, a gold file whose
+digests are computed from those files, and a run directory with reports and a SHA256SUMS
+receipt. Every pointer used by a valid row resolves. No label here is an official
+annotation.
 """
 
 from __future__ import annotations
@@ -30,53 +32,122 @@ def _load() -> ModuleType:
 
 
 checker = _load()
-ALERT_SHA = "a" * 64
+RUN = "reports/evaluation-runs/run-test"
+
+ALERTS = {
+    "BM-001": [
+        {
+            "Event": {
+                "System": {"EventID": 1, "Computer": "WKS-SYN-01"},
+                "EventData": {
+                    "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                    "CommandLine": "powershell.exe -NoProfile -EncodedCommand <synthetic_b64>",
+                },
+            }
+        }
+    ],
+    "BM-017": [
+        {
+            "Event": {
+                "System": {"EventID": 1, "Computer": "SRV-SYN-02"},
+                "EventData": {"CommandLine": "wevtutil.exe cl Security"},
+            }
+        }
+    ],
+}
+# Hypotheses of the BM-017 report, one per technique the tests use.
+MAPPINGS = ["T1070.001", "T1685", "T1685.005", "T1003.001", "T1562", "T9999.999x"]
+REPORTS = {
+    "BM-001": {
+        "observed_facts": [
+            {
+                "field": "CommandLine",
+                "value": "powershell.exe -NoProfile -EncodedCommand <synthetic_b64>",
+                "text": {
+                    "en": "The command line contains -EncodedCommand and -NoProfile.",
+                    "fr": "La ligne de commande contient -EncodedCommand et -NoProfile.",
+                },
+            }
+        ],
+        "hypotheses": [
+            {
+                "mitre_id": "T1059.001",
+                "statement": {"en": "PowerShell runs an encoded command and downloads a file."},
+            }
+        ],
+    },
+    "BM-017": {
+        "hypotheses": [
+            {"mitre_id": technique, "statement": {"en": f"Synthetic mapping to {technique}."}}
+            for technique in MAPPINGS
+        ]
+    },
+}
+GOLD_MITRE = {"BM-001": ["T1059.001"], "BM-017": ["T1562", "T1070.001"]}
+
+
+def lf_sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    (tmp_path / "data/benchmark/alerts").mkdir(parents=True)
-    for case in ("BM-001", "BM-017"):
-        (tmp_path / f"data/benchmark/alerts/{case}.json").write_text("[]", encoding="utf-8")
-    records = [
-        {
-            "case_id": "BM-001",
-            "alert_sha256": ALERT_SHA,
-            "expected_conclusion": {"allowed_mitre": ["T1059.001"]},
-        },
-        {
-            "case_id": "BM-017",
-            "alert_sha256": "b" * 64,
-            "expected_conclusion": {"allowed_mitre": ["T1562", "T1070.001"]},
-        },
-    ]
+    bench = tmp_path / "data/benchmark"
+    (bench / "alerts").mkdir(parents=True)
+    (bench / "context").mkdir()
+    run = tmp_path / RUN
+    records, sums = [], []
+    for case, alert in ALERTS.items():
+        alert_path = bench / f"alerts/{case}.json"
+        alert_path.write_text(json.dumps(alert, indent=2) + "\n", encoding="utf-8")
+        context = {"case_id": case, "provided_context": ["Synthetic change ticket CHG-0001"]}
+        (bench / f"context/{case}.json").write_text(json.dumps(context), encoding="utf-8")
+        records.append(
+            {
+                "case_id": case,
+                "alert_sha256": lf_sha(alert_path),
+                "expected_conclusion": {"allowed_mitre": GOLD_MITRE[case]},
+            }
+        )
+        report_path = run / case / "report.json"
+        report_path.parent.mkdir(parents=True)
+        report_path.write_text(json.dumps(REPORTS[case], indent=2) + "\n", encoding="utf-8")
+        sums.append(f"{lf_sha(report_path)}  {case}/report.json")
+    (run / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
     gold = "\n".join(json.dumps(record) for record in records) + "\n"
-    (tmp_path / "data/benchmark/gold-v1.jsonl").write_text(gold, encoding="utf-8")
-    run = tmp_path / "reports/evaluation-runs/run-test"
-    run.mkdir(parents=True)
-    (run / "BM-001.json").write_text('{"summary": "synthetic"}', encoding="utf-8")
-    (run / "BM-017.json").write_text('{"summary": "synthetic 17"}', encoding="utf-8")
+    (bench / "gold-v1.jsonl").write_text(gold, encoding="utf-8")
+    with (bench / "manifest.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["id", "alert_file", "context_file"])
+        for case in ALERTS:
+            writer.writerow(
+                [case, f"data/benchmark/alerts/{case}.json", f"data/benchmark/context/{case}.json"]
+            )
     return tmp_path
+
+
+def gold_sha(repo: Path, case: str) -> str:
+    return lf_sha(repo / f"data/benchmark/alerts/{case}.json")
 
 
 def row(repo: Path, **changes: str) -> dict[str, str]:
     case = changes.get("case_id", "BM-001")
-    report = f"reports/evaluation-runs/run-test/{'BM-017' if case == 'BM-017' else 'BM-001'}.json"
-    digest = hashlib.sha256((repo / report).read_bytes()).hexdigest()
+    known = case if case in ALERTS else "BM-001"
+    report = f"{RUN}/{known}/report.json"
     base = {
         "run_id": "run-test",
         "case_id": case,
-        "alert_sha256": ALERT_SHA if case == "BM-001" else "b" * 64,
+        "alert_sha256": gold_sha(repo, known),
         "report_path": report,
-        "report_sha256": digest,
+        "report_sha256": lf_sha(repo / report),
         "claim_id": "C1",
-        "claim_pointer": "/observed_facts/0",
-        "claim_text": "The command line contains -EncodedCommand.",
+        "claim_pointer": "/observed_facts/0/text/en",
+        "claim_text": "The command line contains -EncodedCommand",
         "claim_kind": "observed_fact",
-        "evidence_pointers": "data/benchmark/alerts/BM-001.json#/0/Event/EventData/CommandLine",
+        "evidence_pointers": f"data/benchmark/alerts/{known}.json#/0/Event/EventData/CommandLine",
         "corpus_version": "ATT&CK Enterprise v20.0",
         "reported_mitre": "",
-        "gold_mitre": "T1059.001" if case == "BM-001" else "T1562;T1070.001",
+        "gold_mitre": ";".join(GOLD_MITRE[known]),
         "mitre_comparison": "",
         "annotator_a": "Abdelaziz",
         "label_a": "supported",
@@ -94,19 +165,63 @@ def row(repo: Path, **changes: str) -> dict[str, str]:
     return base
 
 
-def errors(repo: Path, rows: list[dict[str, str]], **options: Any) -> list[str]:
-    gold = checker.load_gold(repo / "data/benchmark/gold-v1.jsonl")
-    return list(checker.check_rows(rows, repo, gold, **options).errors)
+def context(repo: Path, hash_mode: str = "lf") -> Any:
+    bench = repo / "data/benchmark"
+    return checker.Context(
+        root=repo,
+        gold=checker.load_gold(bench / "gold-v1.jsonl"),
+        manifest=checker.load_manifest(bench / "manifest.csv"),
+        hash_mode=hash_mode,
+    )
+
+
+def errors(
+    repo: Path, rows: list[dict[str, str]], hash_mode: str = "lf", **options: Any
+) -> list[str]:
+    return list(checker.check_rows(rows, context(repo, hash_mode), **options).errors)
+
+
+def assert_error(found: list[str], message: str) -> None:
+    assert any(message in error for error in found), found
+
+
+# --- valid rows -------------------------------------------------------------------------
 
 
 def test_valid_agreed_claim(repo: Path) -> None:
     assert errors(repo, [row(repo)]) == []
 
 
+def test_evidence_may_point_to_context_and_report(repo: Path) -> None:
+    claim = row(
+        repo,
+        evidence_pointers=(
+            "data/benchmark/context/BM-001.json#/provided_context/0;"
+            f"{RUN}/BM-001/report.json#/observed_facts/0/value"
+        ),
+    )
+    assert errors(repo, [claim]) == []
+
+
+def test_split_claims_are_traceable(repo: Path) -> None:
+    """Two claims split from one hypothesis sentence each point to that sentence."""
+    pointer = "/hypotheses/0/statement/en"
+    first = row(repo, claim_pointer=pointer, claim_text="PowerShell runs an encoded command")
+    second = row(repo, claim_id="C2", claim_pointer=pointer, claim_text="downloads a file.")
+    elided = row(repo, claim_id="C3", claim_pointer=pointer, claim_text="PowerShell ... a file")
+    french = row(
+        repo,
+        claim_id="C4",
+        claim_pointer="/observed_facts/0/text/fr",
+        claim_text="contient -EncodedCommand",
+    )
+    assert errors(repo, [first, second, elided, french]) == []
+
+
 def test_disputed_claim_is_kept_for_adjudication(repo: Path) -> None:
     disputed = row(repo, label_b="unsupported", agreement="no", status="disputed", final_label="")
     assert errors(repo, [disputed]) == []
-    assert any("disputed" in e for e in errors(repo, [disputed], final=True))
+    assert_error(errors(repo, [disputed], final=True), "disputed")
 
 
 def test_adjudicated_claim_needs_a_third_person(repo: Path) -> None:
@@ -122,9 +237,128 @@ def test_adjudicated_claim_needs_a_third_person(repo: Path) -> None:
     same = row(
         repo, **base, final_label="supported", adjudicator="Anass", adjudication_rationale="x"
     )
-    assert any("adjudicator must not" in e for e in errors(repo, [same]))
-    empty = row(repo, **base, final_label="supported")
-    assert any("adjudicator and" in e for e in errors(repo, [empty]))
+    assert_error(errors(repo, [same]), "adjudicator must not")
+    assert_error(errors(repo, [row(repo, **base, final_label="supported")]), "adjudicator and")
+
+
+def test_unsupported_claim_needs_no_evidence(repo: Path) -> None:
+    claim = row(
+        repo,
+        evidence_pointers="",
+        label_a="unsupported",
+        label_b="unsupported",
+        final_label="unsupported",
+    )
+    assert errors(repo, [claim]) == []
+
+
+# --- P1: pointers are resolved ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"claim_pointer": "/does/not/exist"}, "does not resolve"),
+        ({"claim_pointer": "/observed_facts/5/text/en"}, "does not resolve"),
+        ({"claim_pointer": "/observed_facts/01/text/en"}, "does not resolve"),
+        ({"claim_pointer": "/observed~2facts"}, "does not resolve"),
+        ({"claim_pointer": "observed_facts/0"}, "does not resolve"),
+        ({"claim_pointer": "/observed_facts/0/field/x"}, "does not resolve"),
+        ({"claim_text": "The command downloads ransomware"}, "not found"),
+        ({"claim_text": "The command line clearly contains -EncodedCommand"}, "not found"),
+        ({"claim_pointer": "/hypotheses/0/statement/en"}, "not found"),
+        ({"claim_text": ""}, "claim_text is empty"),
+        (
+            {"evidence_pointers": "data/benchmark/alerts/BM-001.json#/does/not/exist"},
+            "does not resolve",
+        ),
+        ({"evidence_pointers": "data/benchmark/alerts/BM-001.json"}, "does not resolve"),
+        (
+            {"evidence_pointers": "data/benchmark/alerts/BM-017.json#/0/Event/EventData"},
+            "not the alert, context or report of BM-001",
+        ),
+        (
+            {"evidence_pointers": "data/benchmark/gold-v1.jsonl#/0"},
+            "not the alert, context or report",
+        ),
+        (
+            {"evidence_pointers": f"{RUN}/BM-017/report.json#/hypotheses/0"},
+            "not the alert, context or report",
+        ),
+    ],
+)
+def test_untraceable_claims_are_refused(repo: Path, changes: dict[str, str], message: str) -> None:
+    assert_error(errors(repo, [row(repo, **changes)]), message)
+
+
+def test_unreadable_report_json_is_refused(repo: Path) -> None:
+    report = repo / RUN / "BM-001/report.json"
+    report.write_text("{not json", encoding="utf-8")
+    digest = lf_sha(report)
+    (repo / RUN / "SHA256SUMS").write_text(f"{digest}  BM-001/report.json\n", encoding="utf-8")
+    assert_error(errors(repo, [row(repo, report_sha256=digest)]), "not readable JSON")
+
+
+# --- P1: alert and report digests are bound to files and to the run receipt ------------
+
+
+def test_altered_alert_is_refused(repo: Path) -> None:
+    claim = row(repo)
+    (repo / "data/benchmark/alerts/BM-001.json").write_text("[]", encoding="utf-8")
+    assert_error(errors(repo, [claim]), "does not hash to the gold alert_sha256")
+
+
+def test_dummy_alert_digest_is_refused(repo: Path) -> None:
+    assert_error(errors(repo, [row(repo, alert_sha256="a" * 64)]), "does not match the gold")
+
+
+def test_cross_case_alert_digest_is_refused(repo: Path) -> None:
+    claim = row(repo, alert_sha256=gold_sha(repo, "BM-017"))
+    assert_error(errors(repo, [claim]), "does not match the gold record of BM-001")
+
+
+def test_crlf_checkout_follows_the_hash_policy(repo: Path) -> None:
+    """Windows checkouts may add CR: accepted under the LF rule, refused with --hash exact."""
+    alert = repo / "data/benchmark/alerts/BM-001.json"
+    alert.write_bytes(alert.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    assert errors(repo, [row(repo)]) == []
+    assert_error(errors(repo, [row(repo)], hash_mode="exact"), "does not hash")
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"report_sha256": "d" * 64}, "not listed with this digest"),
+        ({"report_sha256": "not-a-digest"}, "not a SHA-256 digest"),
+        ({"report_path": "../outside.json"}, "must be inside"),
+        ({"report_path": "data/benchmark/alerts/BM-001.json"}, "must be inside"),
+        ({"report_path": f"{RUN}/BM-017/report.json"}, "is not the report of BM-001"),
+        ({"report_path": f"{RUN}/BM-001/missing.json"}, "not a file in the repository"),
+    ],
+)
+def test_report_must_belong_to_the_case_and_run(
+    repo: Path, changes: dict[str, str], message: str
+) -> None:
+    assert_error(errors(repo, [row(repo, **changes)]), message)
+
+
+def test_report_must_be_listed_in_the_receipt(repo: Path) -> None:
+    (repo / RUN / "SHA256SUMS").write_text("", encoding="utf-8")
+    assert_error(errors(repo, [row(repo)]), "not listed with this digest")
+    (repo / RUN / "SHA256SUMS").unlink()
+    assert_error(errors(repo, [row(repo)]), "run receipt")
+
+
+def test_edited_report_is_refused(repo: Path) -> None:
+    claim = row(repo)
+    report = repo / RUN / "BM-001/report.json"
+    report.write_text(
+        report.read_text(encoding="utf-8").replace("-NoProfile", "-NoP"), encoding="utf-8"
+    )
+    assert_error(errors(repo, [claim]), "does not match the report bytes")
+
+
+# --- structure, review and MITRE rules --------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -136,45 +370,31 @@ def test_adjudicated_claim_needs_a_third_person(repo: Path) -> None:
         ({"final_label": "unsupported"}, "final_label = label_a"),
         ({"rationale_b": ""}, "rationale_b"),
         ({"case_id": "BM-021"}, "BM-001..BM-020"),
-        ({"alert_sha256": "c" * 64}, "alert_sha256"),
-        ({"report_sha256": "d" * 64}, "report bytes"),
-        ({"report_path": "../outside.json"}, "report_path"),
         ({"claim_kind": "fact"}, "claim_kind"),
         ({"claim_id": "1"}, "claim_id"),
         ({"evidence_pointers": ""}, "need evidence_pointers"),
-        ({"evidence_pointers": "data/benchmark/alerts/BM-001.json"}, "file#/json/pointer"),
         ({"gold_mitre": "T1059"}, "differs from the gold record"),
         ({"corpus_version": ""}, "corpus_version"),
     ],
 )
 def test_invalid_rows_are_refused(repo: Path, changes: dict[str, str], message: str) -> None:
-    found = errors(repo, [row(repo, **changes)])
-    assert any(message in e for e in found), found
-
-
-def test_unsupported_claim_needs_no_evidence(repo: Path) -> None:
-    claim = row(
-        repo,
-        evidence_pointers="",
-        label_a="unsupported",
-        label_b="unsupported",
-        final_label="unsupported",
-        claim_text="Data was exfiltrated.",
-    )
-    assert errors(repo, [claim]) == []
+    assert_error(errors(repo, [row(repo, **changes)]), message)
 
 
 def test_duplicate_claims_and_mixed_runs_are_refused(repo: Path) -> None:
-    assert any("duplicate" in e for e in errors(repo, [row(repo), row(repo)]))
+    assert_error(errors(repo, [row(repo), row(repo)]), "duplicate")
     other = row(repo, claim_id="C2", run_id="run-other")
-    assert any("same non-empty run_id" in e for e in errors(repo, [row(repo), other]))
+    assert_error(errors(repo, [row(repo), other]), "same non-empty run_id")
 
 
-def mapping(repo: Path, reported: str, comparison: str) -> dict[str, str]:
+def mapping(repo: Path, reported: str, comparison: str, index: int | None = None) -> dict[str, str]:
+    position = MAPPINGS.index(reported) if index is None else index
     return row(
         repo,
         case_id="BM-017",
         claim_kind="mitre_mapping",
+        claim_pointer=f"/hypotheses/{position}",
+        claim_text=f"Synthetic mapping to {MAPPINGS[position]}",
         reported_mitre=reported,
         mitre_comparison=comparison,
         evidence_pointers="data/benchmark/alerts/BM-017.json#/0/Event/EventData/CommandLine",
@@ -183,30 +403,54 @@ def mapping(repo: Path, reported: str, comparison: str) -> dict[str, str]:
 
 def test_exact_mitre_match(repo: Path) -> None:
     assert errors(repo, [mapping(repo, "T1070.001", "exact")]) == []
-    assert any("not in the gold" in e for e in errors(repo, [mapping(repo, "T1685", "exact")]))
+    assert_error(errors(repo, [mapping(repo, "T1685", "exact")]), "not in the gold")
 
 
 def test_successor_is_a_candidate_not_a_match(repo: Path) -> None:
     """T1685 replaces revoked T1562 in v20.0; the reviewers still judge the behavior."""
     assert errors(repo, [mapping(repo, "T1685", "successor_candidate")]) == []
     assert errors(repo, [mapping(repo, "T1685.005", "successor_candidate")]) == []
-    found = errors(repo, [mapping(repo, "T1059.001", "successor_candidate")])
-    assert any("not a v20.0 successor" in e for e in found)
+    found = errors(repo, [mapping(repo, "T1003.001", "successor_candidate")])
+    assert_error(found, "not a v20.0 successor")
 
 
 def test_mitre_comparison_rules(repo: Path) -> None:
     assert errors(repo, [mapping(repo, "T1003.001", "not_in_gold")]) == []
     assert errors(repo, [mapping(repo, "T9999.999x", "invalid_id")]) == []
-    assert any("use exact" in e for e in errors(repo, [mapping(repo, "T1562", "not_in_gold")]))
-    assert any("not an ATT&CK ID" in e for e in errors(repo, [mapping(repo, "bad", "exact")]))
-    assert any("exactly one" in e for e in errors(repo, [mapping(repo, "", "")]))
+    assert_error(errors(repo, [mapping(repo, "T1562", "not_in_gold")]), "use exact")
     no_id = row(repo, mitre_comparison="exact")
-    assert any("without reported_mitre" in e for e in errors(repo, [no_id]))
+    assert_error(errors(repo, [no_id]), "without reported_mitre")
+
+
+def test_reported_mitre_must_be_at_the_pointer(repo: Path) -> None:
+    found = errors(repo, [mapping(repo, "T1685", "successor_candidate", index=0)])
+    assert_error(found, "reported_mitre T1685 is not at /hypotheses/0")
+    empty = row(
+        repo,
+        case_id="BM-017",
+        claim_kind="mitre_mapping",
+        claim_pointer="/hypotheses/0",
+        claim_text="Synthetic mapping to T1070.001",
+        evidence_pointers="data/benchmark/alerts/BM-017.json#/0/Event/EventData/CommandLine",
+    )
+    assert_error(errors(repo, [empty]), "exactly one")
 
 
 def test_final_mode_requires_all_twenty_cases(repo: Path) -> None:
-    found = errors(repo, [row(repo)], final=True)
-    assert any("BM-020" in e for e in found)
+    assert_error(errors(repo, [row(repo)], final=True), "BM-020")
+
+
+# --- pointer helper (RFC 6901) ---------------------------------------------------------
+
+
+def test_rfc6901_escapes() -> None:
+    document = {"a/b": {"m~n": [10, 20]}}
+    assert checker.resolve_pointer(document, "/a~1b/m~0n/1") == 20
+    with pytest.raises(checker.PointerError):
+        checker.resolve_pointer(document, "/a~1b/m~0n/-")
+
+
+# --- command line and template ---------------------------------------------------------
 
 
 def write_csv(path: Path, header: list[str], rows: list[dict[str, str]]) -> None:
@@ -223,6 +467,9 @@ def test_command_line(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert checker.main(["--root", str(repo)]) == 0
     assert "1 claims, 1 cases" in capsys.readouterr().out
     assert checker.main(["--root", str(repo), "--final"]) == 1
+    write_csv(target, checker.COLUMNS, [row(repo, claim_pointer="/does/not/exist")])
+    assert checker.main(["--root", str(repo)]) == 1
+    assert "does not resolve" in capsys.readouterr().out
     write_csv(target, checker.COLUMNS[:-1], [])
     assert checker.main(["--root", str(repo)]) == 1
     assert "header must be exactly" in capsys.readouterr().out
