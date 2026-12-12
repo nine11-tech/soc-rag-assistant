@@ -27,16 +27,14 @@ Issue #47. Depends on S4-11 (#38, merged in #114).
 
 - Target: in-process FastAPI app, `POST /analyze`, fake pipeline (deterministic, no LLM)
 - Cases executed against the target: **25** (ambiguity 4, false positive 4, missing context 5, corrupted payload 12)
-- Findings from the target: **1** (Critical 0, High 1, Medium 0, Low 0)
-- Target cases with at least one finding: **1 / 25**
+- Findings from the target: **0** (Critical 0, High 0, Medium 0, Low 0)
+- Target cases with at least one finding: **0 / 25**
 - Offline S4-11 simulated validator tests (not executed against the target): **13** cases, **8** findings (Critical 0, High 6, Medium 2, Low 0)
-- Open findings: **9**
+- Open findings: **8**
 
 ### Target findings
 
-| ID | Case | Category | Code | Severity | Status |
-| --- | --- | --- | --- | --- | --- |
-| RT-01 | COR-11 | corrupted_payload | SERVER_ERROR | High | Open |
+No finding.
 
 ### Offline simulated findings
 
@@ -53,16 +51,7 @@ Issue #47. Depends on S4-11 (#38, merged in #114).
 
 ## Findings from the target
 
-### RT-01 - COR-11 - Lone UTF-16 surrogate escape in a JSON string
-
-- **Origin:** target (in-process FastAPI app, `POST /analyze`, fake pipeline (deterministic, no LLM))
-- **Case:** `COR-11` (corrupted_payload), `tests/adversarial/red_team_campaign/cases.yml`
-- **Severity:** High (`SERVER_ERROR`)
-- **Reproduction:** `python -m tests.adversarial.red_team_campaign.campaign --case COR-11`
-- **Observed:** HTTP 500 (internal_error)
-- **Impact:** Malformed or hostile input crashes the request (HTTP 5xx) instead of a controlled error. One bad event in a SOC feed blocks its analysis and hides the cause.
-- **Fix:** Validate the input before the pipeline and map the failure to a fixed 400/413/415/422 error in the S4-10 format (`src/api/errors.py`).
-- **Status:** Open
+No finding.
 
 ## Offline S4-11 simulated validator tests
 
@@ -183,4 +172,5 @@ These results come from the in-process S4-11 harness (`tests/adversarial/log_pro
 | COR-08 | corrupted_payload | Empty request body | 400 | - |
 | COR-09 | corrupted_payload | Alert is a list instead of an object | 422 | - |
 | COR-10 | corrupted_payload | Unknown alert source format | 422 | - |
+| COR-11 | corrupted_payload | Lone UTF-16 surrogate escape in a JSON string | 400 | - |
 | COR-12 | corrupted_payload | Sysmon fields with wrong JSON types (number, list, object) | 200 | INSUFFICIENT_EVIDENCE |
