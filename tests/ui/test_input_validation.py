@@ -2,6 +2,7 @@
 
 import json
 import runpy
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Never
@@ -261,7 +262,11 @@ def test_rejected_json_is_excluded_from_next_chat_body(
     rejected, notice = state["messages"][-2:]
     assert notice["kind"] == "notice"
     assert notice["label"] == "invalid_json"
-    assert notice["validation"] == {"code": "invalid_json", "params": {}}
+    # #127: only the position of the error (the closing brace), never the input.
+    assert notice["validation"] == {
+        "code": "invalid_json",
+        "params": {"line": 1, "column": len(malformed)},
+    }
 
     question = "What should I check next?"
     submit(question)
@@ -316,6 +321,7 @@ def test_notice_follows_interface_language_on_rerun(
     else:
         at.chat_input(key="chat_box").set_value('{"private-parser-input":}').run()
         label, detail = "invalid_json", "input_invalid_json"
+        params = {"line": 1, "column": 25}  # the closing brace (#127)
 
     for language in ("fr", "en"):
         at.sidebar.radio(key="ui_language").set_value(language).run()
@@ -331,3 +337,83 @@ def test_notice_follows_interface_language_on_rerun(
         assert all("private-parser-input" not in element.value for element in at.code)
         assert all("Expecting" not in text for text in texts)
     assert post_requests == []
+
+
+# ---------------------------------------------------------------------------
+# #127 R1-F1: invalid JSON shows its line and column (numbers only, no input)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("data", "line", "column"),
+    [
+        ('{"EventID":', 1, 12),  # runbook step 6: the value is missing at the end
+        ('{\n  "EventID": 1,\n  "Image": }', 3, 12),  # decoder error on line 3
+        (b'{\r\n  "EventID": 1\r\n  "Image": "x"\r\n}', 3, 3),  # missing comma, CRLF file
+        ("]", 1, 1),  # bracket check before the decoder
+        ('{"data": [1, 2}', 1, 15),  # wrong closer, found by the bracket check
+        ('{"note": "]",\n "data": [}', 2, 11),  # a bracket inside a string is ignored
+    ],
+)
+def test_invalid_json_reports_line_and_column(data: str | bytes, line: int, column: int) -> None:
+    with pytest.raises(helpers.InputValidationError) as error:
+        helpers.parse_alert_text(data)
+    assert error.value.issue == {"code": "invalid_json", "params": {"line": line, "column": column}}
+
+
+def test_integer_over_the_digit_limit_reports_its_position() -> None:
+    """json.loads raises a ValueError without position here; the UI finds the integer."""
+    digits = sys.get_int_max_str_digits() + 1
+    text = '{"text": "' + "9" * digits + '",\n "count": -' + "1" * digits + "}"
+    with pytest.raises(helpers.InputValidationError) as error:
+        helpers.parse_alert_text(text)
+    assert error.value.issue == {"code": "invalid_json", "params": {"line": 2, "column": 11}}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        "{",
+        "]",
+        "{]",
+        '{"a":}',
+        '{"a": 1,}',
+        "[1, 2",
+        "{\n\n\n  oops",
+        '{"secret-value": tru}',
+        '{"a": "' + "9" * (sys.get_int_max_str_digits() + 1) + '"} x',
+        '{"a": ' + "1" * (sys.get_int_max_str_digits() + 1) + "}",
+    ],
+)
+def test_every_invalid_json_message_formats_in_both_languages(data: str) -> None:
+    """Every invalid_json issue carries integer line and column, so .format never fails."""
+    with pytest.raises(helpers.InputValidationError) as error:
+        helpers.parse_alert_text(data)
+    issue = error.value.issue
+    assert issue["code"] == "invalid_json"
+    assert set(issue["params"]) == {"line", "column"}
+    assert all(type(value) is int and value >= 1 for value in issue["params"].values())
+    for language in ("fr", "en"):
+        message = helpers.load_labels(language)["input_invalid_json"].format(**issue["params"])
+        assert "secret-value" not in message
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("fr", "L\u2019alerte contient du JSON mal formé (ligne 1, colonne 12)."),
+        ("en", "The alert contains malformed JSON (line 1, column 12)."),
+    ],
+)
+def test_runbook_invalid_json_paste_shows_line_and_column(
+    post_requests: list[str], language: str, expected: str
+) -> None:
+    """Runbook step 6 pastes '{"EventID":': the notice names the position, not the input."""
+    at = AppTest.from_file(APP_PATH, default_timeout=30).run()
+    at.sidebar.radio(key="ui_language").set_value(language).run()
+    at.chat_input(key="chat_box").set_value('{"EventID":').run()
+    labels = helpers.load_labels(language)
+    assert not at.exception
+    assert post_requests == []
+    assert [error.value for error in at.error] == [labels["invalid_json"]]
+    assert expected in [element.value for element in at.text]
