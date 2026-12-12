@@ -55,8 +55,8 @@ IDENTITY_FILES = (
 def inspect(root: Path) -> dict[str, Any]:
     """Freeze synthetic inputs and detect local prerequisites without importing API engines.
 
-    File presence never certifies endpoint integration or model readiness. The
-    executable S4-07 adapter is still required even if all artifacts exist.
+    File presence never certifies endpoint runtime readiness. A reviewed
+    multi-event adapter and server-side timing capture are still required.
     """
     with (root / "data/benchmark/manifest.csv").open(encoding="utf-8", newline="") as stream:
         manifest = list(csv.DictReader(stream))
@@ -109,7 +109,6 @@ def inspect(root: Path) -> dict[str, Any]:
         "s4_07_adapter_implemented": False,
     }
     blockers = [
-        "s4_07_integration_unverified",
         "s4_07_latency_adapter_missing",
         "multi_event_adapter_missing",
     ]
@@ -210,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     except FileExistsError:
         parser.error("Output already exists; choose a new campaign directory")
     print(
-        "Blocked: S4-07 integration and a reviewed latency adapter are required. "
+        "Blocked: a reviewed multi-event adapter and server-side timing are required. "
         "No analysis calls made."
     )
     return 2

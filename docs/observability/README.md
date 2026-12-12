@@ -3,9 +3,10 @@
 **S4-13 instrumentation preparation:** `Trace` also accepts `normalization`,
 `generation`, `validation`, `serialization` and `initialization`, with the same
 privacy allowlist and monotonic clock. An optional operation-local `events`
-list captures the same sanitized events for evaluation. Existing endpoints
-retain their current spans; adding these names does not wire S4-07 or split
-the existing aggregate retrieval span. See
+list captures the same sanitized events for evaluation. S4-07 is integrated;
+the analyze endpoint reports a separate operation-local pipeline duration in
+`Server-Timing`, without changing the existing trace logs. Internal retrieval
+and generation stages are not yet separately exposed. See
 [`reports/latency-alpha.md`](../../reports/latency-alpha.md) for the blocked
 campaign, measurement boundaries and integration procedure.
 

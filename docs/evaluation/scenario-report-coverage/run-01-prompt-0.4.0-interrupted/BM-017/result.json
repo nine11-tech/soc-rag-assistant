@@ -1,0 +1,12 @@
+{
+  "id": "BM-017",
+  "review_status": "pending_peer_review",
+  "status": "failed",
+  "error_code": "unsupported_hypothesis",
+  "raw_unavailable": false,
+  "model": "qwen3-4b-instruct-2507-q4-k-m",
+  "provider_elapsed_seconds": 305.9162813770017,
+  "prompt_tokens": 1980,
+  "completion_tokens": 1526,
+  "elapsed_seconds": 305.917
+}

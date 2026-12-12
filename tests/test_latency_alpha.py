@@ -7,6 +7,7 @@ import csv
 import itertools
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +131,37 @@ def test_outer_deadline_is_enforced_without_a_service() -> None:
     row = measure(wait, timeout_seconds=0.01)
     assert row["status"] == "timeout"
     assert row["error_code"] == "timeout"
+
+
+def test_synchronous_work_past_deadline_cannot_report_success(report: IncidentReport) -> None:
+    async def late(trace: Trace) -> IncidentReport:
+        time.sleep(0.02)
+        return await callback_for(report)(trace)
+
+    assert measure(late, timeout_seconds=0.001)["status"] == "timeout"
+
+
+def test_invalid_interval_is_not_success(report: IncidentReport, clock: None) -> None:
+    async def invalid(trace: Trace) -> IncidentReport:
+        result = await callback_for(report)(trace)
+        trace.intervals.append(("retrieval", -10, -20))
+        return result
+
+    row = measure(invalid)
+    assert row["status"] == "incomplete"
+    assert row["error_code"] == "invalid_stage_interval"
+
+
+def test_invalid_stage_order_is_not_success(report: IncidentReport, clock: None) -> None:
+    async def wrong_order(trace: Trace) -> IncidentReport:
+        for stage in ("retrieval", "normalization", "query_build", "generation"):
+            with trace.stage(stage):
+                pass
+        return report
+
+    row = measure(wrong_order)
+    assert row["status"] == "incomplete"
+    assert row["error_code"] == "invalid_stage_order"
 
 
 def test_external_cancellation_is_not_reported_as_success() -> None:

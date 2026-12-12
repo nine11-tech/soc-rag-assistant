@@ -1,0 +1,12 @@
+{
+  "id": "unrelated-references",
+  "review_status": "pending_peer_review",
+  "status": "failed",
+  "error_code": "inconsistent_report",
+  "raw_unavailable": false,
+  "model": "qwen3-4b-instruct-2507-q4-k-m",
+  "provider_elapsed_seconds": 143.56520049199753,
+  "prompt_tokens": 1466,
+  "completion_tokens": 980,
+  "elapsed_seconds": 143.566
+}

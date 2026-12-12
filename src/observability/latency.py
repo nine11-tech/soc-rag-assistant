@@ -1,8 +1,8 @@
 """S4-13 measurement primitives; no pipeline selection, service startup or I/O.
 
-An S4-07 adapter must supply the real normalization/query/retrieval/generation
-spans. The current API does not do so. Simulated calls must be labelled explicitly
-and are never included in real-mode summaries.
+An adapter must supply actual normalization/query/retrieval/generation spans.
+The real endpoint exists, but does not expose these spans to the client.
+Simulated calls are labelled and never included in real-mode summaries.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import asyncio
 import math
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from itertools import pairwise
 from typing import Any, Literal
 
 from pydantic import ValidationError
@@ -49,7 +50,7 @@ async def measure_attempt(
     """Time one serial in-process call through validated JSON serialization.
 
     The callback must use this Trace for the first four REQUIRED_STAGES, once
-    each, sequentially. Generation includes its internal grounding checks.
+    each. Nested or concurrent spans are not assumed to be sequential.
     Public contract revalidation and JSON serialization are timed here. Missing
     or duplicated spans flag an incomplete measurement, never a successful E2E
     sample. Initialization and HTTP/UI overhead are outside this boundary.
@@ -68,10 +69,14 @@ async def measure_attempt(
     events: list[dict[str, Any]] = []
     trace = Trace(versions, events=events)
     status, error_code, outcome = "ok", None, None
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_seconds
     try:
         with trace.stage("analyze"):
-            async with asyncio.timeout(timeout_seconds):
+            async with asyncio.timeout_at(deadline):
                 report = await analyze(trace)
+                if loop.time() >= deadline:
+                    raise TimeoutError
                 with trace.stage("validation"):
                     # Suppress serializer warnings: malformed values can otherwise
                     # be echoed before the contract validator rejects them.
@@ -80,6 +85,8 @@ async def measure_attempt(
                     )
                 with trace.stage("serialization"):
                     report.model_dump_json()
+                if loop.time() >= deadline:
+                    raise TimeoutError
                 if report.pipeline_version.model == DETERMINISTIC_MODEL:
                     outcome = "deterministic_abstention"
                 else:
@@ -106,8 +113,16 @@ async def measure_attempt(
         stage: [event["duration_ms"] for event in events if event["stage"] == stage]
         for stage in REQUIRED_STAGES
     }
-    if status == "ok" and sum(values[0] for values in stages.values()) > total:
-        status, error_code = "incomplete", "overlapping_stages"
+    spans = [(name, start, end) for name, start, end in trace.intervals if name != "analyze"]
+    outer = next((start, end) for name, start, end in trace.intervals if name == "analyze")
+    if status == "ok" and any(
+        start < outer[0] or end > outer[1] or end < start for _, start, end in spans
+    ):
+        status, error_code = "incomplete", "invalid_stage_interval"
+    if status == "ok":
+        starts = {name: start for name, start, _ in spans}
+        if any(starts[a] > starts[b] for a, b in pairwise(REQUIRED_STAGES)):
+            status, error_code = "incomplete", "invalid_stage_order"
     return {
         "scenario": scenario,
         "phase": phase,

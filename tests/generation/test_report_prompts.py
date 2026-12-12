@@ -171,20 +171,27 @@ SUPPORTED_OUTPUT: dict[str, Any] = {
 
 
 def test_prompt_version_is_exported_and_semver() -> None:
-    assert PROMPT_VERSION == "0.3.4"
+    assert PROMPT_VERSION == "0.3.6"
     assert re.fullmatch(r"\d+\.\d+\.\d+", PROMPT_VERSION)
 
 
 def test_prompt_defines_the_hypothesis_evidence_format() -> None:
     """S4-03 grounds every evidence entry, so the prompt and schema must define it."""
-    assert '"<field>"' in SYSTEM_PROMPT
+    assert "observed_facts array first" in SYSTEM_PROMPT
+    assert "supporting entry in that output array" in SYSTEM_PROMPT
+    assert "exact, case-sensitive field" in SYSTEM_PROMPT
+    assert 'Prefer "<field>" alone.' in SYSTEM_PROMPT
+    assert '{"field":"Image","value":"example.exe"}' in SYSTEM_PROMPT
+    assert '"evidence":["Image"]' in SYSTEM_PROMPT
     assert '"<field>: <text>"' in SYSTEM_PROMPT
     assert '"<field> contains <text>"' in SYSTEM_PROMPT
     assert "contiguous substring" in SYSTEM_PROMPT
 
     schema = TriageGenerationOutput.model_json_schema()
     description = schema["$defs"]["Hypothesis"]["properties"]["evidence"]["description"]
-    assert "<field>" in description
+    assert "report's observed_facts array" in description
+    assert "case-sensitive" in description
+    assert "Prefer '<field>'" in description
     assert "<field>: <value>" in description
     assert "contains <value>" in description
     assert "substring" in description
@@ -207,7 +214,13 @@ def test_prompt_fixes_the_abstention_wording() -> None:
     """The model wrote "Préuves insuffisantes"; the prompt must spell it out."""
     assert '"Preuves insuffisantes"' in SYSTEM_PROMPT
     assert '"Insufficient evidence"' in SYSTEM_PROMPT
-    assert "one\nshort sentence per fr and en field" in SYSTEM_PROMPT
+
+
+def test_prompt_prioritizes_decision_relevant_details() -> None:
+    assert "Prefer the strongest supported hypothesis\n   per behaviour" in SYSTEM_PROMPT
+    assert "Keep decision-relevant facts, gaps\nand actions" in SYSTEM_PROMPT
+    assert "one short sentence per fr and en field" in SYSTEM_PROMPT
+    assert "Avoid repeating explanations" in SYSTEM_PROMPT
 
 
 def _schema_patterns(value: Any) -> list[str]:

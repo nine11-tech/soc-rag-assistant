@@ -1,0 +1,109 @@
+{
+  "summary": {
+    "fr": "Un événement de création de tâche planifiée a été observé via schtasks.exe, exécuté par un utilisateur CORP\\a.user, avec un parent PowerShell, et configuré pour s'exécuter au moment de la connexion utilisateur.",
+    "en": "A scheduled task creation event was observed via schtasks.exe, executed by user CORP\\a.user, with PowerShell as parent process, configured to run on user logon."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.System.Provider.@Name",
+      "value": "Microsoft-Windows-Sysmon"
+    },
+    {
+      "field": "events.0.Event.System.EventID.#text",
+      "value": "1"
+    },
+    {
+      "field": "events.0.Event.System.TimeCreated.@SystemTime",
+      "value": "2026-01-14T10:03:19Z"
+    },
+    {
+      "field": "events.0.Event.System.Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "events.0.Event.System.Computer",
+      "value": "WKS-4001"
+    },
+    {
+      "field": "events.0.Event.EventData.CommandLine",
+      "value": "schtasks /create /tn Update /tr C:\\Users\\Public\\upd.exe /sc onlogon"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1053.005",
+      "mitre_name": "Scheduled Task",
+      "confidence": "medium",
+      "justification": {
+        "fr": "La commande schtasks est utilisée pour créer une tâche planifiée qui s'exécutera au moment de la connexion utilisateur.",
+        "en": "The schtasks command is used to create a scheduled task that will run on user logon."
+      },
+      "evidence": [
+        "events.0.Event.EventData.CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "L'exécution d'un fichier exécuté à la connexion (upd.exe) dans le dossier public du utilisateur n'est pas confirmée, et son contenu ou son origine n'est pas vérifié.",
+    "en": "Execution of a file (upd.exe) at user logon in the public user folder is not confirmed, and its content or origin is not verified."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Analyser le contenu du fichier C:\\Users\\Public\\upd.exe pour déterminer son type et son origine.",
+        "en": "Analyze the content of C:\\Users\\Public\\upd.exe to determine its type and origin."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier si l'utilisateur CORP\\a.user a des autorisations administratives ou des accès spéciaux.",
+        "en": "Verify if user CORP\\a.user has administrative privileges or special access."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Rechercher d'autres tâches planifiées ou activités liées à schtasks.exe ou PowerShell dans les logs système.",
+        "en": "Search for other scheduled tasks or activities related to schtasks.exe or PowerShell in system logs."
+      },
+      "priority": "low",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "L'exécution réussie de la tâche planifiée ou l'authentification de l'utilisateur au moment de la connexion.",
+      "en": "Successful execution of the scheduled task or user authentication at logon."
+    },
+    {
+      "fr": "La signature du fichier C:\\Users\\Public\\upd.exe ou son type de script.",
+      "en": "The signature of C:\\Users\\Public\\upd.exe or its script type."
+    },
+    {
+      "fr": "L'existence d'une autorisation ou d'un droit d'exécution pour l'utilisateur CORP\\a.user.",
+      "en": "The existence of authorization or execution rights for user CORP\\a.user."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'utilisateur CORP\\a.user a peut-être configuré une tâche planifiée pour un script de mise à jour légitime.",
+      "en": "User CORP\\a.user may have configured a legitimate update script for scheduled execution."
+    },
+    {
+      "fr": "Le fichier upd.exe est un script de mise à jour normal du système ou d'une application.",
+      "en": "The file upd.exe may be a normal system or application update script."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1053.005",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null
+}

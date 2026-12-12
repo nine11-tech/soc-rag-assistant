@@ -10,7 +10,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import httpx
 
@@ -40,6 +40,7 @@ def _env_float(name: str, default: float) -> float:
 # the analyst gets a clear message without a round trip to the API.
 MAX_ALERT_BYTES = _env_int("MAX_ALERT_BYTES", 64 * 1024)  # whole POST /analyze body
 MAX_CHAT_BYTES = _env_int("MAX_CHAT_BYTES", 256 * 1024)  # whole POST /chat body
+MAX_JSON_DEPTH = _env_int("MAX_JSON_DEPTH", 20)  # whole JSON request body
 
 # How long to wait for the API before giving up (seconds): a bit more than
 # the API's own analysis timeout, so the API's clear 504 arrives first.
@@ -102,31 +103,126 @@ def load_sample_alert(name: str) -> dict[str, Any]:
     return data
 
 
+ValidationCode = Literal[
+    "empty",
+    "too_large",
+    "invalid_json",
+    "not_object",
+    "too_deep",
+    "decoder_depth",
+    "invalid_utf8",
+    "unpaired_surrogate",
+]
+
+
+class ValidationIssue(TypedDict):
+    code: ValidationCode
+    params: dict[str, int]
+
+
+class InputValidationError(ValueError):
+    """An input error that can be displayed using only a label and numeric parameters."""
+
+    def __init__(self, code: ValidationCode, **params: int) -> None:
+        super().__init__(code)
+        self.issue = ValidationIssue(code=code, params=params)
+
+
+def contains_surrogate(text: str) -> bool:
+    """Identify UTF-16 surrogate code points in a decoded Python string."""
+    return re.search(r"[\ud800-\udfff]", text) is not None
+
+
+def _check_json_text_depth(text: str) -> None:
+    """Count containers outside strings before invoking the JSON decoder."""
+    closers: list[str] = []
+    closing = {"{": "}", "[": "]"}
+    in_string = escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in closing:
+            closers.append(closing[char])
+            if len(closers) > MAX_JSON_DEPTH:
+                raise InputValidationError("too_deep", limit=MAX_JSON_DEPTH)
+        elif char in "}]" and (not closers or closers.pop() != char):
+            raise InputValidationError("invalid_json")
+
+
+def _check_json_values(value: Any, parent_depth: int) -> None:
+    """Check strings and container depth without recursive Python calls."""
+    pending = [(value, parent_depth)]
+    while pending:
+        item, depth = pending.pop()
+        if isinstance(item, str):
+            if contains_surrogate(item):
+                raise InputValidationError("unpaired_surrogate")
+        elif isinstance(item, (dict, list)):
+            depth += 1
+            if depth > MAX_JSON_DEPTH:
+                raise InputValidationError("too_deep", limit=MAX_JSON_DEPTH)
+            if isinstance(item, dict):
+                pending.extend((key, depth) for key in item)
+                pending.extend((value, depth) for value in item.values())
+            else:
+                pending.extend((value, depth) for value in item)
+
+
+def _json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Keep the decoder's last-value behavior and check values it would discard."""
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            _check_json_values(obj[key], parent_depth=0)
+        obj[key] = value
+    return obj
+
+
 def parse_alert_text(text: str | bytes) -> dict[str, Any]:
-    """Turn pasted or uploaded JSON into a dict. Raises ValueError on problems.
+    """Turn pasted or uploaded JSON into a dict, or raise InputValidationError.
 
-    If the JSON is a full request body ({"alert": {...}, ...}), only the alert
-    is kept, so users can paste either form.
+    A full request body with a source and an alert object is validated before
+    extracting its alert. A raw alert is checked with room for that wrapper.
     """
-    if isinstance(text, bytes):
-        if len(text) > MAX_UPLOAD_BYTES:
-            raise ValueError(f"File too large ({len(text)} bytes, max {MAX_UPLOAD_BYTES})")
-        text = text.decode("utf-8")
-    if len(text.encode("utf-8")) > MAX_UPLOAD_BYTES:
-        raise ValueError(f"Text too large (max {MAX_UPLOAD_BYTES} bytes)")
-    if not text.strip():
-        raise ValueError("The alert is empty")
-
     try:
-        data: Any = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"Invalid JSON: {exc}") from exc
+        size = len(text) if isinstance(text, bytes) else len(text.encode("utf-8"))
+        if size > MAX_UPLOAD_BYTES:
+            raise InputValidationError("too_large", size=size, limit=MAX_UPLOAD_BYTES)
+        if isinstance(text, bytes):
+            text = text.decode("utf-8")
+    except UnicodeDecodeError:
+        raise InputValidationError("invalid_utf8") from None
+    except UnicodeEncodeError:
+        raise InputValidationError("unpaired_surrogate") from None
+    if not text.strip():
+        raise InputValidationError("empty")
+
+    _check_json_text_depth(text)
+    try:
+        data: Any = json.loads(text, object_pairs_hook=_json_object)
+    except InputValidationError:
+        raise
+    except RecursionError:
+        raise InputValidationError("decoder_depth") from None
+    except ValueError:
+        raise InputValidationError("invalid_json") from None
 
     if not isinstance(data, dict):
-        raise ValueError("The alert must be a JSON object ({...})")
+        raise InputValidationError("not_object")
     if isinstance(data.get("alert"), dict) and "source" in data:
+        # The extracted alert already starts at depth 2, as in build_request().
+        _check_json_values(data, parent_depth=0)
         alert: dict[str, Any] = data["alert"]
         return alert
+    # Raw alerts gain one level when build_request adds the /analyze wrapper.
+    _check_json_values(data, parent_depth=1)
     return data
 
 
@@ -146,7 +242,10 @@ API_ERROR_CODES = {
     "invalid_json",
     "invalid_alert",
     "payload_too_large",
+    "context_budget_exceeded",
     "unsupported_media_type",
+    "analysis_busy",
+    "analysis_unavailable",
     "timeout",
     "internal_error",
     "not_found",
@@ -239,7 +338,7 @@ def detect_input(text: str) -> dict[str, Any]:
     Returns one of:
       {"kind": "empty"}
       {"kind": "alert", "alert": {...}}           valid JSON object -> /analyze
-      {"kind": "invalid_json", "message": "..."}  looks like JSON but is broken
+      {"kind": "invalid_json", "validation": {...}}  invalid alert or Unicode
       {"kind": "too_long"}                        question over the limit
       {"kind": "question", "question": "..."}     anything else -> /chat
     """
@@ -249,8 +348,13 @@ def detect_input(text: str) -> dict[str, Any]:
     if stripped[0] in "{[":  # it looks like JSON: never send it as a question
         try:
             return {"kind": "alert", "alert": parse_alert_text(stripped)}
-        except ValueError as exc:
-            return {"kind": "invalid_json", "message": str(exc)}
+        except InputValidationError as exc:
+            return {"kind": "invalid_json", "validation": exc.issue}
+    if contains_surrogate(stripped):
+        return {
+            "kind": "invalid_json",
+            "validation": ValidationIssue(code="unpaired_surrogate", params={}),
+        }
     if len(stripped) > MAX_QUESTION_CHARS:
         return {"kind": "too_long"}
     return {"kind": "question", "question": stripped}

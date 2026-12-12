@@ -61,12 +61,16 @@ models
 # Not needed at run time
 tests
 docs
-scripts
+scripts/*
+!scripts/real_prepare.py
+!scripts/real_api_entrypoint.py
+!scripts/real_ingress.py
 infra
 CLAUDE.md
 CLAUDE.local.md
 requirements-dev.txt
 compose.yaml
+compose.real.yaml
 Dockerfile
 .dockerignore
 

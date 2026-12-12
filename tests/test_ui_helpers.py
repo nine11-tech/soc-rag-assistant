@@ -819,6 +819,24 @@ def test_api_errors_come_back_as_codes(api_via_testclient: None) -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("code", "expected_status"),
+    [("analysis_busy", 503), ("analysis_unavailable", 503), ("context_budget_exceeded", 413)],
+)
+def test_analysis_error_uses_the_localized_api_error_path(
+    monkeypatch: pytest.MonkeyPatch, code: str, expected_status: int
+) -> None:
+    from api.errors import ERRORS, error_body
+
+    status, fr, en = ERRORS[code]
+    response = httpx.Response(status, json=error_body(code))
+    monkeypatch.setattr(helpers.httpx, "request", lambda *args, **kwargs: response)
+    for language, message in (("fr", fr), ("en", en)):
+        result = helpers.analyze({"Image": "powershell.exe"}, "json", language)
+        assert result == {"ok": False, "error": "api", "code": code, "status": expected_status}
+        assert helpers.load_labels(language)[f"error_{result['code']}"] == message
+
+
 def test_sent_bytes_are_json_with_the_right_content_type(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
 

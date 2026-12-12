@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 Stage = Literal[
     "analyze",
+    "pipeline",
     "normalization",
     "query_build",
     "retrieval",
@@ -26,6 +27,7 @@ Stage = Literal[
 STAGES = frozenset(
     {
         "analyze",
+        "pipeline",
         "normalization",
         "query_build",
         "retrieval",
@@ -49,7 +51,16 @@ FIELDS = frozenset(
         "timestamp",
     }
 )
-VERSION_FIELDS = frozenset({"model", "prompt_version", "corpus_version", "attack_version"})
+VERSION_FIELDS = frozenset(
+    {
+        "model",
+        "prompt_version",
+        "corpus_version",
+        "attack_version",
+        "analysis_mode",
+        "index_version",
+    }
+)
 LOGGER = logging.getLogger("soc_assistant.trace")
 
 
@@ -70,15 +81,18 @@ class Trace:
     ) -> None:
         self.correlation_id = str(uuid.uuid4())
         self.alert_id = str(uuid.uuid4())
-        self.versions = {
-            key: fingerprint(value)
+        self.versions: dict[str, str] = {}
+        self.set_versions(versions)
+        self.references: list[dict[str, str]] = []
+        self._events = events
+        self.intervals: list[tuple[str, int, int]] = []
+
+    def set_versions(self, versions: Mapping[str, str | None]) -> None:
+        self.versions.update(
+            (key, fingerprint(value))
             for key, value in versions.items()
             if key in VERSION_FIELDS and value is not None
-        }
-        self.references: list[dict[str, str]] = []
-        # Optional operation-local sink for evaluation; the same privacy allowlist
-        # applies to captured events and normal logging. Existing callers opt out.
-        self._events = events
+        )
 
     def set_references(self, references: Sequence[tuple[str, str, str]]) -> None:
         """Keep only canonical ATT&CK IDs / Sigma UUIDs and version fingerprints."""
@@ -95,6 +109,17 @@ class Trace:
         self.references = safe
 
     @contextmanager
+    def interval(self, stage: Stage) -> Iterator[None]:
+        """Capture operation-local timing without adding a separate log event."""
+        if stage not in STAGES:
+            raise ValueError("Unknown trace stage")
+        start = perf_counter_ns()
+        try:
+            yield
+        finally:
+            self.intervals.append((stage, start, perf_counter_ns()))
+
+    @contextmanager
     def stage(self, stage: Stage) -> Iterator[None]:
         if stage not in STAGES:
             raise ValueError("Unknown trace stage")
@@ -104,9 +129,17 @@ class Trace:
             yield
         except BaseException as exc:
             status = "error"
-            error_code = "timeout" if isinstance(exc, TimeoutError) else "execution_error"
+            code = getattr(exc, "code", None)
+            if isinstance(exc, TimeoutError):
+                error_code = "timeout"
+            elif code in ("analysis_busy", "analysis_unavailable", "context_budget_exceeded"):
+                error_code = code
+            else:
+                error_code = "execution_error"
             raise
         finally:
+            end = perf_counter_ns()
+            self.intervals.append((stage, start, end))
             event = {
                 "schema_version": 1,
                 "timestamp": datetime.now(UTC).isoformat(),
@@ -114,7 +147,7 @@ class Trace:
                 "alert_id": self.alert_id,
                 "stage": stage,
                 "status": status,
-                "duration_ms": (perf_counter_ns() - start) / 1_000_000,
+                "duration_ms": (end - start) / 1_000_000,
                 "references": self.references,
                 "versions": self.versions,
                 "error_code": error_code,

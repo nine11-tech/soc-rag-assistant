@@ -1,0 +1,158 @@
+{
+  "report_id": "1588854f-f0d2-4fb4-a5cc-e6f46f24f8cb",
+  "created_at": "2026-12-10T20:37:22.968498Z",
+  "input_hash": "c4b82ea9854976e1bbf3b4890847c7115a524f096b29c1fbdaa289e843e8bef7",
+  "summary": {
+    "fr": "Le champ cible enregistre \"C:\\\\Windows\\\\System32\\\\lsass.exe\". L'identité réelle de Windows LSASS n'est pas vérifiée ; les observations n'établissent ni tentative de lecture mémoire, ni lecture réussie, ni dump.",
+    "en": "The target field records \"C:\\\\Windows\\\\System32\\\\lsass.exe\". Genuine Windows LSASS identity is unverified; the observations establish neither a memory-read attempt, a successful read nor a dump."
+  },
+  "observed_facts": [
+    {
+      "field": "_comment",
+      "value": "SYNTHETIC alert for tests and demos. Fake host, user, GUIDs and call trace."
+    },
+    {
+      "field": "EventID",
+      "value": "10"
+    },
+    {
+      "field": "Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-10-02 22:41:07.903"
+    },
+    {
+      "field": "Computer",
+      "value": "WS-LAB-017.lab.local"
+    },
+    {
+      "field": "SourceProcessGUID",
+      "value": "{00000000-0000-0000-0000-000000000010}"
+    },
+    {
+      "field": "SourceProcessId",
+      "value": "6120"
+    },
+    {
+      "field": "SourceThreadId",
+      "value": "6124"
+    },
+    {
+      "field": "SourceImage",
+      "value": "C:\\Windows\\System32\\rundll32.exe"
+    },
+    {
+      "field": "TargetProcessGUID",
+      "value": "{00000000-0000-0000-0000-000000000011}"
+    },
+    {
+      "field": "TargetProcessId",
+      "value": "692"
+    },
+    {
+      "field": "TargetImage",
+      "value": "C:\\Windows\\System32\\lsass.exe"
+    },
+    {
+      "field": "GrantedAccess",
+      "value": "0x1010"
+    },
+    {
+      "field": "CallTrace",
+      "value": "C:\\Windows\\SYSTEM32\\ntdll.dll+9d204|C:\\Windows\\System32\\KERNELBASE.dll+2c13e|C:\\Windows\\System32\\comsvcs.dll+5a2b1|C:\\Windows\\System32\\rundll32.exe+3b7a"
+    },
+    {
+      "field": "SourceUser",
+      "value": "LAB\\user07"
+    },
+    {
+      "field": "TargetUser",
+      "value": "NT AUTHORITY\\SYSTEM"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1218.011",
+      "mitre_name": "Rundll32",
+      "confidence": "low",
+      "justification": {
+        "fr": "La source Rundll32 et la trace comsvcs/rundll32 enregistrées motivent l'examen d'une possible exécution par procuration via Rundll32. L'exécution malveillante par procuration, la DLL/export invoqué et l'intention ne sont pas confirmés. Les champs cités motivent une investigation. Ils n'établissent ni tentative de lecture mémoire, ni lecture réussie, ni dump.",
+        "en": "The recorded Rundll32 source and comsvcs/rundll32 call trace warrant investigating possible Rundll32 proxy execution. Malicious proxy execution, the invoked DLL/export and intent are unconfirmed. The cited fields warrant investigation. They establish neither a memory-read attempt, a successful read nor a dump."
+      },
+      "evidence": [
+        "SourceImage",
+        "CallTrace"
+      ]
+    },
+    {
+      "mitre_id": "T1003.001",
+      "mitre_name": "LSASS Memory",
+      "confidence": "low",
+      "justification": {
+        "fr": "T1003.001 reste une piste d'investigation conditionnelle à la vérification de l'identité Windows LSASS de la cible. Les champs cités motivent une investigation. Ils n'établissent ni tentative de lecture mémoire, ni lecture réussie, ni dump.",
+        "en": "T1003.001 remains an investigation candidate conditional on verifying the target's Windows LSASS identity. The cited fields warrant investigation. They establish neither a memory-read attempt, a successful read nor a dump."
+      },
+      "evidence": [
+        "TargetImage"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Si une exposition d'identifiants est confirmée par des preuves indépendantes, les comptes concernés pourraient être compromis ; cet événement ne l'établit pas.",
+    "en": "If credential exposure is confirmed by independent evidence, affected accounts could be compromised; this event does not establish it."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Faire vérifier l'identité de la cible et examiner les champs source, cible et masque d'accès par un analyste et rechercher une télémétrie indépendante de lecture ou de dump.",
+        "en": "Have an analyst verify target identity, review source, target and access-mask fields and seek independent read or dump telemetry."
+      },
+      "priority": "low",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Faire recueillir et examiner par un analyste la ligne de commande source, la DLL/export invoqué, le parent, l'identité du binaire et le contexte d'autorisation avant de conclure à un abus de Rundll32.",
+        "en": "Have an analyst collect and review the source command line, invoked DLL/export, parent, binary identity and authorization context before concluding Rundll32 abuse."
+      },
+      "priority": "low",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Une télémétrie indépendante est nécessaire pour établir une tentative de lecture mémoire, une lecture réussie ou un dump.",
+      "en": "Independent telemetry is needed to establish a memory-read attempt, successful read or dump."
+    },
+    {
+      "fr": "L'identité réelle de la cible Windows LSASS n'est pas vérifiée ; le nom et le chemin seuls ne la prouvent pas.",
+      "en": "The target's genuine Windows LSASS identity is unverified; the name and path alone do not prove it."
+    },
+    {
+      "fr": "Vérifier la ligne de commande source, la DLL/export invoqué, le parent, l'identité du binaire et le contexte d'autorisation ; la trace seule n'établit pas ces éléments ni un abus de Rundll32.",
+      "en": "Verify the source command line, invoked DLL/export, parent, binary identity and authorization context; the trace alone establishes neither these details nor Rundll32 abuse."
+    }
+  ],
+  "benign_alternatives": [],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1218.011",
+      "version": "20.0"
+    },
+    {
+      "type": "attack",
+      "id": "T1003.001",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "compact-0.6.4",
+    "corpus_version": "20.0"
+  }
+}

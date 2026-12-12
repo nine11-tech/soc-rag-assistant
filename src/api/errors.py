@@ -30,10 +30,25 @@ ERRORS = {
         "The request does not match the expected format (structure, language, length or depth).",
     ),
     "payload_too_large": (413, "La requête est trop volumineuse.", "The request is too large."),
+    "context_budget_exceeded": (
+        413,
+        "Le contexte de l'analyse dépasse la capacité du modèle.",
+        "The analysis context exceeds the model's capacity.",
+    ),
     "unsupported_media_type": (
         415,
         "Le type de contenu doit être application/json.",
         "The content type must be application/json.",
+    ),
+    "analysis_busy": (
+        503,
+        "Une autre requête utilise la capacité d'analyse.",
+        "Another request is using the analysis capacity.",
+    ),
+    "analysis_unavailable": (
+        503,
+        "Le service d'analyse est temporairement indisponible.",
+        "The analysis service is temporarily unavailable.",
     ),
     "timeout": (
         504,

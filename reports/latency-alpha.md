@@ -1,5 +1,48 @@
 # S4-13 initial end-to-end latency evaluation
 
+## Current update after integrating dev (2026-12-12)
+
+S4-07 is integrated on dev (PR #118); the assessment below describes the
+original pre-integration snapshot, not current status. No real five-scenario
+campaign has been run. The scenarios remain unmeasured and p95 <= 30 s remains
+a proposal for the professor.
+
+With the current checkout's `src` on `PYTHONPATH`, the opt-in
+`python -m scripts.latency_http --input <single-event-json-array>
+--url http://127.0.0.1:8000 --output <new-directory>` measures one HTTP request
+to an already running local service; it never starts a service. It normalizes
+one event with the existing parser and validates the response. HTTP duration is
+measured client-side; the server reports its operation-local pipeline interval
+through `Server-Timing`. That interval covers the analysis call and disconnect
+handling, not HTTP parsing or serialization. Missing, invalid or impossible
+server timing is incomplete, never inferred.
+Response version fingerprints are not independent verification of actual model,
+corpus or index identity. The proposed #134 manifest is not frozen.
+
+The endpoint accepts one alert object. For BM-005, BM-013 and BM-017 the
+adapter refuses the whole multi-event input, records the count and makes zero
+calls. Agree event semantics and provenance before the campaign; no aggregation
+policy is assumed. Verify runtime, model, corpus, index and hardware identities,
+and implement correlated internal stage timing before claiming a full stage
+breakdown. A successful single request is not a five-scenario campaign.
+
+Summaries retain observation counts, median and nearest-rank p95. With three
+warm observations p95 is the maximum, not a robust estimate. Errors, timeouts
+and incomplete samples remain in counts but not successful percentiles.
+
+Current local validation on Windows/Python 3.12.10: focused API and latency
+tests passed (131 tests); the full suite reported 2,073 passed, 32 failed,
+14 skipped and 6 subtests passed. A separate run of the affected test files on
+unmodified dev `3d217e5adb97b996d16bf5f37bac649041b74cf1` reproduced the same
+32 failure names: Windows symlink/OS limitations, Chroma publication, path and
+encoding issues, and Linux lifecycle helpers. No inference was run. Ruff and
+format checks passed; full mypy on Windows reports ten POSIX-API errors in
+existing deployment files, while the new HTTP evaluator's targeted mypy passes.
+The full-suite run preceded the final added CLI regression test; that test was
+included in the 131 targeted tests.
+
+## Historical assessment at the original PR base
+
 Related to [#40](https://github.com/nine11-tech/soc-rag-assistant/issues/40).
 
 Status: **blocked, not measured**. The acceptance criterion requires real
@@ -7,14 +50,14 @@ latency on five scenarios and a target proposed to the professor. The tools,
 frozen-input plan and target proposal are prepared; the five-scenario real
 measurement is not demonstrated. Keep the PR in Draft and the issue open.
 
-## Current evidence and dependency check
+## Historical evidence and dependency check (2026-12-03)
 
 The task starts independently of S4-12 at `origin/dev` commit
 `4cc8d9f562cf84a88b3936eac7dfd13847e6f775`. No S4-12 commits are included.
 The checks and preflight below were run in the S4-13 worktree on 2026-12-03;
 results from another branch are not used as validation evidence.
 
-| Component | Actual availability in this checkout |
+| Component | Availability at the original PR base |
 | --- | --- |
 | S4-07, issue #34 | Open; `src/api/analyze.py` is absent. `get_pipeline()` accepts only `fake`; `POST /analyze` calls `FakePipeline.analyze` |
 | Normalization and query | Real `to_normalized_alert`, Sysmon parser, S3-04 query builder and whole-artifact fitting are available in the S3-08 triage library |
@@ -24,7 +67,7 @@ results from another branch are not used as validation evidence.
 | Runtime/model | Not probed or started. No model download, inference request, paid service or remote campaign was attempted |
 | Multi-event input adapter | Required for the selected benchmark batches; no reviewed adapter joins them to a complete S4-07 analysis |
 
-The current `/analyze` duration measures a fake report. `/retrieve` may measure
+At that base, `/analyze` measured a fake report. `/retrieve` could measure
 real dense retrieval when an index is installed, but has no report generation.
 For normalized requests, its current `retrieval` span also includes query
 construction and fitting. Neither is a real complete analysis measurement.
@@ -73,13 +116,13 @@ delivery commit. No fabricated measurement is stored there.
    refused; without `--output`, a new UTC timestamp/UUID directory is reserved
    under `artifacts/latency/`. Never overwrite an older run or the historical
    generation/retrieval artifacts.
-2. Before real attempts, integrate S4-07 and review the benchmark batch adapter.
+2. Before real attempts, verify the merged S4-07 deployment and review the benchmark batch adapter.
    Verify that the selected pipeline invokes the real normalizer/query builder,
    dense retriever, generator and reference guardrails. Supply the frozen local
    corpus/index and an already running local runtime. Do not replace a missing
    component with `FakePipeline`, `FakeRetriever`, saved model responses or a
    mock provider. The preflight intentionally cannot certify readiness from
-   file presence alone; its CLI does not yet contain a runnable S4-07 adapter.
+   file presence alone; the single-event HTTP adapter is not a batch adapter.
 3. Freeze the actual commit and working-tree source hashes, model SHA-256,
    runtime image digest, prompt version, ATT&CK/Sigma manifests, index/model
    identity, CPU/RAM/GPU, OS, package versions and inference parameters. Record
@@ -140,7 +183,7 @@ This proposed total is **in-process analysis through JSON**, excluding file
 loading, explicit initialization, HTTP transport, middleware/input decoding and
 the UI. It must not be advertised as client-observed endpoint response time.
 A later endpoint campaign must additionally time the actual HTTP request and
-response and record its scope separately once S4-07 exists. Total is timed
+response and record its scope separately. Total is timed
 directly; it is not calculated by adding nested or overlapping durations.
 
 Missing/duplicate stages, a caught stage error, or a sum of child durations
@@ -225,6 +268,6 @@ configuration deprecation warnings remain. No new failing test or skip was
 observed. No results from S4-12 were used in this comparison.
 
 These checks validate the harness, not model latency. The required
-five-scenario real measurement remains blocked by S4-07 and the local
+five-scenario real measurement remains blocked by the local
 runtime/index/corpus/batch-adapter prerequisites above. CI results must be
 checked separately on this PR; no green CI result is claimed here.

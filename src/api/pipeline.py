@@ -351,6 +351,25 @@ class FakePipeline(Pipeline):
 
         how_fr = " avec une commande encodée en Base64 (-EncodedCommand)" if encoded else ""
         how_en = " with a Base64-encoded command (-EncodedCommand)" if encoded else ""
+        # #124: the payload is only ever decoded as text, never executed (not even in a sandbox).
+        if encoded:
+            inspect_fr = (
+                "Décoder la commande encodée de façon statique, comme texte uniquement "
+                "(Base64, UTF-16LE), sans jamais l'exécuter, puis analyser le texte obtenu."
+            )
+            inspect_en = (
+                "Decode the encoded command statically, as text only (Base64, UTF-16LE), "
+                "without ever executing it, then analyse the resulting text."
+            )
+        else:
+            inspect_fr = (
+                "Analyser la ligne de commande PowerShell de façon statique, comme texte "
+                "uniquement, sans jamais l'exécuter."
+            )
+            inspect_en = (
+                "Analyse the PowerShell command line statically, as text only, without ever "
+                "executing it."
+            )
         if from_office:
             why_fr = (
                 "Ce comportement est fréquent dans les documents Office piégés et mérite une "
@@ -390,18 +409,22 @@ class FakePipeline(Pipeline):
                 )
             ],
             "potential_impact": BilingualText(
-                fr="Exécution de code arbitraire sur le poste, pouvant mener au téléchargement "
-                "d'une charge malveillante ou à une persistance.",
-                en="Arbitrary code execution on the host, which could lead to a malicious "
-                "payload download or persistence.",
+                fr="Hypothèse non établie par les preuves : si le contenu de la commande s'est "
+                "réellement exécuté, il a pu lancer du code arbitraire sur le poste "
+                "(téléchargement d'une charge malveillante ou persistance). L'alerte montre "
+                "seulement le lancement du processus, ni l'exécution effective de ce contenu "
+                "ni ses effets.",
+                en="Hypothesis not established by the evidence: if the command content actually "
+                "ran, it may have executed arbitrary code on the host (malicious payload "
+                "download or persistence). The alert only shows the process start, not that "
+                "this content ran or what it did.",
             ),
             "recommendations": [
                 Recommendation(
                     priority="high",
                     action=BilingualText(
-                        fr="Décoder et analyser la commande PowerShell "
-                        "dans un environnement isolé.",
-                        en="Decode and analyse the PowerShell command in an isolated environment.",
+                        fr=inspect_fr,
+                        en=inspect_en,
                     ),
                 ),
                 Recommendation(
