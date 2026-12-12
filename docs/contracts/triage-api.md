@@ -383,16 +383,16 @@ Exemple d'abstention : réponse produite pour `data/samples/sysmon_network_unkno
   ],
   "missing_evidence": [
     {
-      "fr": "Image et ligne de commande du processus (Sysmon Event ID 1)",
-      "en": "Process image and command line (Sysmon Event ID 1)"
+      "fr": "Ligne de commande du processus (CommandLine, Sysmon Event ID 1)",
+      "en": "Process command line (CommandLine, Sysmon Event ID 1)"
     },
     {
-      "fr": "Processus parent",
-      "en": "Parent process"
+      "fr": "Processus parent (ParentImage, ParentCommandLine)",
+      "en": "Parent process (ParentImage, ParentCommandLine)"
     },
     {
-      "fr": "Contexte de l'hôte et de l'utilisateur",
-      "en": "Host and user context"
+      "fr": "Activité liée sur le même hôte autour de cet événement (autres événements Sysmon, alertes EDR), nécessaire pour décider",
+      "en": "Related activity on the same host around this event (other Sysmon events, EDR alerts), needed to decide"
     }
   ],
   "benign_alternatives": [],
@@ -1601,6 +1601,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + R1-F2 (#128) | Fake engine, abstention template: `missing_evidence` is built from what the alert lacks instead of a fixed list. Each item names the alert fields it covers (`Image`, `CommandLine`, `ParentImage`/`ParentCommandLine`, `Computer`, `User`/`SourceUser`) and is listed only when none of them is present. A field shown in `observed_facts` is therefore never called missing (the network sample no longer lists the process image). A final item that names no field (related activity on the same host, needed to decide) is always listed, so the list is never empty. FR/EN texts are equivalent. The abstention example in §2.3 is regenerated. The report format is unchanged. |
 | v0.2 + R1-O1 (#129) | Fake engine, LSASS access template: the T1003.001 justification no longer calls the source a "non-system process" (the alert does not establish that); it names only the recorded source process (`the recorded source process ({source})` / `le processus source enregistré ({source})`). FR/EN texts are equivalent. The report format is unchanged. |
 | v0.2 + RT-01 (#123) | A body containing an unpaired `\uD800`-`\uDFFF` escape (for example `"\ud800"` alone) is rejected before analysis with `400 invalid_json` instead of `500 internal_error` (step 6 of the `limits.py` middleware), on `/analyze`, `/chat` and `/retrieve`. Valid pairs (emoji) are accepted. Request and report formats are unchanged. |
 | v0.2 + R1-F3 (#124) | Fake engine, suspicious PowerShell template: the potential impact becomes a hypothesis the evidence does not establish (the alert shows the process start, not that the payload ran or what it did); recommendation 1 requires static, text-only decoding that never executes the payload (no more "isolated environment"). FR/EN texts are equivalent. The report format is unchanged. |

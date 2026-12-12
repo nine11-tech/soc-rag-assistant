@@ -1,11 +1,13 @@
 """Tests for FakePipeline: the report must match the kind of alert."""
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from api.chat import FakeChat
 from api.pipeline import FakePipeline, classify_alert
 from api.schemas import IncidentReport
 
@@ -183,3 +185,77 @@ def test_non_sysmon_json_keeps_simple_fields_as_facts() -> None:
         {"host": "srv-01", "event": "login_failed", "_comment": "skip me", "nested": {"a": 1}}
     )
     assert {f.field for f in report.observed_facts} == {"host", "event"}
+
+
+# ---------------------------------------------------------------------------
+# #128 R1-F2: an abstention never lists an observed field as missing evidence
+# ---------------------------------------------------------------------------
+
+
+def _named_fields(text: str, fields: set[str]) -> list[str]:
+    """Observed field names that appear as whole words in a text."""
+    return sorted(field for field in fields if re.search(rf"\b{re.escape(field)}\b", text))
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_network_abstention_does_not_list_its_observed_image(language: str) -> None:
+    report = analyze(sample_alert("sysmon_network_unknown.json"))
+    assert report.abstained
+    observed = {fact.field for fact in report.observed_facts}
+    assert {"Image", "Computer", "User"} <= observed
+    gaps = [getattr(item, language) for item in report.missing_evidence]
+    assert not [gap for gap in gaps if _named_fields(gap, observed)]
+    process_image = {"fr": "Image du processus", "en": "Process image"}[language]
+    assert not [gap for gap in gaps if process_image in gap]
+    # Still missing from this alert: the command line and the parent process.
+    assert any("(CommandLine," in gap for gap in gaps)
+    assert any("(ParentImage, ParentCommandLine)" in gap for gap in gaps)
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_abstention_lists_every_field_the_alert_lacks(language: str) -> None:
+    report = analyze({"EventID": 3, "DestinationIp": "10.0.0.5"})
+    assert report.abstained
+    gaps = "\n".join(getattr(item, language) for item in report.missing_evidence)
+    for field in ("(Image,", "(CommandLine,", "(ParentImage,", "(Computer)", "(User)"):
+        assert field in gaps
+    assert len(report.missing_evidence) == 6  # 5 field gaps + the context to decide
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_abstention_with_every_listed_field_keeps_the_context_gap(language: str) -> None:
+    """Everything listed is present: the list stays non-empty and names no field."""
+    alert = {
+        "EventID": 5,
+        "Computer": "WS-LAB-001.lab.local",
+        "User": "LAB\\analyst",
+        "Image": "C:\\Tools\\app.exe",
+        "CommandLine": "app.exe --check",
+        "ParentImage": "C:\\Windows\\explorer.exe",
+    }
+    report = analyze(alert)
+    assert report.abstained
+    observed = {fact.field for fact in report.observed_facts}
+    assert len(report.missing_evidence) == 1
+    gap = report.missing_evidence[0]
+    assert {"fr": "nécessaire pour décider", "en": "needed to decide"}[language] in getattr(
+        gap, language
+    )
+    assert not _named_fields(gap.fr + "\n" + gap.en, observed)
+
+
+@pytest.mark.parametrize(
+    ("language", "question"),
+    [("fr", "Quelles preuves manquent ?"), ("en", "What evidence is missing?")],
+)
+def test_missing_evidence_follow_up_names_no_observed_field(language: str, question: str) -> None:
+    report = analyze(sample_alert("sysmon_network_unknown.json"))
+    response = FakeChat().answer(report, question, [], language)
+    assert response.topic == "missing"
+    text = getattr(response.answer, language)
+    observed = {fact.field for fact in report.observed_facts}
+    assert _named_fields(text, observed) == []
+    assert {"fr": "Image et ligne de commande", "en": "Process image and command line"}[
+        language
+    ] not in text
+    assert "(CommandLine," in text  # what really is missing is still listed
