@@ -229,20 +229,20 @@ R1 and R2 used simulated mode, source revision `7aca39d`, API port 18058, and UI
 
 **R3, 2026-12-11: R1-F3 reproduced through the app API (fake mode)** — source `31993fe`, image `sha256:33c814579fb0…`, project `soc-rag-s6-03-r3`, API and UI published on loopback only (`127.0.0.1:18058` and `127.0.0.1:18558`). The resolved configuration had `PIPELINE=fake`, `RETRIEVER=fake`, and `LLM_PROVIDER=disabled`, with no live inference. `POST /analyze` was sent twice with `data/samples/sysmon_suspicious_powershell.json`, once with `language` `fr` and once with `language` `en`. Both returned HTTP 200, `T1059.001` at medium confidence, and analyst approval required on every recommendation. The two reports differ only in report ID and timestamp. The quoted fields below are identical to the earlier `FakePipeline` reproduction. Evidence stays in the local r3 evidence directory and is not committed.
 
-**R4, 2026-12-12: R1-F3 retest passed (fake mode)** — dev `998b155` (includes #126), image `sha256:29f6515d220a…`, project `soc-rag-r4`, API and UI on loopback only (`127.0.0.1:18058` and `127.0.0.1:18558`), `PIPELINE=fake`, no live inference. `POST /analyze` with `data/samples/sysmon_suspicious_powershell.json`, language `fr` and `en`: HTTP 200. The potential impact is stated as a hypothesis the evidence does not establish, and recommendation 1 requires static, text-only decoding without executing the payload. The FR and EN UI walkthroughs (step 2, separate sessions) show the same texts. Evidence (API responses, two screenshots, `SHA256SUMS`) stays in the local r4 evidence directory and is not committed.
-
 - `potential_impact.fr`: « Exécution de code arbitraire sur le poste, pouvant mener au téléchargement d'une charge malveillante ou à une persistance. »
 - `potential_impact.en`: "Arbitrary code execution on the host, which could lead to a malicious payload download or persistence."
 - `recommendations[0].action.fr`: « Décoder et analyser la commande PowerShell dans un environnement isolé. » (`priority` `high`, `requires_analyst_approval` `true`)
 - `recommendations[0].action.en`: "Decode and analyse the PowerShell command in an isolated environment." (`priority` `high`, `requires_analyst_approval` `true`)
 
-Findings are open, have no owner yet, and are not fixed in this change.
+**R4, 2026-12-12: R1-F3 retest passed (fake mode)** — dev `998b155` (includes #126), image `sha256:29f6515d220a…`, project `soc-rag-r4`, API and UI on loopback only (`127.0.0.1:18058` and `127.0.0.1:18558`), `PIPELINE=fake`, no live inference. `POST /analyze` with `data/samples/sysmon_suspicious_powershell.json`, language `fr` and `en`: HTTP 200. The potential impact is stated as a hypothesis the evidence does not establish, and recommendation 1 requires static, text-only decoding without executing the payload. The FR and EN UI walkthroughs (step 2, separate sessions) show the same texts. Evidence (API responses, two screenshots, `SHA256SUMS`) stays in the local r4 evidence directory and is not committed.
+
+R1-F3 is fixed. The other findings are open and tracked in their own issues; each will be retested after its fix.
 
 | ID | Finding |
 | --- | --- |
-| R1-F1 | The UI error banner shows **JSON invalide :** with an empty detail. |
-| R1-F2 | The follow-up **« Quelles preuves manquent ? »** returns a generic answer. It lists image, command line, and parent as missing although the PowerShell report uses them. The walkthrough expects report-specific gaps. |
-| R1-O1 | The simulated LSASS template calls `rundll32.exe` a "non-system process". This affects simulated text only. |
+| R1-F1 | Open, tracked in [#127](https://github.com/nine11-tech/soc-rag-assistant/issues/127). The UI error banner shows **JSON invalide :** with an empty detail. |
+| R1-F2 | Open, tracked in [#128](https://github.com/nine11-tech/soc-rag-assistant/issues/128). The follow-up **« Quelles preuves manquent ? »** returns a generic answer. It lists image, command line, and parent as missing although the PowerShell report uses them. The walkthrough expects report-specific gaps. |
+| R1-O1 | Open, tracked in [#129](https://github.com/nine11-tech/soc-rag-assistant/issues/129). The simulated LSASS template calls `rundll32.exe` a "non-system process". This affects simulated text only. |
 | R1-F3 | **Fixed** by [#126](https://github.com/nine11-tech/soc-rag-assistant/pull/126); issue [#124](https://github.com/nine11-tech/soc-rag-assistant/issues/124) closed after the FR/EN API and UI retest passed (R4). Original finding: The fake PowerShell report claims "arbitrary code execution on the host" in FR and EN. The process and command-line evidence shows that Word started PowerShell with an encoded argument. It does not show that the encoded payload ran or what it did. Recommendation 1 asks to decode and analyse the command in an isolated environment but does not require static, non-executing analysis. |
 
 ### Local harness troubleshooting
