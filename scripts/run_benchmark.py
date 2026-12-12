@@ -4,6 +4,23 @@ Fixture mode reads a JSON object mapping the 20 case IDs to raw report strings.
 An ``ok`` status means the response is technically valid under the IncidentReport
 schema. Semantic correctness and grounding require separate evaluation.
 Run from the checkout with the project installed or with PYTHONPATH=src.
+
+Raw-response handling:
+  Benchmark inputs and fixture responses must be synthetic or sanitized: no real
+  alerts, hostnames, accounts, credentials or customer data. Every raw response,
+  including invalid and non-JSON ones, is kept verbatim in executions.jsonl in the
+  run directory. A fixture run is refused unless --inputs-are-synthetic is given;
+  the acknowledgement is recorded in the run's manifest.json.
+
+Output storage:
+  Keep run directories local (the default artifacts/evaluation/ is git-ignored),
+  never commit or upload them, and keep them access-restricted. The run directory
+  is created with mode 0700 (owner only) on POSIX systems.
+
+Provenance:
+  manifest.json records baseline_sha (the pinned benchmark-input commit) separately
+  from runner_code_revision and runner_code_dirty (the code that executed the run;
+  "unknown" when the runner is not in a Git checkout).
 """
 
 from __future__ import annotations
@@ -99,6 +116,30 @@ def _git(root: Path, *args: str, failure: str) -> bytes:
         ).stdout
     except (OSError, subprocess.CalledProcessError):
         raise BenchmarkError(failure) from None
+
+
+def _runner_git(root: Path, *args: str) -> str | None:
+    """Return Git output for runner provenance, or None if it is unavailable."""
+    try:
+        return subprocess.run(
+            ["git", "--no-replace-objects", "-C", str(root), *args],
+            check=True,
+            capture_output=True,
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        ).stdout.decode("utf-8", errors="replace")
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def runner_provenance(root: Path) -> dict[str, str | bool]:
+    """Identify the executed runner code, independently of the benchmark-input baseline."""
+    revision = _runner_git(root, "rev-parse", "--verify", "HEAD^{commit}")
+    status = _runner_git(root, "status", "--porcelain")
+    return {
+        "runner_code_revision": revision.strip() if revision and revision.strip() else "unknown",
+        # Any porcelain line (modified, staged or untracked file) means a dirty checkout.
+        "runner_code_dirty": "unknown" if status is None else bool(status.strip()),
+    }
 
 
 def _verified_input(
@@ -306,12 +347,25 @@ def run_benchmark(
     run_dir: Path,
     timeout_s: float,
     adapter_name: str,
+    inputs_are_synthetic: bool,
 ) -> RunSummary:
-    """Create a development run and sync one journal record per completed attempt."""
+    """Create a development run and sync one journal record per completed attempt.
+
+    Raw responses are stored verbatim, so the caller must confirm that the inputs and
+    responses are synthetic or sanitized before anything is written.
+    """
     _validate_timeout(timeout_s)
+    if inputs_are_synthetic is not True:
+        raise BenchmarkError(
+            "raw responses are stored verbatim; confirm synthetic or sanitized inputs "
+            "with --inputs-are-synthetic"
+        )
+    # Read before creating the run directory so the run's own output cannot affect it.
+    provenance = runner_provenance(ROOT)
     run_dir.parent.mkdir(parents=True, exist_ok=True)
     try:
-        run_dir.mkdir()
+        # Owner-only on POSIX: the run keeps raw responses verbatim.
+        run_dir.mkdir(mode=0o700)
     except FileExistsError:
         raise BenchmarkError("run directory already exists") from None
 
@@ -321,7 +375,11 @@ def run_benchmark(
         "run_id": run_dir.name,
         "mode": "development",
         "started_at_utc": _utc_timestamp(),
+        # Benchmark-input identity; the executed code is identified separately below.
         "baseline_sha": benchmark.baseline_sha,
+        **provenance,
+        "inputs_are_synthetic_acknowledged": True,
+        "raw_responses_retained_verbatim": True,
         "manifest_path": str(MANIFEST_PATH),
         "manifest_sha256": benchmark.manifest_sha256,
         "input_hash_method": "sha256_after_crlf_to_lf",
@@ -413,10 +471,18 @@ class FixtureAdapter:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--validate-only", action="store_true")
     mode.add_argument("--fixture", type=Path, metavar="FILE")
+    parser.add_argument(
+        "--inputs-are-synthetic",
+        action="store_true",
+        help="required for a fixture run: confirm that inputs and responses are synthetic "
+        "or sanitized, since raw responses are kept verbatim in the run directory",
+    )
     parser.add_argument("--run-id", help="override the generated development run ID")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "artifacts" / "evaluation")
     parser.add_argument("--timeout", type=float, default=60.0, metavar="SECONDS")
@@ -428,6 +494,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.validate_only or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", args.run_id)
         ):
             raise BenchmarkError("run ID must be a safe directory name and requires fixture mode")
+        if args.fixture is not None and not args.inputs_are_synthetic:
+            raise BenchmarkError(
+                "fixture runs keep raw responses verbatim; pass --inputs-are-synthetic to "
+                "confirm the inputs and responses are synthetic or sanitized"
+            )
         benchmark = load_cases(ROOT)
         if args.validate_only:
             print(f"Validated {len(benchmark.cases)} benchmark cases at {benchmark.baseline_sha}")
@@ -441,6 +512,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_dir=args.output_dir / run_id,
             timeout_s=args.timeout,
             adapter_name="offline_fixture",
+            inputs_are_synthetic=args.inputs_are_synthetic,
         )
         print(
             f"Development run {run_id}: {summary['recorded_attempts']}/"

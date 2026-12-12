@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +16,8 @@ import pytest
 from scripts import run_benchmark as runner
 
 BASELINE_SHA = "85f081ba8e5312ad15a48e24eded7a6c115d2ec0"
+RUNNER_SHA = "1234567890abcdef1234567890abcdef12345678"
+REAL_RUNNER_GIT = runner._runner_git
 CASE_ONE = runner.BENCHMARK_DIR / "alerts/BM-001.json"
 SECRET = "private alert or response text"
 SOURCES = [
@@ -51,6 +55,19 @@ def _report(*, abstained: bool = False) -> str:
         },
         indent=2,
     )
+
+
+@pytest.fixture(autouse=True)
+def runner_git(monkeypatch: pytest.MonkeyPatch) -> dict[str, str | None]:
+    """Fake the runner provenance Git calls: no test starts a real subprocess."""
+    outputs: dict[str, str | None] = {"rev-parse": f"{RUNNER_SHA}\n", "status": ""}
+
+    def fake(root: Path, *args: str) -> str | None:
+        assert root == runner.ROOT
+        return outputs[args[0]]
+
+    monkeypatch.setattr(runner, "_runner_git", fake)
+    return outputs
 
 
 @pytest.fixture
@@ -261,7 +278,12 @@ def test_sequential_execution_and_statuses(
 
     run_dir = tmp_path / "run"
     summary = runner.run_benchmark(
-        benchmark, adapter, run_dir=run_dir, timeout_s=2.5, adapter_name="test_adapter"
+        benchmark,
+        adapter,
+        run_dir=run_dir,
+        timeout_s=2.5,
+        adapter_name="test_adapter",
+        inputs_are_synthetic=True,
     )
     assert calls == [case.case_id for case in benchmark.cases]
     assert all("adapter_local" not in case.events[0] for case in benchmark.cases)
@@ -318,7 +340,12 @@ def test_valid_abstention_counts_as_technical_success(
     run_dir = tmp_path / "run"
 
     summary = runner.run_benchmark(
-        benchmark, adapter, run_dir=run_dir, timeout_s=2.5, adapter_name="offline_fixture"
+        benchmark,
+        adapter,
+        run_dir=run_dir,
+        timeout_s=2.5,
+        adapter_name="offline_fixture",
+        inputs_are_synthetic=True,
     )
 
     record = _records(run_dir)[0]
@@ -352,7 +379,12 @@ def test_timeout_rejected_before_adapter_or_artifacts(
     run_dir = tmp_path / "never-created"
     with pytest.raises(runner.BenchmarkError, match="finite and greater than zero"):
         runner.run_benchmark(
-            benchmark, adapter, run_dir=run_dir, timeout_s=timeout, adapter_name="test"
+            benchmark,
+            adapter,
+            run_dir=run_dir,
+            timeout_s=timeout,
+            adapter_name="test",
+            inputs_are_synthetic=True,
         )
     with pytest.raises(runner.BenchmarkError, match="finite and greater than zero"):
         runner.execute_case(benchmark.cases[0], adapter, timeout_s=timeout)
@@ -371,8 +403,8 @@ def test_cli_creates_unique_default_runs_and_supports_read_only_validation(
     fixture = _fixture_file(tmp_path)
     fixture_bytes = fixture.read_bytes() + b"\r\n"
     fixture.write_bytes(fixture_bytes)
-    assert runner.main(["--fixture", str(fixture)]) == 0
-    assert runner.main(["--fixture", str(fixture)]) == 0
+    assert runner.main(["--fixture", str(fixture), "--inputs-are-synthetic"]) == 0
+    assert runner.main(["--fixture", str(fixture), "--inputs-are-synthetic"]) == 0
     runs = sorted(output.iterdir())
     assert len(runs) == 2
     for run_dir in runs:
@@ -381,6 +413,10 @@ def test_cli_creates_unique_default_runs_and_supports_read_only_validation(
         metrics = json.loads((run_dir / "metrics.json").read_bytes())
         assert manifest["mode"] == metrics["mode"] == "development"
         assert manifest["baseline_sha"] == runner.BASELINE_REF
+        assert manifest["runner_code_revision"] == RUNNER_SHA
+        assert manifest["runner_code_dirty"] is False
+        assert manifest["inputs_are_synthetic_acknowledged"] is True
+        assert manifest["raw_responses_retained_verbatim"] is True
         assert len(manifest["manifest_sha256"]) == 64
         assert manifest["fixture_sha256"] == hashlib.sha256(fixture_bytes).hexdigest()
         assert str(fixture) not in json.dumps(manifest)
@@ -398,7 +434,7 @@ def test_cli_rejects_duplicate_fixture_keys_and_unsafe_run_id(
     monkeypatch.setattr(runner, "ROOT", checkout)
     path = tmp_path / "fixture.json"
     path.write_text('{"BM-001":"first","BM-001":"second"}', encoding="utf-8")
-    assert runner.main(["--fixture", str(path)]) == 1
+    assert runner.main(["--fixture", str(path), "--inputs-are-synthetic"]) == 1
     assert "unique keys" in capsys.readouterr().err
     assert runner.main(["--fixture", str(path), "--run-id", "../unsafe"]) == 1
     assert "safe directory name" in capsys.readouterr().err
@@ -413,7 +449,8 @@ def test_cli_failing_fixture_logs_no_raw_text(
 ) -> None:
     monkeypatch.setattr(runner, "load_cases", lambda _: benchmark)
     fixture = _fixture_file(tmp_path, first=SECRET)
-    assert runner.main(["--fixture", str(fixture), "--output-dir", str(tmp_path)]) == 1
+    args = ["--fixture", str(fixture), "--output-dir", str(tmp_path), "--inputs-are-synthetic"]
+    assert runner.main(args) == 1
     output = capsys.readouterr()
     assert SECRET not in output.out + output.err
     assert "19 successful" in output.out
@@ -437,7 +474,15 @@ def test_cli_interrupt_preserves_completed_records_and_refuses_overwrite(
 
     monkeypatch.setattr(runner.FixtureAdapter, "__call__", interrupt)
     fixture = _fixture_file(tmp_path)
-    args = ["--fixture", str(fixture), "--output-dir", str(tmp_path), "--run-id", "interrupted"]
+    args = [
+        "--fixture",
+        str(fixture),
+        "--output-dir",
+        str(tmp_path),
+        "--run-id",
+        "interrupted",
+        "--inputs-are-synthetic",
+    ]
     assert runner.main(args) == 130
     output = capsys.readouterr()
     assert SECRET not in output.out + output.err
@@ -454,3 +499,162 @@ def test_cli_interrupt_preserves_completed_records_and_refuses_overwrite(
     assert runner.main(args) == 1
     assert "run directory already exists" in capsys.readouterr().err
     assert {path.name: path.read_bytes() for path in run_dir.iterdir()} == before
+
+
+def test_fixture_run_refused_without_synthetic_input_acknowledgement(
+    benchmark: runner.Benchmark,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(runner, "load_cases", lambda _: benchmark)
+    fixture = _fixture_file(tmp_path, first=SECRET)
+    output = tmp_path / "runs"
+    args = ["--fixture", str(fixture), "--output-dir", str(output), "--run-id", "refused"]
+    assert runner.main(args) == 1
+    captured = capsys.readouterr()
+    assert "--inputs-are-synthetic" in captured.err
+    assert SECRET not in captured.out + captured.err
+    assert not output.exists()
+
+    def adapter(request: runner.ExecutionInput, *, timeout_s: float) -> str:
+        pytest.fail("unacknowledged run reached adapter")
+
+    with pytest.raises(runner.BenchmarkError, match="--inputs-are-synthetic"):
+        runner.run_benchmark(
+            benchmark,
+            adapter,
+            run_dir=output / "direct",
+            timeout_s=1.0,
+            adapter_name="test",
+            inputs_are_synthetic=False,
+        )
+    assert not output.exists()
+
+
+def test_acknowledged_run_records_it_and_restricts_access(
+    benchmark: runner.Benchmark, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "load_cases", lambda _: benchmark)
+    fixture = _fixture_file(tmp_path, first=SECRET)
+    args = [
+        "--fixture",
+        str(fixture),
+        "--output-dir",
+        str(tmp_path),
+        "--run-id",
+        "acknowledged",
+        "--inputs-are-synthetic",
+    ]
+    assert runner.main(args) == 1  # BM-001 is not a valid report
+    run_dir = tmp_path / "acknowledged"
+    manifest = json.loads((run_dir / "manifest.json").read_bytes())
+    assert manifest["inputs_are_synthetic_acknowledged"] is True
+    assert manifest["raw_responses_retained_verbatim"] is True
+    # The invalid response is retained verbatim, as documented.
+    assert _records(run_dir)[0]["raw_response"] == SECRET
+    if os.name == "posix":
+        assert run_dir.stat().st_mode & 0o077 == 0
+
+
+def test_help_documents_raw_response_handling(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        runner.main(["--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    for phrase in (
+        "--inputs-are-synthetic",
+        "synthetic or sanitized",
+        "including invalid and non-JSON ones, is kept verbatim",
+        "never commit or upload them",
+        "access-restricted",
+    ):
+        assert phrase in text
+
+
+@pytest.mark.parametrize(
+    ("status", "dirty"),
+    [("", False), (" M scripts/run_benchmark.py\n", True), ("?? notes.txt\n", True)],
+)
+def test_manifest_separates_runner_revision_from_input_baseline(
+    benchmark: runner.Benchmark,
+    tmp_path: Path,
+    runner_git: dict[str, str | None],
+    status: str,
+    dirty: bool,
+) -> None:
+    runner_git["status"] = status
+    run_dir = tmp_path / "run"
+    runner.run_benchmark(
+        benchmark,
+        runner.FixtureAdapter.load(_fixture_file(tmp_path)),
+        run_dir=run_dir,
+        timeout_s=1.0,
+        adapter_name="offline_fixture",
+        inputs_are_synthetic=True,
+    )
+    manifest = json.loads((run_dir / "manifest.json").read_bytes())
+    assert manifest["baseline_sha"] == BASELINE_SHA
+    assert manifest["runner_code_revision"] == RUNNER_SHA
+    assert manifest["runner_code_revision"] != manifest["baseline_sha"]
+    assert manifest["runner_code_dirty"] is dirty
+
+
+def test_manifest_records_unknown_provenance_outside_a_git_checkout(
+    benchmark: runner.Benchmark, tmp_path: Path, runner_git: dict[str, str | None]
+) -> None:
+    runner_git["rev-parse"] = runner_git["status"] = None
+    run_dir = tmp_path / "run"
+    runner.run_benchmark(
+        benchmark,
+        runner.FixtureAdapter.load(_fixture_file(tmp_path)),
+        run_dir=run_dir,
+        timeout_s=1.0,
+        adapter_name="offline_fixture",
+        inputs_are_synthetic=True,
+    )
+    manifest = json.loads((run_dir / "manifest.json").read_bytes())
+    assert manifest["baseline_sha"] == BASELINE_SHA
+    assert manifest["runner_code_revision"] == "unknown"
+    assert manifest["runner_code_dirty"] == "unknown"
+
+
+@pytest.mark.parametrize("failure", ["missing_git", "not_a_checkout"])
+def test_runner_git_reports_unavailable_without_raising(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    monkeypatch.setattr(runner, "_runner_git", REAL_RUNNER_GIT)  # fake subprocess.run instead
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        calls.append(command)
+        if failure == "missing_git":
+            raise FileNotFoundError("git")
+        raise subprocess.CalledProcessError(128, command)
+
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
+    assert runner.runner_provenance(tmp_path) == {
+        "runner_code_revision": "unknown",
+        "runner_code_dirty": "unknown",
+    }
+    assert [command[4:] for command in calls] == [
+        ["rev-parse", "--verify", "HEAD^{commit}"],
+        ["status", "--porcelain"],
+    ]
+    prefix = ["git", "--no-replace-objects", "-C", str(tmp_path)]
+    assert all(command[:4] == prefix for command in calls)
+
+
+def test_runner_git_reads_revision_and_dirty_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "_runner_git", REAL_RUNNER_GIT)
+    outputs = {"rev-parse": f"{RUNNER_SHA}\n".encode(), "status": b" M README.md\n"}
+
+    def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(command, 0, outputs[command[4]], b"")
+
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
+    assert runner.runner_provenance(tmp_path) == {
+        "runner_code_revision": RUNNER_SHA,
+        "runner_code_dirty": True,
+    }
