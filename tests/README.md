@@ -1,5 +1,14 @@
 # Tests
 
+Incident report contracts (S4-12): `contracts/test_incident_report.py` checks
+required fields, types, forbidden generation fields, bilingual text, human
+approval, abstention consistency and reference resolution. It connects the real
+provider, generator and MITRE validator using an in-memory HTTP completion and
+the existing synthetic STIX fixture. Run
+`python -m pytest -q tests/contracts/test_incident_report.py` offline. Coverage,
+baseline failures and remaining validation are recorded in
+[`docs/evaluation/s4-12-report-contract-tests.md`](../docs/evaluation/s4-12-report-contract-tests.md).
+
 Les tests unitaires accompagnent chaque fonctionnalité. Les fixtures sous
 `tests/fixtures/` doivent rester publiques ou synthétiques et assainies.
 Pour tout lancer depuis la racine du dépôt :
