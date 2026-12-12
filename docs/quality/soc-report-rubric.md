@@ -335,3 +335,46 @@ contract results differ between runs. Do not combine them into a single pass.
 **Overall:** all five catalogue scenarios now have reviewable reports, and each
 is rated **Revise**. S4-05 is **in progress**, not signed off; corrections and
 peer review are still required. No team or human analyst sign-off is implied.
+
+## 2026-12-11 — revised compact-0.6.4 report: scoped SOC acceptance
+
+Khalid reviewed and accepted the complete bilingual report
+`1588854f-f0d2-4fb4-a5cc-e6f46f24f8cb` for the synthetic alert and frozen
+retrieval context preserved in [PR #119, head `8e87b8c`](https://github.com/nine11-tech/soc-rag-assistant/pull/119/files/8e87b8cca3d678d5c042222e889064c0b28b24de).
+The [formal review](https://github.com/nine11-tech/soc-rag-assistant/pull/119#pullrequestreview-6301798486)
+records acceptance of this report and the bounded support policy. The earlier
+compact-0.6.3 report and the other historical scenario ratings above remain
+unchanged.
+
+- **Observed:** the alert records a source named `rundll32.exe`, a target
+  named `lsass.exe`, access mask `0x1010`, and a call trace naming `comsvcs.dll`
+  and `rundll32.exe`. The recorded names do not authenticate the binaries.
+- **T1218.011:** the source and call trace together support a low-confidence
+  investigation candidate. The report explains possible proxy execution and
+  leaves malicious abuse, invoked DLL/export and intent unconfirmed. Accept
+  this two-field rule only for the bounded LSASS-access mode; it is not a
+  general Rundll32 detection rule.
+- **T1003.001:** the recorded target path supports an investigation candidate
+  only, conditional on verification of genuine Windows LSASS identity. The
+  report does not establish a memory-read attempt, successful read, dump or
+  credential exposure. Both candidates remain low confidence.
+- **Impact and action:** credential impact is conditional on independent
+  evidence. The low-priority recommendations require analyst approval and ask
+  for relevant identity, authorization, command-line, parent, DLL/export and
+  read/dump evidence. French and English preserve the same boundaries.
+
+The original package's 48 hashes and both new evidence manifests verified;
+the original request, report and native request match the supplied archive.
+The captured native choices map to the report's exact alert paths, and the
+report passed schema and structured provenance checks. Both ATT&CK IDs and
+names were checked as active against the pinned v20.0 bundle, SHA-256
+`2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278`.
+Independent offline verification on the PR head: 1,662 passed, 12 skipped,
+6 subtests passed; the skips need local index or Sigma source assets. Ruff,
+formatting, mypy and whitespace checks passed. No new inference was run.
+
+This was a **generation-only replay** of one input and frozen context, not a
+new integrated endpoint test or a latency distribution. The saved replay does
+not establish acceptance of all five catalogue reports. Issue #32 remains open
+pending their corrected outputs and review; Chaoui owns the final S4-07
+integration checks on #118 and issue #34 remains open.
