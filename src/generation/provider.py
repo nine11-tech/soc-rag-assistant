@@ -11,6 +11,7 @@ import asyncio
 import json
 import math
 import os
+from base64 import b64encode
 from collections.abc import Mapping
 from dataclasses import dataclass
 from ipaddress import ip_address
@@ -23,6 +24,8 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from jsonschema.exceptions import ValidationError as SchemaValidationError
 from pydantic import BaseModel, Field
+
+from observability import e2e_capture
 
 OutputT = TypeVar("OutputT", bound=BaseModel)
 
@@ -302,6 +305,9 @@ async def _post_response(
         content=body,
         headers={"Content-Type": "application/json", "Accept-Encoding": "identity"},
     ) as response:
+        evidence = e2e_capture.current.get() if path == "/chat/completions" else None
+        if evidence is not None:
+            evidence["model_http_status"] = response.status_code
         if response.status_code >= 500 or response.status_code == 429:
             raise ProviderError("unavailable")
         if response.status_code != 200:
@@ -310,10 +316,17 @@ async def _post_response(
         if response.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
             raise ProviderError("invalid_response")
         raw = bytearray()
-        async for chunk in response.aiter_bytes():
-            if len(raw) + len(chunk) > settings.max_response_bytes:
-                raise ProviderError("response_too_large")
-            raw.extend(chunk)
+        complete = False
+        try:
+            async for chunk in response.aiter_bytes():
+                if len(raw) + len(chunk) > settings.max_response_bytes:
+                    raise ProviderError("response_too_large")
+                raw.extend(chunk)
+            complete = True
+        finally:
+            if evidence is not None:
+                evidence["model_response_complete"] = complete
+                evidence["raw_model_response_base64"] = b64encode(raw).decode("ascii")
     return raw
 
 
@@ -396,12 +409,34 @@ class LlamaCppProvider:
                         raise ProviderError("context_budget_exceeded")
                 if execution is not None:
                     execution.generation_may_have_been_sent = True
-                raw = await _post_response(client, self.settings, "/chat/completions", body)
+                evidence = e2e_capture.current.get()
+                if evidence is not None:
+                    evidence["generation_attempted"] = True
+                    evidence["input_tokens"] = input_tokens
+                with e2e_capture.measure("generation"):
+                    raw = await _post_response(client, self.settings, "/chat/completions", body)
         except (TimeoutError, httpx.TimeoutException):
             raise ProviderError("timeout") from None
         except httpx.HTTPError:
             raise ProviderError("unavailable") from None
 
+        with e2e_capture.measure("validation"):
+            output, completion = self._validate_response(raw, schema, input_tokens, output_model)
+        return GenerationResult(
+            output=output,
+            model=completion.model,
+            elapsed_seconds=monotonic() - started,
+            prompt_tokens=completion.usage.prompt_tokens if completion.usage else None,
+            completion_tokens=completion.usage.completion_tokens if completion.usage else None,
+        )
+
+    def _validate_response(
+        self,
+        raw: bytearray,
+        schema: dict[str, Any],
+        input_tokens: int | None,
+        output_model: type[OutputT],
+    ) -> tuple[OutputT, _Completion]:
         try:
             completion = _Completion.model_validate(read_strict_json(bytes(raw)), strict=True)
             if completion.model != self.settings.model:
@@ -430,13 +465,7 @@ class LlamaCppProvider:
             output = output_model.model_validate_json(choice.message.content, strict=True)
         except (ValueError, RecursionError, SchemaValidationError):
             raise ProviderError("invalid_output") from None
-        return GenerationResult(
-            output=output,
-            model=completion.model,
-            elapsed_seconds=monotonic() - started,
-            prompt_tokens=completion.usage.prompt_tokens if completion.usage else None,
-            completion_tokens=completion.usage.completion_tokens if completion.usage else None,
-        )
+        return output, completion
 
 
 def get_provider(

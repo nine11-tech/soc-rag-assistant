@@ -17,7 +17,7 @@ from typing import Any, TypeVar
 
 from fastapi import FastAPI, Request
 
-from observability import Trace
+from observability import Trace, e2e_capture
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
 from .analyze import AnalysisService, FakeAnalysisAdapter, analyze_connected
@@ -183,7 +183,8 @@ async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentRepor
                 }
             )
             work = runtime.analysis.analyze(request, real=True)
-        report = await analyze_connected(work, connection)
+        with e2e_capture.capture(connection.headers.get(e2e_capture.HEADER, "") if runtime else ""):
+            report = await analyze_connected(work, connection)
         trace.set_versions(report.pipeline_version.model_dump())
         trace.set_references([(item.type, item.id, item.version) for item in report.sources])
         return report
