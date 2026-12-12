@@ -87,6 +87,24 @@ def test_lsass_access_is_only_a_low_confidence_hypothesis() -> None:
     assert all(r.requires_analyst_approval for r in report.recommendations)
 
 
+def test_lsass_justification_fr_names_only_the_recorded_source_process() -> None:
+    """#129 R1-O1: the alert never says the source is "non-system"; only name it."""
+    report = analyze(sample_alert("sysmon_lsass_access.json"))
+    justification = report.hypotheses[0].justification.fr
+    assert "le processus source enregistré (rundll32.exe) a accédé à lsass.exe" in justification
+    assert "non système" not in justification.lower()
+    assert "non-système" not in justification.lower()
+
+
+def test_lsass_justification_en_names_only_the_recorded_source_process() -> None:
+    """#129 R1-O1: the alert never says the source is "non-system"; only name it."""
+    report = analyze(sample_alert("sysmon_lsass_access.json"))
+    justification = report.hypotheses[0].justification.en
+    assert "the recorded source process (rundll32.exe) accessed lsass.exe" in justification
+    assert "non-system" not in justification.lower()
+    assert "non system" not in justification.lower()
+
+
 def test_lsass_opened_by_a_system_process_is_not_flagged() -> None:
     alert = {
         "EventID": 10,
