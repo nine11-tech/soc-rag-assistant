@@ -167,6 +167,7 @@ def suggestion_language() -> str:
 # Sidebar: session history, preferences and technical details
 # ---------------------------------------------------------------------------
 
+
 def render_history_card(item: dict[str, Any]) -> None:
     entry = helpers.history_entry(item["messages"], L, ui_language)
     if entry is None:

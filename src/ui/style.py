@@ -124,17 +124,17 @@ def _severity_rules() -> str:
     for key, color in VERDICT_COLORS.items():
         rules.append(f"""
 [class*="st-key-verdict-{key}-"] [data-testid="stText"],
-[class*="st-key-qstatus-{key}-"] [data-testid="stText"] {{ color: {P[f'{color}_text']}; }}
+[class*="st-key-qstatus-{key}-"] [data-testid="stText"] {{ color: {P[f"{color}_text"]}; }}
 [class*="st-key-vbar-{key}-"] {{ background: {P[color]}; }}
 [class*="st-key-seg-on-{key}-"] {{ background: {P[color]}; }}
 [class*="st-key-history-status-{key}-"] {{
-    color: {P[f'{color}_text']};
+    color: {P[f"{color}_text"]};
     background: {tint(color, 12)};
 }}""")
     for badge, color in {"red": "critical", "yellow": "medium", "gray": "unknown"}.items():
         rules.append(f"""
 [class*="st-key-report-confidence-{badge}-"] .stMarkdownBadge {{
-    color: {P[f'{color}_text']} !important;
+    color: {P[f"{color}_text"]} !important;
     background: {tint(color, 12)} !important;
 }}""")
     return "\n".join(rules)
