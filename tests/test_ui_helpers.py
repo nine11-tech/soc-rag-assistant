@@ -689,6 +689,30 @@ def test_history_entry_title_uses_only_our_words() -> None:
     assert helpers.history_entry([], helpers.load_labels("en"), "en") is None
 
 
+def test_history_entry_keeps_successful_alert_after_second_alert_fails() -> None:
+    sample = "sysmon_lsass_access.json"
+    first = dict(helpers.load_sample_alert(sample), Computer="host-success")
+    second = {"EventID": 1, "Computer": "host-failed"}
+    report = _sample_report(sample)
+    messages = [
+        {"role": "analyst", "kind": "alert", "alert": first},
+        {"role": "assistant", "kind": "report", "report": report},
+        {"role": "analyst", "kind": "alert", "alert": second},
+        {"role": "assistant", "kind": "notice", "label": "error_invalid_alert"},
+    ]
+    labels = helpers.load_labels("en")
+    expected = helpers.history_entry(messages[:2], labels, "en")
+    assert expected is not None
+    assert expected["host"] == "host-success"
+    assert helpers.history_entry(messages, labels, "en") == expected
+
+    messages += [
+        {"role": "analyst", "kind": "question", "text": "Show the report again"},
+        {"role": "assistant", "kind": "report", "report": report, "replay": True},
+    ]
+    assert helpers.history_entry(messages, labels, "en") == expected
+
+
 def test_every_label_used_in_the_app_exists_in_both_languages() -> None:
     import re
 

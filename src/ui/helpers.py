@@ -840,13 +840,23 @@ def history_entry(
     used as a button label; 'host' is alert data and is shown as plain text.
     None when the conversation has no report yet.
     """
-    alert = next((m["alert"] for m in reversed(messages) if m.get("kind") == "alert"), None)
-    report = next((m["report"] for m in reversed(messages) if m.get("kind") == "report"), None)
-    if report is None:
+    report_index = next(
+        (
+            index
+            for index in range(len(messages) - 1, -1, -1)
+            if messages[index].get("kind") == "report" and not messages[index].get("replay")
+        ),
+        None,
+    )
+    if report_index is None:
         return None
-    host = alert_card(alert)["host"] if alert else report_tiles(report)["host"]
+    report = messages[report_index]["report"]
+    # A successful analysis is stored directly after its analyst alert.
+    preceding = messages[report_index - 1] if report_index else {}
+    alert = preceding["alert"] if preceding.get("kind") == "alert" else None
+    host = alert_card(alert)["host"] if alert is not None else report_tiles(report)["host"]
     event_name = EVENT_NAMES.get(_event_id(alert) or 0, {}).get(_lang(language), "-")
-    title = f"{alert_id(alert)} · {event_name}" if alert else "-"
+    title = f"{alert_id(alert)} · {event_name}" if alert is not None else "-"
     return {"title": title, "host": host, "verdict": verdict(report)}
 
 
