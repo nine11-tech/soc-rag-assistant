@@ -64,13 +64,19 @@ RUN pip install --no-deps -e .
 DOCKERFILE
 ```
 
-**Run** (offline: every container uses `--network none --pull never`):
+**Run** (offline: every container uses `--network none --pull never`). The
+output directory must survive a reboot: use a durable folder outside the
+repository, never `/tmp`, one new folder per run (`YYYYMMDD-<sha>`):
 
 ```bash
 scripts/retest.sh --image soc-rag-assistant:s513-<sha> \
   --tools-image soc-rag-assistant:s513-<sha>-tools \
-  --out ../retest-runs/<sha>-<date>
+  --out ~/Desktop/soc-rag-retest-runs/YYYYMMDD-<sha>
 ```
+
+The official run's `summary.md` and `SHA256SUMS` are committed later under
+`reports/`, in a separate commit from any code change, and the tables below
+are filled from them.
 
 The script resolves both tags to image IDs and uses the IDs. It refuses a
 dirty tree unless `--allow-dirty` (the changes are then recorded), runs every
@@ -142,6 +148,12 @@ listed so a green run is not read as covering them.
 4. **No pytest markers.** Groups are selected by path and node ID only. A
    renamed or moved test makes its group fail (wanted), but a new test in
    another file is only in the full suite (F) until it is added to a group.
+
+**Known warnings.** The full suite (F) emits warnings: pytest's "warnings
+summary" in `F-full-suite/raw.log`. A passing run does not mean a run without
+warnings. Each run records the warning count from the summary line, and every
+warning (test, class, message) in the results, with a follow-up row in section
+5 when one is needed.
 
 **Skip count.** The CI comment says "1 skipped" (Sigma sources not fetched),
 but it does not count the 11 `requires_index` tests (2 in

@@ -83,11 +83,18 @@ fi
 
 # Same docker run prefix for every step. HOME=/tmp: the host user has no home
 # in the image. --pull never: only the local image ID is used.
-docker_run() {
+# docker_cmd IMAGE ARGS... fills DOCKER_CMD; the same array is recorded in
+# command.txt and executed, so the record is exactly what ran.
+DOCKER_CMD=()
+docker_cmd() {
     local image="$1"
     shift
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --network none --pull never \
-        -v "$PWD":/app -w /app "$image" "$@"
+    DOCKER_CMD=(docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --network none --pull never
+        -v "$PWD":/app -w /app "$image" "$@")
+}
+docker_run() {
+    docker_cmd "$@"
+    "${DOCKER_CMD[@]}"
 }
 
 {
@@ -104,7 +111,11 @@ docker_run() {
     echo "project_image_python: $(docker_run "$IMAGE_ID" python --version 2>&1)"
     echo "tools_image_python: $(docker_run "$TOOLS_ID" python --version 2>&1)"
 } > "$OUT/run.txt"
-printf '%s\n' "$STATUS_BEFORE" > "$OUT/git-status-before.txt"
+# Written in the same format as git-status-after.txt (empty file for a clean
+# tree), so the two files compare equal when the run changed nothing.
+if [ -n "$STATUS_BEFORE" ]; then
+    printf '%s\n' "$STATUS_BEFORE"
+fi > "$OUT/git-status-before.txt"
 cat "$OUT/run.txt"
 
 # ---------------------------------------------------------------------------
@@ -187,14 +198,15 @@ run_step() {
     local dir="$OUT/$name"
     mkdir -p "$dir"
 
+    docker_cmd "$image" "$@"
     {
-        printf 'docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --network none --pull never -v "$PWD":/app -w /app %s' "$image"
-        printf ' %q' "$@"
+        printf '%q' "${DOCKER_CMD[0]}"
+        printf ' %q' "${DOCKER_CMD[@]:1}"
         printf '\n'
     } > "$dir/command.txt"
 
     echo "== $name"
-    docker_run "$image" "$@" > "$dir/raw.log" 2>&1
+    "${DOCKER_CMD[@]}" > "$dir/raw.log" 2>&1
     local code=$?
     echo "$code" > "$dir/exit_code.txt"
 
@@ -281,8 +293,10 @@ echo "working tree after the run: $TREE_NOTE" >> "$OUT/run.txt"
     done
 } > "$OUT/summary.md"
 
-# Checksums of every output file (relative paths), written last.
-(cd "$OUT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+# Checksums of every output file (relative paths): computed first, then
+# written, so the list never reads the file it is writing.
+SUMS="$(cd "$OUT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum)"
+printf '%s\n' "$SUMS" > "$OUT/SHA256SUMS"
 
 echo
 cat "$OUT/summary.md"
