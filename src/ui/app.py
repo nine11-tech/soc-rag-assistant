@@ -164,63 +164,91 @@ def suggestion_language() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Sidebar: session history, then Settings and Technical details
+# Sidebar: session history, preferences and technical details
 # ---------------------------------------------------------------------------
 
-with st.sidebar:
-    st.button(
-        L["new_triage"], type="primary", width="stretch", on_click=on_new_triage, disabled=busy
-    )
-
-    section("history", L["history"])
-    items = conversation.history_list(state)
-    if not items:
-        with st.container(key="history-empty"):
-            st.text(L["history_empty"])
-    for number, item in enumerate(items):
-        entry = helpers.history_entry(item["messages"], L, ui_language)
-        if entry is None:
-            continue
-        active = "on" if item["active"] else "off"
-        with st.container(key=f"hist-{entry['verdict']}-{active}-{number}"):
-            # Label = our own words + generated alert id (never alert text).
-            st.button(
-                entry["title"],
-                key=f"hbtn-{number}",
-                on_click=on_open_conversation,
-                args=(item["id"],),
-                disabled=busy or item["active"],
-            )
+def render_history_card(item: dict[str, Any]) -> None:
+    entry = helpers.history_entry(item["messages"], L, ui_language)
+    if entry is None:
+        return
+    conversation_id = item["id"]
+    verdict = entry["verdict"]
+    selection = "selected" if item["active"] else "available"
+    with st.container(key=f"history-card-{verdict}-{selection}-{conversation_id}"):
+        st.button(
+            entry["id"],  # generated alert id
+            key=f"history-open-{conversation_id}",
+            on_click=on_open_conversation,
+            args=(conversation_id,),
+            width="stretch",
+            disabled=busy or item["active"],
+        )
+        st.text(entry["event"])
+        with st.container(key=f"history-host-{conversation_id}"):
             st.text(entry["host"])  # alert data: plain text
+        with st.container(horizontal=True, gap="xsmall", vertical_alignment="center"):
+            with st.container(key=f"history-status-{verdict}-{conversation_id}", width="content"):
+                st.text(L[f"verdict_{verdict}"])
+            if item["active"]:
+                st.caption(L["history_selected"])
 
-    with st.container(key="sidebar-bottom"):
-        with st.expander(L["settings"], expanded=False):
-            st.radio(
-                L["language_label"],
-                options=["fr", "en"],
-                format_func=lambda code: {"fr": "Français", "en": "English"}[code],
-                horizontal=True,
-                key="ui_language",
-            )
-            st.selectbox(L["source"], ["sysmon", "json"], key="source")
-            st.radio(
-                L["report_language"],
-                options=["fr", "en", "both"],
-                index=["fr", "en", "both"].index(ui_language),
-                format_func=lambda code: L[f"lang_{code}"],
-                horizontal=True,
-                key="report_language",
-            )
-        with st.expander(L["technical_details"], expanded=False):
-            st.caption(L["conversation_id"])
-            st.code(state["conversation_id"], language=None)
-            st.caption(L["api_url"])
-            st.code(helpers.get_api_url(), language=None)
-            if version_data:
-                st.caption(L["pipeline_version"])
-                lines = [f"{name:<15}{value}" for name, value in version_data.items()]
-                st.code("\n".join(lines), language=None)
-            st.button(L["refresh"], width="stretch")  # any click re-runs the page
+
+def render_preferences() -> None:
+    with st.expander(L["preferences"], expanded=False):
+        st.radio(
+            L["language_label"],
+            options=["fr", "en"],
+            format_func=lambda code: {"fr": "Français", "en": "English"}[code],
+            horizontal=True,
+            key="ui_language",
+        )
+        st.selectbox(L["source"], ["sysmon", "json"], key="source")
+        st.radio(
+            L["report_language"],
+            options=["fr", "en", "both"],
+            index=["fr", "en", "both"].index(ui_language),
+            format_func=lambda code: L[f"lang_{code}"],
+            horizontal=True,
+            key="report_language",
+        )
+
+
+def render_technical_details() -> None:
+    with st.expander(L["technical_details"], expanded=False):
+        st.caption(L["conversation_id"])
+        st.code(state["conversation_id"], language=None)
+        st.caption(L["api_url"])
+        st.code(helpers.get_api_url(), language=None)
+        if version_data:
+            st.caption(L["pipeline_version"])
+            lines = [f"{name:<15}{value}" for name, value in version_data.items()]
+            st.code("\n".join(lines), language=None)
+        st.button(L["refresh"], width="stretch")  # any click re-runs the page
+
+
+def render_sidebar() -> None:
+    with st.sidebar:
+        st.button(
+            L["new_triage"],
+            key="new-triage",
+            type="primary",
+            width="stretch",
+            on_click=on_new_triage,
+            disabled=busy,
+        )
+        section("history", L["history"])
+        items = conversation.history_list(state)
+        if not items:
+            with st.container(key="history-empty"):
+                st.text(L["history_empty"])
+        for item in items:
+            render_history_card(item)
+        with st.container(key="sidebar-bottom"):
+            render_preferences()
+            render_technical_details()
+
+
+render_sidebar()
 
 # ---------------------------------------------------------------------------
 # Bottom: chat bar (attach inside it) + thin status bar

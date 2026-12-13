@@ -80,7 +80,7 @@ def glow(fill: str) -> str:
 
 
 def _verdict_rules() -> str:
-    """Per verdict: label colour, thin severity bar, meter, queue status, history bar."""
+    """Per verdict: report accents, queue status, and history badge."""
     rules = []
     for key, color in VERDICT_COLORS.items():
         rules.append(f"""
@@ -88,7 +88,10 @@ def _verdict_rules() -> str:
 [class*="st-key-vbar-{key}-"] {{ background: {P[color]}; }}
 [class*="st-key-seg-on-{key}-"] {{ background: {P[color]}; }}
 [class*="st-key-qstatus-{key}-"] [data-testid="stText"] {{ color: {P[color]}; }}
-[class*="st-key-hist-{key}-"] {{ border-left-color: {P[color]} !important; }}""")
+[class*="st-key-history-status-{key}-"] {{
+    --history-status-text: {P[color]};
+    --history-status-bg: {rgba(color, 0.12)};
+}}""")
     return "\n".join(rules)
 
 
@@ -100,7 +103,7 @@ _MONO_BLOCKS = ", ".join(
         '[class*="st-key-tile-"][class*="-host"] [data-testid="stText"]',
         '[class*="st-key-tile-"][class*="-process"] [data-testid="stText"]',
         '[class*="st-key-chip-"] [data-testid="stText"]',
-        '[class*="st-key-hist-"] [data-testid="stText"]',
+        '[class*="st-key-history-host-"] [data-testid="stText"]',
         '.st-key-wordmark-tag [data-testid="stText"]',
         '.st-key-statusbar [data-testid="stText"]',
     ]
@@ -568,32 +571,48 @@ button, a, [data-testid="stChatInput"] {{
     line-height: 1.5;
 }}
 
-/* ======================= Sidebar: session history + settings ======================= */
+/* ======================= Sidebar: session history and preferences ======================= */
 [data-testid="stSidebar"] {{
     background: {P["surface"]};
     border-right: 1px solid {P["border"]};
 }}
+.st-key-new-triage button {{
+    min-height: 2.75rem;
+    border-radius: 9px;
+}}
+.st-key-new-triage button p {{
+    font-weight: 650;
+}}
 [data-testid="stSidebar"] [class*="st-key-section-"] [data-testid="stText"] {{
     margin-top: 1rem;
 }}
-[class*="st-key-hist-"] {{
+[class*="st-key-history-card-"] {{
     position: relative;
-    border-left: 3px solid {P["border"]};
-    border-radius: 6px;
-    padding: 0.35rem 0.6rem;
-    gap: 0.05rem;
+    background: {P["bg"]};
+    border: 1px solid {P["border"]};
+    border-radius: 9px;
+    padding: 0.55rem 0.75rem;
+    gap: 0.2rem;
+    transition: background-color {EASE}, border-color {EASE};
 }}
-[class*="st-key-hist-"]:hover {{
+[class*="st-key-history-card-"]:has(button:enabled):hover {{
     background: {P["raised"]};
+    border-color: {P["muted"]};
 }}
-[class*="st-key-hist-"][class*="-on-"] {{
-    background: {P["raised"]};
+[class*="st-key-history-card-"]:has(button:active:enabled),
+[class*="st-key-history-card-"][class*="-selected-"] {{
+    background: {rgba("violet", 0.12)};
+    border-color: {P["violet"]};
 }}
-[class*="st-key-hist-"] [data-testid="stElementContainer"],
-[class*="st-key-hist-"] [data-testid="stButton"] {{
+[class*="st-key-history-card-"]:has(button:focus-visible) {{
+    outline: 2px solid {P["violet"]};
+    outline-offset: 2px;
+}}
+[class*="st-key-history-card-"] [data-testid="stElementContainer"],
+[class*="st-key-history-card-"] [data-testid="stButton"] {{
     position: static;
 }}
-[class*="st-key-hist-"] button {{
+[class*="st-key-history-card-"] button {{
     position: static;
     background: transparent;
     border: none;
@@ -602,42 +621,58 @@ button, a, [data-testid="stChatInput"] {{
     justify-content: flex-start;
     color: {P["text"]};
 }}
-[class*="st-key-hist-"] button:disabled {{
+[class*="st-key-history-card-"] button:is(:hover, :focus-visible, :active, :disabled) {{
+    background: transparent;
     color: {P["text"]};
-    opacity: 1;
 }}
-[class*="st-key-hist-"] button::after {{
+[class*="st-key-history-card-"] button:enabled::after {{
     content: "";
     position: absolute;
     inset: 0;
 }}
-[class*="st-key-hist-"] button p {{
-    font-size: 13px;
-    font-weight: 500;
+[class*="st-key-history-card-"] button p {{
+    font-family: {MONO};
+    font-size: 14px;
+    font-weight: 650;
     text-align: left;
 }}
-[class*="st-key-hist-"] [data-testid="stText"] {{
-    font-size: 11px !important;
+[class*="st-key-history-card-"] [data-testid="stText"] {{
+    font-size: 13px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}}
+[class*="st-key-history-host-"] [data-testid="stText"] {{
+    font-size: 12px;
     color: {P["muted"]} !important;
+}}
+[class*="st-key-history-status-"] {{
+    max-width: 100%;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    background: var(--history-status-bg);
+}}
+[class*="st-key-history-status-"] [data-testid="stText"] {{
+    color: var(--history-status-text);
+    font-size: 11px;
+    font-weight: 650;
 }}
 .st-key-history-empty [data-testid="stText"] {{
     font-size: 12px;
     color: {P["muted"]} !important;
 }}
 .st-key-sidebar-bottom {{
-    margin-top: 1.5rem;
-    gap: 0;
+    margin-top: 1rem;
+    gap: 0.5rem;
 }}
 [data-testid="stSidebar"] [data-testid="stExpander"] details {{
-    border: none;
-    border-top: 1px solid {P["border"]};
-    border-radius: 0;
-    background: transparent;
+    border: 1px solid {P["border"]};
+    border-radius: 9px;
+    background: {P["bg"]};
 }}
 [data-testid="stSidebar"] [data-testid="stExpander"] summary p {{
-    font-size: 12px;
-    font-weight: 500;
-    color: {P["muted"]};
+    font-size: 13px;
+    font-weight: 600;
+    color: {P["text"]};
 }}
 
 /* ======================= Severity colours (last, so they win) ======================= */

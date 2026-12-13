@@ -672,7 +672,7 @@ def test_status_line_is_honest() -> None:
     )
 
 
-def test_history_entry_title_uses_only_our_words() -> None:
+def test_history_entry_keeps_alert_data_out_of_the_button_label() -> None:
     report = _sample_report("sysmon_lsass_access.json")
     alert = helpers.load_sample_alert("sysmon_lsass_access.json")
     alert_with_markup = dict(alert, Computer="[click](http://evil.example)")
@@ -683,8 +683,9 @@ def test_history_entry_title_uses_only_our_words() -> None:
     entry = helpers.history_entry(messages, helpers.load_labels("en"), "en")
     assert entry is not None
     assert entry["verdict"] == "investigate"
-    assert entry["title"] == f"{helpers.alert_id(alert_with_markup)} · Process access"
-    assert "evil" not in entry["title"]  # alert text never goes into the button label
+    assert entry["id"] == helpers.alert_id(alert_with_markup)
+    assert entry["event"] == helpers.event_label(alert, helpers.load_labels("en"), "en")
+    assert "evil" not in entry["id"]
     assert entry["host"] == "[click](http://evil.example)"  # shown as plain text only
     assert helpers.history_entry([], helpers.load_labels("en"), "en") is None
 
