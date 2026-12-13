@@ -25,6 +25,7 @@ FIELDS = frozenset(
         "references",
         "versions",
         "error_code",
+        "abstained",
         "timestamp",
     }
 )
@@ -36,6 +37,7 @@ VERSION_FIELDS = frozenset(
         "attack_version",
         "analysis_mode",
         "index_version",
+        "code_revision",
     }
 )
 LOGGER = logging.getLogger("soc_assistant.trace")
@@ -59,6 +61,7 @@ class Trace:
         self.versions: dict[str, str] = {}
         self.set_versions(versions)
         self.references: list[dict[str, str]] = []
+        self.abstained: bool | None = None
 
     def set_versions(self, versions: Mapping[str, str | None]) -> None:
         self.versions.update(
@@ -66,6 +69,12 @@ class Trace:
             for key, value in versions.items()
             if key in VERSION_FIELDS and value is not None
         )
+
+    def set_abstained(self, value: bool) -> None:
+        """Record only the validated report boolean, never its reason or content."""
+        if type(value) is not bool:
+            raise TypeError("abstained must be a boolean")
+        self.abstained = value
 
     def set_references(self, references: Sequence[tuple[str, str, str]]) -> None:
         """Keep only canonical ATT&CK IDs / Sigma UUIDs and version fingerprints."""
@@ -111,5 +120,6 @@ class Trace:
                 "references": self.references,
                 "versions": self.versions,
                 "error_code": error_code,
+                "abstained": self.abstained if stage == "analyze" and status == "ok" else None,
             }
             LOGGER.info(json.dumps({key: event[key] for key in FIELDS}, sort_keys=True))
