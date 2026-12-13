@@ -48,6 +48,7 @@ DEFAULT_GOLD = Path("data/benchmark/gold-v1.jsonl")
 DEFAULT_MANIFEST = Path("data/benchmark/manifest.csv")
 RUNS_DIR = "reports/evaluation-runs"
 DEFAULT_RECEIPT = "SHA256SUMS"
+DEFAULT_REPORT_NAME = "report.json"
 DEFAULT_OUTCOMES = Path("reports/claim-annotation-cases.csv")
 HASH_MODES = ("lf", "exact")
 # SHA-256 of the pinned ATT&CK Enterprise v20.0 STIX bundle (data/sources/mitre_attack/v20.0).
@@ -394,6 +395,7 @@ class Context:
     manifest: dict[str, dict[str, str]]
     input_hash: str = "lf"
     receipt_name: str = DEFAULT_RECEIPT
+    report_name: str = DEFAULT_REPORT_NAME
     corpus: Corpus | None = None
     _json: dict[Path, object] = field(default_factory=dict)
     _receipts: dict[str, dict[str, str] | None] = field(default_factory=dict)
@@ -551,22 +553,25 @@ def check_abstention(
     item: dict[str, str], where: str, run_id: str, ctx: Context, report: Report
 ) -> None:
     """An abstained case produced a report with no claim to annotate. Its output_path must be
-    that report, inside the case's own folder of the run, and the report's exact bytes must be
-    listed with the same digest in the run receipt, like the reports of annotated claims."""
+    the canonical report of the case in the run (<run>/<case_id>/<report name>, set with
+    --report-name), not another artifact of the case folder. The report's exact bytes must be
+    listed with the same digest in the run receipt, and it must be a readable JSON object."""
     prefix = f"{RUNS_DIR}/{run_id}/"
-    path = item["output_path"]
-    target = ctx.path(path) if path.startswith(f"{prefix}{item['case_id']}/") else None
+    expected = f"{prefix}{item['case_id']}/{ctx.report_name}"
+    target = ctx.path(expected) if item["output_path"] == expected else None
     if target is None:
-        report.errors.append(
-            f"{where}: an abstained case needs output_path to its own report in the run"
-        )
+        report.errors.append(f"{where}: an abstained case needs output_path {expected}")
         return
-    inner = path[len(prefix) :]
+    inner = expected[len(prefix) :]
     receipt = ctx.receipt(run_id)
     if receipt is None or receipt.get(inner) != file_sha256(target, "exact"):
         report.errors.append(
             f"{where}: {inner} is not listed with its exact digest in the run receipt"
         )
+        return
+    document = ctx.json(target)
+    if isinstance(document, PointerError) or not isinstance(document, dict):
+        report.errors.append(f"{where}: {inner} is not a readable JSON report")
 
 
 def check_outcomes(
@@ -666,6 +671,11 @@ def main(argv: list[str] | None = None) -> int:
         help="benchmark input files: lf = CRLF -> LF before hashing (default), exact = raw bytes",
     )
     parser.add_argument("--receipt", default=DEFAULT_RECEIPT, help="run receipt file name")
+    parser.add_argument(
+        "--report-name",
+        default=DEFAULT_REPORT_NAME,
+        help="report file name in each case folder of the run (abstained cases)",
+    )
     parser.add_argument("--attack-stix", type=Path, help="frozen ATT&CK Enterprise STIX bundle")
     parser.add_argument("--outcomes", type=Path, default=DEFAULT_OUTCOMES)
     parser.add_argument(
@@ -690,6 +700,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest=load_manifest(root / args.manifest),
         input_hash=args.input_hash,
         receipt_name=args.receipt,
+        report_name=args.report_name,
         corpus=corpus,
     )
     outcomes_file = root / args.outcomes

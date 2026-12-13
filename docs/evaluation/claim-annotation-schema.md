@@ -149,7 +149,7 @@ Columns: `run_id,case_id,outcome,output_path,note`. Each of the 20 cases is decl
 | Outcome | Meaning | Rule |
 | --- | --- | --- |
 | `annotated` | The run produced a report and its claims are in the claim file | At least one claim |
-| `abstained` | The run produced a valid report with no claim to annotate (for example a report-level abstention) | No claim; `output_path` is the case's own report in the run, listed with its exact digest in the run receipt |
+| `abstained` | The run produced a valid report with no claim to annotate (for example a report-level abstention) | No claim; `output_path` is the canonical case report `<run>/<case_id>/report.json` (name set with `--report-name`), a readable JSON object listed with its exact digest in the run receipt |
 | `failed` | The run produced no usable report (error, timeout, invalid output) | No claim; `output_path` is the run's record of the failure |
 | `missing` | The run has no output at all for the case | No claim; `note` says why |
 

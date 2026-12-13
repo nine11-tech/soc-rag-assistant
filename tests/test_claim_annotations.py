@@ -691,6 +691,44 @@ def test_abstained_report_must_match_the_run_receipt(repo: Path) -> None:
     assert_error(found, "BM-017/report.json is not listed with its exact digest")
 
 
+def relist_receipt(repo: Path) -> None:
+    """Rewrite the run receipt so that every file of the run is listed with its digest."""
+    run = repo / RUN
+    files = sorted(p for p in run.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
+    lines = [f"{exact_sha(p)}  {p.relative_to(run).as_posix()}" for p in files]
+    (run / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_abstained_case_must_point_to_the_case_report(repo: Path) -> None:
+    """Another receipt-listed artifact of the same case folder is not its report."""
+    request = {**ABSTAINED, "output_path": f"{RUN}/BM-017/request.json"}
+    items = outcomes(repo, **{"BM-017": request})
+    (repo / RUN / "BM-017/request.json").write_text('{"alert": {}}\n', encoding="utf-8")
+    relist_receipt(repo)
+    assert_error(final_errors(repo, items), "abstained case needs output_path")
+
+
+@pytest.mark.parametrize("content", ["{not json\n", "[]\n"])
+def test_abstained_report_must_be_a_readable_json_object(repo: Path, content: str) -> None:
+    items = outcomes(repo, **{"BM-017": ABSTAINED})
+    (repo / RUN / "BM-017/report.json").write_text(content, encoding="utf-8")
+    relist_receipt(repo)
+    found = final_errors(repo, items)
+    assert_error(found, "BM-017/report.json is not a readable JSON report")
+
+
+def test_report_name_is_configurable(repo: Path) -> None:
+    run = repo / RUN
+    (run / "BM-017/report.json").rename(run / "BM-017/output.json")
+    output = {**ABSTAINED, "output_path": f"{RUN}/BM-017/output.json"}
+    items = outcomes(repo, **{"BM-017": output})
+    relist_receipt(repo)
+    assert_error(final_errors(repo, items), "abstained case needs output_path")
+    ctx = context(repo, with_corpus=True)
+    ctx.report_name = "output.json"
+    assert checker.check_rows([row(repo)], ctx, final=True, outcomes=items).errors == []
+
+
 # --- pointer helper (RFC 6901) ---------------------------------------------------------
 
 
