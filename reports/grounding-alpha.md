@@ -5,10 +5,12 @@ production hallucination rate.
 
 ## Scope and evidence
 
-The comparison uses the same five synthetic S4-02 cases and the saved outputs
-in `docs/evaluation/s4-02-prompt-results.json`.  The historical outputs are
-immutable evidence; no result is replaced by a later run.  The review rubric
-in `docs/quality/soc-report-rubric.md` is applied unchanged to both sides.
+The comparison covers five synthetic S4-02 cases. Original prompt 0.3.3 outputs
+are in [the saved results](../docs/evaluation/s4-02-prompt-results.json); the
+later prompt 0.4.3 artifacts are linked below. Findings are transcribed from
+the [SOC wording review](../docs/quality/soc-report-rubric.md), not a new
+complete per-case rubric assessment of both runs. Historical outputs remain
+unchanged.
 
 ## Before/reviewed-after comparison
 
@@ -32,4 +34,3 @@ never described as matched without evaluated evidence. French and English must
 retain identical facts and uncertainty. The remaining work is a reviewed paired
 campaign using the frozen evaluation configuration (#42), followed by Khalid's
 SOC wording sign-off. This document does not close S4-14 by itself.
-
