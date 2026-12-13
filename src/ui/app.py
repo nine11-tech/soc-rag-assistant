@@ -30,7 +30,7 @@ import streamlit as st
 
 # Our modules come from the `ui` package: src/ is the single import root
 # (made importable once with `pip install -e .`).
-from ui import conversation, helpers, style
+from ui import conversation, helpers, notifications, style
 
 st.set_page_config(page_title="SOC Assistant", layout="wide")
 style.apply_style()
@@ -466,14 +466,7 @@ def render_message(index: int | str, message: dict[str, Any], is_last: bool = Fa
                 with st.container(key=f"answer-sources-{index}"):
                     st.text(helpers.sources_line(message["sources"], L))
         elif kind == "notice":
-            if message.get("error"):
-                st.error(L[message["label"]], icon=None)
-            else:
-                st.text(L[message["label"]])
-            if validation := message.get("validation"):
-                st.text(L[f"input_{validation['code']}"].format(**validation["params"]))
-            elif message.get("details"):
-                st.code(message["details"], language=None)
+            notifications.render_notice(index, message, L)
 
         # Suggestions only under the latest assistant message (older ones are stale).
         if is_last and not is_analyst:

@@ -41,6 +41,8 @@ PALETTE = {
     "medium": "#f59e0b",
     "low": "#22c55e",
     "unknown": "#71717a",
+    "error_bg": "#32191d",
+    "error_text": "#fecaca",
 }
 
 # Verdict key (helpers.VERDICTS) -> severity colour name in PALETTE.
@@ -412,6 +414,32 @@ button, a, [data-testid="stChatInput"] {{
 }}
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary:hover p {{
     color: {P["text"]} !important;
+}}
+
+/* ======================= Persistent error panels ======================= */
+[class*="st-key-blocking-notice-"] {{
+    background: {P["error_bg"]};
+    border: 1px solid {P["critical"]};
+    border-left-width: 3px;
+    border-radius: 9px;
+    padding: 0.65rem 0.85rem;
+    gap: 0.25rem;
+}}
+[class*="st-key-blocking-notice-"] [data-testid="stAlert"] [role="alert"] {{
+    background: transparent;
+    color: {P["error_text"]};
+    padding: 0;
+}}
+[class*="st-key-blocking-notice-"] [data-testid="stAlert"] p {{
+    font-weight: 650;
+}}
+[class*="st-key-blocking-notice-"] [data-testid="stText"],
+[class*="st-key-blocking-notice-"] [data-testid="stCode"] code {{
+    color: {P["error_text"]};
+}}
+[class*="st-key-blocking-notice-"] [data-testid="stCode"] pre {{
+    background: transparent !important;
+    padding: 0.2rem 0;
 }}
 
 /* ======================= Report header card ======================= */
