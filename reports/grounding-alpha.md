@@ -16,7 +16,7 @@ has been completed.
 ## Original findings and saved Run-04 output status
 
 The “before” column is the original saved prompt-0.3.3 output. The “after”
-column distinguishes saved reviewed output from corrective guidance; guidance
+column distinguishes saved output/validator results from corrective guidance; guidance
 is not presented as a passing generation.
 
 | Case | Before finding | After status | Remaining limitation | Run-04 artifacts |
