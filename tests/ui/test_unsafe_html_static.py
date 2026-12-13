@@ -1,9 +1,7 @@
 """Static check: the UI has exactly one place that may render raw HTML.
 
-Rule (CLAUDE.md, src/ui/app.py, src/ui/style.py): the only unsafe_allow_html
-is `st.markdown(CSS, unsafe_allow_html=True)` in `style.apply_style()`, and
-CSS is a string literal or an f-string that reads only names defined in
-style.py. Alert, report and chat data never reach HTML.
+The only approved call selects one prebuilt stylesheet in style.apply_style().
+Alert, report and chat data never reach HTML.
 
 The source of every module under src/ui is parsed with `ast` (never
 imported), so the check also covers code paths no other test runs.
@@ -93,69 +91,148 @@ def test_only_apply_style_uses_unsafe_allow_html() -> None:
     assert path == STYLE_FILE, f"unsafe_allow_html outside style.py:\n{listing}"
     assert enclosing_function(tree, call) == "apply_style", f"not inside apply_style:\n{listing}"
     assert dotted(call.func) == "st.markdown", f"not st.markdown:\n{listing}"
-    assert len(call.args) == 1, f"st.markdown must get only CSS:\n{listing}"
-    first = call.args[0]
-    assert isinstance(first, ast.Name) and first.id == "CSS", f"argument is not CSS: {place}"
-    assert [k.arg for k in call.keywords] == ["unsafe_allow_html"], f"extra keywords: {place}"
+    approved = ast.parse(
+        'st.markdown(STYLESHEETS.get(theme, STYLESHEETS["dark"]), unsafe_allow_html=True)',
+        mode="eval",
+    ).body
+    assert ast.dump(call) == ast.dump(approved), f"unexpected stylesheet call: {place}"
 
 
 def test_css_is_a_single_module_level_string_constant() -> None:
     tree = ast.parse(STYLE_FILE.read_text(encoding="utf-8"), str(STYLE_FILE))
-    module_level = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.Assign | ast.AnnAssign)
-        and any(
-            isinstance(t, ast.Name) and t.id == "CSS"
-            for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+    bindings: dict[str, ast.expr | ast.FunctionDef] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name):
+                bindings[target.id] = node.value
+        elif isinstance(node, ast.FunctionDef):
+            bindings[node.name] = node
+
+    checked: set[str] = set()
+
+    def check_binding(name: str, source: ast.AST) -> None:
+        if name in checked:
+            return
+        assert name in bindings, (
+            f"non-static stylesheet dependency {name}: {where(STYLE_FILE, source)}"
         )
-    ]
-    assert len(module_level) == 1, "CSS must be assigned exactly once at module level"
-    value = module_level[0].value
-    assert value is not None
-    place = where(STYLE_FILE, module_level[0])
-    # A string literal, or an f-string (JoinedStr). No .format(), no concatenation,
-    # no call that returns the whole stylesheet.
-    assert isinstance(value, ast.Constant | ast.JoinedStr), f"CSS is not a literal: {place}"
-    if isinstance(value, ast.Constant):
-        assert isinstance(value.value, str), f"CSS is not a string: {place}"
-    # On origin/dev CSS is an f-string filled from the palette and style helpers.
-    # That is safe only while every name it reads is defined in style.py itself,
-    # so no alert, report or chat value can ever reach the stylesheet.
-    defined = {
-        target.id
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        for target in node.targets
-        if isinstance(target, ast.Name)
-    } | {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
-    loaded = {
-        node.id
-        for node in ast.walk(value)
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
-    }
-    assert loaded <= defined, f"CSS reads names not defined in style.py: {loaded - defined}"
-    # CSS is bound only once in the whole file (no +=, no nested re-binding).
-    stores = [
-        where(STYLE_FILE, node)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Name) and node.id == "CSS" and isinstance(node.ctx, ast.Store)
-    ]
-    assert len(stores) == 1, f"CSS is bound more than once: {stores}"
+        binding = bindings[name]
+        checked.add(name)
+        if isinstance(binding, ast.FunctionDef):
+            # These helpers take explicit inputs from the static expressions being checked.
+            args = binding.args
+            assert not (args.defaults or args.kw_defaults or binding.decorator_list), (
+                f"unexpected stylesheet helper signature: {where(STYLE_FILE, binding)}"
+            )
+            nodes = [node for stmt in binding.body for node in ast.walk(stmt)]
+            local_names = {arg.arg for arg in args.posonlyargs + args.args}
+        else:
+            stores = [
+                node
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Name)
+                and node.id == name
+                and isinstance(node.ctx, (ast.Store, ast.Del))
+            ]
+            assert len(stores) == 1, f"{name} must be bound once: {where(STYLE_FILE, binding)}"
+            nodes = list(ast.walk(binding))
+            local_names = set()
+        local_names.update(
+            node.id
+            for node in nodes
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+        )
+        for node in nodes:
+            place = where(STYLE_FILE, node)
+            if isinstance(node, ast.Call):
+                callee = node.func
+                if dotted(callee) == "base64.b64encode":
+                    continue
+                if isinstance(callee, ast.Name):
+                    assert isinstance(bindings.get(callee.id), ast.FunctionDef), (
+                        f"unexpected stylesheet function: {place}"
+                    )
+                else:
+                    assert isinstance(callee, ast.Attribute) and callee.attr in {
+                        "append",
+                        "decode",
+                        "encode",
+                        "format",
+                        "items",
+                        "join",
+                    }, f"unexpected stylesheet call: {place}"
+            elif isinstance(node, ast.Attribute):
+                assert dotted(node) == "base64.b64encode" or node.attr in {
+                    "append",
+                    "decode",
+                    "encode",
+                    "format",
+                    "items",
+                    "join",
+                }, f"unexpected stylesheet attribute: {place}"
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                if node.id == "base64":
+                    # Only the encoder may reference the module.
+                    assert all(
+                        isinstance(parent, ast.Attribute) and dotted(parent) == "base64.b64encode"
+                        for parent in nodes
+                        if node in ast.iter_child_nodes(parent)
+                    ), f"unexpected base64 use: {place}"
+                elif node.id not in local_names:
+                    check_binding(node.id, node)
+            else:
+                assert isinstance(
+                    node,
+                    (
+                        ast.Assign,
+                        ast.Expr,
+                        ast.For,
+                        ast.Return,
+                        ast.BinOp,
+                        ast.Add,
+                        ast.Compare,
+                        ast.Eq,
+                        ast.IfExp,
+                        ast.Constant,
+                        ast.JoinedStr,
+                        ast.FormattedValue,
+                        ast.Subscript,
+                        ast.Dict,
+                        ast.DictComp,
+                        ast.GeneratorExp,
+                        ast.comprehension,
+                        ast.List,
+                        ast.Tuple,
+                        ast.Name,
+                        ast.Load,
+                        ast.Store,
+                    ),
+                ), f"unexpected stylesheet syntax: {place}"
+
+    for name in ("CSS", "STYLESHEETS"):
+        check_binding(name, tree)
     assert isinstance(style.CSS, str)
+    assert set(style.STYLESHEETS) == {"dark", "light"}
+    assert all(isinstance(sheet, str) for sheet in style.STYLESHEETS.values())
 
 
 def test_style_imports_no_data_module() -> None:
-    """style.py may import only streamlit and the standard library (no ui data)."""
-    tree = ast.parse(STYLE_FILE.read_text(encoding="utf-8"), str(STYLE_FILE))
-    imported = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported += [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom):
-            imported.append(node.module or ".")
-    allowed = {"streamlit", "typing", "__future__"}
-    assert set(imported) <= allowed, f"unexpected imports in style.py: {set(imported) - allowed}"
+    offenders = []
+    for path, tree in ui_modules():
+        # base64 is used only to inline bundled icons as data URIs in CSS.
+        allowed = {"streamlit", "typing", "__future__", "base64"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported = {alias.name for alias in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported = {node.module or "."}
+            else:
+                continue
+            forbidden = imported - allowed if path == STYLE_FILE else imported & {"base64"}
+            if forbidden:
+                offenders.append(f"{where(path, node)}: {sorted(forbidden)}")
+    assert not offenders, "unexpected UI imports:\n" + "\n".join(offenders)
 
 
 def test_no_raw_html_components_in_ui() -> None:
