@@ -18,6 +18,7 @@ APP_PATH = str(UI_DIR / "app.py")
 
 # The page imports `from ui import helpers`: the same module object as here.
 from ui import helpers as page_helpers  # noqa: E402
+from ui import style  # noqa: E402
 
 # Language names are written in their own language on purpose.
 NATIVE_NAMES = {"Français", "English"}
@@ -114,6 +115,25 @@ def test_language_switch_changes_every_label(page: AppTest) -> None:
     assert page_helpers.load_labels("fr")["queue_title"] in fr_strings
     assert page_helpers.load_labels("en")["queue_title"] in en_strings
     assert page_helpers.load_labels("fr")["queue_title"] not in en_strings
+
+
+def test_theme_switch_is_localized_and_survives_language_change(page: AppTest) -> None:
+    at = page.run()
+    assert [item.value for item in at.markdown if item.proto.allow_html] == [
+        style.STYLESHEETS["dark"]
+    ]
+    at.sidebar.radio(key="appearance").set_value("light").run()
+    for language in ("fr", "en"):
+        at.sidebar.radio(key="ui_language").set_value(language).run()
+        labels = page_helpers.load_labels(language)
+        theme = at.sidebar.radio(key="appearance")
+        assert theme.label == labels["theme"]
+        assert theme.options == [labels["theme_dark"], labels["theme_light"]]
+        assert theme.value == "light"
+        assert [item.value for item in at.markdown if item.proto.allow_html] == [
+            style.STYLESHEETS["light"]
+        ]
+        assert not at.exception
 
 
 @pytest.mark.parametrize("language", ["en", "fr"])

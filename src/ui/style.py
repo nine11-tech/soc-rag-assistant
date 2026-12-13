@@ -7,8 +7,8 @@ never be added to it.
 No external fonts or files: only fonts already on the machine, and no
 "@import" / "url(" / "http" (a test checks this).
 
-All colours come from PALETTE below (defined once). .streamlit/config.toml
-repeats some of them for Streamlit's own theme; a test checks they match.
+All colours come from PALETTE below. The native dark theme in
+.streamlit/config.toml is the fallback for Streamlit's own overlays.
 
 Typography: interface font everywhere; monospace only for alert data, ids,
 hashes, paths and JSON. Sizes: title 18px, body 14px, labels 11-12px.
@@ -24,25 +24,58 @@ import streamlit as st
 # ---------------------------------------------------------------------------
 
 PALETTE = {
-    # Neutrals
-    "bg": "#0a0a0b",  # page background (near-black)
-    "surface": "#111113",  # cards, assistant messages, report sections, sidebar
-    "raised": "#18181b",  # analyst bubble, tiles, chat bar, table header
-    "border": "#26262b",  # thin, subtle borders
-    "text": "#f4f4f5",  # main text and values
-    "muted": "#8b8b93",  # small labels, captions
-    # Accent: gradient pink -> violet -> blue; violet is the solid accent
-    "pink": "#ec4899",
-    "violet": "#8b5cf6",
-    "blue": "#3b82f6",
-    # Severity
-    "critical": "#ef4444",
-    "high": "#f97316",
-    "medium": "#f59e0b",
-    "low": "#22c55e",
-    "unknown": "#71717a",
-    "error_bg": "#32191d",
-    "error_text": "#fecaca",
+    "dark": {
+        "bg": "#0a0a0b",
+        "surface": "#111113",
+        "raised": "#18181b",
+        "border": "#26262b",
+        "input_border": "#686873",
+        "text": "#f4f4f5",
+        "muted": "#a1a1aa",
+        "pink": "#ec4899",
+        "violet": "#8b5cf6",
+        "blue": "#3b82f6",
+        "accent_text": "#c4b5fd",
+        "primary_bg": "#6d28d9",
+        "primary_text": "#ffffff",
+        "critical": "#ef4444",
+        "high": "#f97316",
+        "medium": "#f59e0b",
+        "low": "#22c55e",
+        "unknown": "#71717a",
+        "critical_text": "#fca5a5",
+        "medium_text": "#fcd34d",
+        "low_text": "#86efac",
+        "unknown_text": "#d4d4d8",
+        "error_bg": "#32191d",
+        "error_text": "#fecaca",
+    },
+    "light": {
+        "bg": "#f6f7fb",
+        "surface": "#ffffff",
+        "raised": "#edf0f7",
+        "border": "#d7dce7",
+        "input_border": "#828ba2",
+        "text": "#171925",
+        "muted": "#535c72",
+        "pink": "#be185d",
+        "violet": "#6d28d9",
+        "blue": "#1d4ed8",
+        "accent_text": "#5b21b6",
+        "primary_bg": "#6d28d9",
+        "primary_text": "#ffffff",
+        "critical": "#b91c1c",
+        "high": "#9a3412",
+        "medium": "#92400e",
+        "low": "#15803d",
+        "unknown": "#52525b",
+        "critical_text": "#991b1b",
+        "medium_text": "#78350f",
+        "low_text": "#166534",
+        "unknown_text": "#3f3f46",
+        "error_bg": "#fff1f2",
+        "error_text": "#881337",
+    },
 }
 
 # Verdict key (helpers.VERDICTS) -> severity colour name in PALETTE.
@@ -54,14 +87,18 @@ VERDICT_COLORS = {
 }
 
 
-def rgba(name: str, alpha: float) -> str:
-    """A palette colour with transparency: rgba('violet', 0.1) -> 'rgba(139, 92, 246, 0.1)'."""
-    value = PALETTE[name].lstrip("#")
-    red, green, blue = (int(value[i : i + 2], 16) for i in (0, 2, 4))
-    return f"rgba({red}, {green}, {blue}, {alpha})"
+def _variables(theme: str, palette: dict[str, str]) -> str:
+    declarations = "\n".join(f"    --soc-{name}: {value};" for name, value in palette.items())
+    return f":root {{\n    color-scheme: {theme};\n{declarations}\n}}"
 
 
-P = PALETTE
+P = {name: f"var(--soc-{name})" for name in PALETTE["dark"]}
+
+
+def tint(name: str, percent: int) -> str:
+    return f"color-mix(in srgb, {P[name]} {percent}%, transparent)"
+
+
 # "Inter" is used only if it is already installed; nothing is downloaded.
 SANS = '"Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif'
 MONO = (
@@ -77,22 +114,28 @@ def glow(fill: str) -> str:
         "border: 1px solid transparent !important;\n"
         f"    background: linear-gradient({P[fill]}, {P[fill]}) padding-box, {GRADIENT} border-box "
         "!important;\n"
-        f"    box-shadow: 0 8px 28px {rgba('violet', 0.10)} !important;"
+        f"    box-shadow: 0 8px 28px {tint('violet', 10)} !important;"
     )
 
 
-def _verdict_rules() -> str:
-    """Per verdict: report accents, queue status, and history badge."""
+def _severity_rules() -> str:
+    """Share the severity palette across verdicts and confidence badges."""
     rules = []
     for key, color in VERDICT_COLORS.items():
         rules.append(f"""
-[class*="st-key-verdict-{key}-"] [data-testid="stText"] {{ color: {P[color]}; }}
+[class*="st-key-verdict-{key}-"] [data-testid="stText"],
+[class*="st-key-qstatus-{key}-"] [data-testid="stText"] {{ color: {P[f'{color}_text']}; }}
 [class*="st-key-vbar-{key}-"] {{ background: {P[color]}; }}
 [class*="st-key-seg-on-{key}-"] {{ background: {P[color]}; }}
-[class*="st-key-qstatus-{key}-"] [data-testid="stText"] {{ color: {P[color]}; }}
 [class*="st-key-history-status-{key}-"] {{
-    --history-status-text: {P[color]};
-    --history-status-bg: {rgba(color, 0.12)};
+    color: {P[f'{color}_text']};
+    background: {tint(color, 12)};
+}}""")
+    for badge, color in {"red": "critical", "yellow": "medium", "gray": "unknown"}.items():
+        rules.append(f"""
+[class*="st-key-report-confidence-{badge}-"] .stMarkdownBadge {{
+    color: {P[f'{color}_text']} !important;
+    background: {tint(color, 12)} !important;
 }}""")
     return "\n".join(rules)
 
@@ -112,7 +155,6 @@ _MONO_BLOCKS = ", ".join(
 )
 
 CSS = f"""
-<style>
 /* ======================= Base: fonts, sizes, background ======================= */
 html, body, [data-testid="stAppViewContainer"], [data-testid="stSidebar"],
 [data-testid="stMarkdownContainer"], [data-testid="stText"], button, input, textarea,
@@ -130,7 +172,11 @@ code, pre, [data-testid="stCode"] *, {_MONO_BLOCKS} {{
     font: inherit;
     white-space: inherit;
 }}
-/* Line height and size only: the colour comes from the theme (textColor). */
+/* Low specificity lets local components supply their own text colours. */
+:where(.stMain, [data-testid="stSidebar"], [data-testid="stBottom"])
+    :is([data-testid="stText"], [data-testid="stWidgetLabel"] p) {{
+    color: {P["text"]};
+}}
 .stMain [data-testid="stText"], .stMain [data-testid="stMarkdownContainer"] p,
 [data-testid="stSidebar"] [data-testid="stText"] {{
     line-height: 1.55;
@@ -142,7 +188,7 @@ code, pre, [data-testid="stCode"] *, {_MONO_BLOCKS} {{
 }}
 [data-testid="stAppViewContainer"] {{
     background-color: {P["bg"]};
-    background-image: radial-gradient({rgba("muted", 0.08)} 1px, transparent 1.3px);
+    background-image: radial-gradient({tint("muted", 8)} 1px, transparent 1.3px);
     background-size: 24px 24px;
 }}
 [data-testid="stHeader"] {{
@@ -232,7 +278,7 @@ button, a, [data-testid="stChatInput"] {{
     line-height: 1.3;
 }}
 .st-key-api-ok [data-testid="stText"] {{ color: {P["muted"]} !important; }}
-.st-key-api-off [data-testid="stText"] {{ color: {P["critical"]} !important; }}
+.st-key-api-off [data-testid="stText"] {{ color: {P["critical_text"]} !important; }}
 .st-key-review-notice [data-testid="stText"] {{
     font-size: 12px;
     color: {P["muted"]} !important;
@@ -314,7 +360,7 @@ button, a, [data-testid="stChatInput"] {{
 }}
 [class*="st-key-qrow-"]:hover button {{
     border-color: {P["violet"]};
-    color: {P["violet"]};
+    color: {P["accent_text"]};
 }}
 [class*="st-key-qrow-"] button p {{
     font-size: 12px;
@@ -380,7 +426,7 @@ button, a, [data-testid="stChatInput"] {{
     overflow: visible;
 }}
 [class*="st-key-role-analyst-"] [data-testid="stText"] {{
-    color: {P["violet"]} !important;
+    color: {P["accent_text"]} !important;
 }}
 [class*="st-key-alert-card-"] {{
     background: {P["bg"]};
@@ -431,6 +477,7 @@ button, a, [data-testid="stChatInput"] {{
     padding: 0;
 }}
 [class*="st-key-blocking-notice-"] [data-testid="stAlert"] p {{
+    color: {P["error_text"]};
     font-weight: 650;
 }}
 [class*="st-key-blocking-notice-"] [data-testid="stText"],
@@ -502,10 +549,10 @@ button, a, [data-testid="stChatInput"] {{
     font-family: {MONO} !important;
     padding: 0.05rem 0.5rem;
     min-height: 0;
-    border: 1px solid {rgba("violet", 0.5)};
+    border: 1px solid {tint("violet", 50)};
     border-radius: 6px;
-    color: {P["violet"]} !important;
-    background: {rgba("violet", 0.08)};
+    color: {P["accent_text"]} !important;
+    background: {tint("violet", 8)};
 }}
 [class*="st-key-mitre-"] a:hover {{
     border-color: {P["violet"]};
@@ -565,15 +612,29 @@ button, a, [data-testid="stChatInput"] {{
 }}
 [data-testid="stChatInput"] {{
     background: {P["raised"]};
-    border: 1px solid {P["border"]};
+    border: 1px solid {P["input_border"]};
     border-radius: 12px;
+}}
+[data-testid="stChatInput"] > div {{
+    background: transparent;
 }}
 [data-testid="stChatInput"]:focus-within {{
     {glow("raised")}
 }}
 [data-testid="stChatInput"] textarea {{
     background: transparent;
+    color: {P["text"]};
     font-size: 14px;
+}}
+[data-testid="stChatInput"] textarea::placeholder {{
+    color: {P["muted"]};
+}}
+[data-testid="stChatInput"] button {{
+    color: {P["accent_text"]};
+}}
+[data-testid="stChatInputSubmitButton"]:disabled {{
+    background: {tint("unknown", 15)};
+    color: {P["muted"]};
 }}
 /* Streamlit's attach tooltip is English-only: hide it (the placeholder says it). */
 [data-testid="stChatInputFileUploadButton"] [data-testid="stTooltipHoverTarget"] + div,
@@ -588,8 +649,8 @@ button, a, [data-testid="stChatInput"] {{
 }}
 /* Attached-file chip in the analyst message. */
 [class*="st-key-chip-"] {{
-    background: {rgba("unknown", 0.18)};
-    border: 1px solid {rgba("unknown", 0.40)};
+    background: {tint("unknown", 18)};
+    border: 1px solid {tint("unknown", 40)};
     border-radius: 999px;
     padding: 0.05rem 0.65rem;
     margin-bottom: 0.3rem;
@@ -607,6 +668,21 @@ button, a, [data-testid="stChatInput"] {{
 .st-key-new-triage button {{
     min-height: 2.75rem;
     border-radius: 9px;
+}}
+.st-key-new-triage button:enabled,
+[data-testid="stChatInputSubmitButton"]:enabled {{
+    background: {P["primary_bg"]};
+    border-color: {P["primary_bg"]};
+    color: {P["primary_text"]};
+}}
+.st-key-new-triage button:enabled:hover,
+[data-testid="stChatInputSubmitButton"]:enabled:hover {{
+    background: color-mix(in srgb, {P["primary_bg"]} 85%, {P["text"]});
+}}
+.st-key-new-triage button:disabled {{
+    background: {P["raised"]};
+    border-color: {P["border"]};
+    color: {P["muted"]};
 }}
 .st-key-new-triage button p {{
     font-weight: 650;
@@ -629,7 +705,7 @@ button, a, [data-testid="stChatInput"] {{
 }}
 [class*="st-key-history-card-"]:has(button:active:enabled),
 [class*="st-key-history-card-"][class*="-selected-"] {{
-    background: {rgba("violet", 0.12)};
+    background: color-mix(in srgb, {P["violet"]} 12%, {P["bg"]});
     border-color: {P["violet"]};
 }}
 [class*="st-key-history-card-"]:has(button:focus-visible) {{
@@ -677,10 +753,9 @@ button, a, [data-testid="stChatInput"] {{
     max-width: 100%;
     padding: 0.1rem 0.45rem;
     border-radius: 999px;
-    background: var(--history-status-bg);
 }}
 [class*="st-key-history-status-"] [data-testid="stText"] {{
-    color: var(--history-status-text);
+    color: inherit;
     font-size: 11px;
     font-weight: 650;
 }}
@@ -703,12 +778,73 @@ button, a, [data-testid="stChatInput"] {{
     color: {P["text"]};
 }}
 
-/* ======================= Severity colours (last, so they win) ======================= */
-{_verdict_rules()}
-</style>
+/* ======================= Native input and code surfaces ======================= */
+[data-testid="stSidebar"] [data-testid="stExpander"] summary,
+[data-testid="stChatMessage"] [data-testid="stExpander"] summary,
+[data-testid="stSidebarCollapseButton"] button,
+[data-testid="stSidebarCollapsedControl"] button {{
+    color: {P["text"]};
+}}
+.st-key-sidebar-bottom [data-testid="stButton"] button {{
+    color: {P["text"]};
+    border-color: {P["input_border"]};
+    background: {P["raised"]};
+}}
+[data-testid="stSelectbox"] :has(> input[role="combobox"]) {{
+    background: {P["raised"]};
+    border-color: {P["input_border"]};
+    color: {P["text"]};
+}}
+[data-testid="stSelectbox"] :is(input, button),
+[data-testid="stRadioOption"] [data-testid="stMarkdownContainer"] p {{
+    color: {P["text"]};
+}}
+[data-testid="stSelectboxVirtualDropdown"] {{
+    background: {P["surface"]};
+    border-color: {P["input_border"]};
+}}
+[data-testid="stSelectboxVirtualDropdown"] [role="option"] {{
+    color: {P["text"]};
+}}
+[data-testid="stSelectboxVirtualDropdown"] [role="option"]:is(
+    [data-focused], [data-hovered], [aria-selected="true"]
+) {{
+    background: {P["raised"]};
+}}
+[data-testid="stSelectbox"] :has(> input[role="combobox"]):focus-within,
+[data-testid="stRadioOption"][data-focus-visible],
+.st-key-new-triage button:focus-visible {{
+    outline: 2px solid {P["violet"]};
+    outline-offset: 2px;
+}}
+[data-testid="stCode"] pre {{
+    background: {P["raised"]} !important;
+}}
+[data-testid="stCode"] button {{
+    background: {P["raised"]};
+    color: {P["text"]};
+}}
+
+/* ======================= Severity colours ======================= */
+{_severity_rules()}
 """
 
+# Streamlit picks code token colours from its native theme. Provide a legible
+# foreground on the app's light code surface when the native theme is dark.
+_LIGHT_CODE = f"""
+[data-testid="stCode"] code :is(span, div) {{ color: {P["text"]} !important; }}
+[class*="st-key-blocking-notice-"] [data-testid="stCode"] code :is(span, div) {{
+    color: {P["error_text"]} !important;
+}}
+"""
 
-def apply_style() -> None:
-    """Inject the static stylesheet once per page run."""
-    st.markdown(CSS, unsafe_allow_html=True)
+STYLESHEETS = {
+    theme: f"<style>\n{_variables(theme, palette)}\n{CSS}\n"
+    f"{_LIGHT_CODE if theme == 'light' else ''}</style>"
+    for theme, palette in PALETTE.items()
+}
+
+
+def apply_style(theme: str) -> None:
+    """Inject one prebuilt stylesheet selected by the session's appearance setting."""
+    st.markdown(STYLESHEETS.get(theme, STYLESHEETS["dark"]), unsafe_allow_html=True)

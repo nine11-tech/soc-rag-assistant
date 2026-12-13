@@ -33,11 +33,11 @@ import streamlit as st
 from ui import conversation, helpers, notifications, style
 
 st.set_page_config(page_title="SOC Assistant", layout="wide")
-style.apply_style()
 
 state = st.session_state
 if "messages" not in state:
     conversation.reset(state)
+style.apply_style(str(state.get("appearance", "dark")))
 
 # One language at a time: every interface text comes from this dictionary.
 ui_language = state.get("ui_language", "fr")
@@ -211,6 +211,13 @@ def render_preferences() -> None:
             horizontal=True,
             key="report_language",
         )
+        st.radio(
+            L["theme"],
+            options=["dark", "light"],
+            format_func=lambda theme: L[f"theme_{theme}"],
+            horizontal=True,
+            key="appearance",
+        )
 
 
 def render_technical_details() -> None:
@@ -360,7 +367,8 @@ def render_report(
                 st.text(hypothesis["mitre_name"])
             with head_conf:
                 badge_label, badge_color = helpers.level_badge(hypothesis["confidence"], L)
-                st.badge(f"{L['confidence']}: {badge_label}", color=badge_color)
+                with st.container(key=f"report-confidence-{badge_color}-{index}-{number}"):
+                    st.badge(f"{L['confidence']}: {badge_label}", color=badge_color)
             st.caption(L["justification"])
             show_bilingual(hypothesis["justification"], lang)
             st.caption(L["evidence"])

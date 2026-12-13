@@ -254,9 +254,9 @@ def test_no_emojis_in_ui_files(path: Path) -> None:
 def test_css_loads_nothing_from_outside() -> None:
     from ui import style
 
-    css = style.CSS.lower()
-    for forbidden in ("http", "@import", "url(", "//fonts"):
-        assert forbidden not in css
+    for css in style.STYLESHEETS.values():
+        for forbidden in ("http", "@import", "url(", "//fonts"):
+            assert forbidden not in css.lower()
 
 
 # --- Talking to the API (the real FastAPI app, through TestClient) -------
@@ -721,9 +721,9 @@ def test_every_label_used_in_the_app_exists_in_both_languages() -> None:
     used = set(re.findall(r'L\["([a-z_]+)"\]', source)) | set(
         re.findall(r"L\['([a-z_]+)'\]", source)
     )
-    used |= {f"verdict_{v}" for v in helpers.VERDICTS} | {
-        f"card_{n}" for n in ("host", "process", "user", "time")
-    }
+    used |= {f"verdict_{v}" for v in helpers.VERDICTS}
+    used |= {f"card_{n}" for n in ("host", "process", "user", "time")}
+    used |= {"theme_dark", "theme_light"}
     for lang in ("fr", "en"):
         missing = used - set(helpers.load_labels(lang))
         assert not missing, f"{lang}: {missing}"
@@ -752,10 +752,11 @@ def test_palette_matches_streamlit_theme() -> None:
         "violetColor": "violet",
         "blueColor": "blue",
     }
+    dark_palette = style.PALETTE["dark"]
     for key, name in pairs.items():
-        assert theme[key].lower() == style.PALETTE[name].lower(), key
+        assert theme[key].lower() == dark_palette[name].lower(), key
     # Every colour written in [theme] (and [theme.sidebar]) must come from the palette.
-    palette = {c.lower() for c in style.PALETTE.values()}
+    palette = {c.lower() for c in dark_palette.values()}
     sidebar = theme.get("sidebar", {})
     for key, value in list(theme.items()) + list(sidebar.items()):
         if isinstance(value, str) and value.startswith("#"):
@@ -772,14 +773,18 @@ def test_every_verdict_has_a_severity_colour() -> None:
         "legitimate": "low",
         "insufficient": "unknown",
     }
-    assert all(name in style.PALETTE for name in style.VERDICT_COLORS.values())
+    for palette in style.PALETTE.values():
+        assert all(
+            name in palette and f"{name}_text" in palette for name in style.VERDICT_COLORS.values()
+        )
 
 
 def test_no_teal_left_in_the_css() -> None:
     from ui import style
 
-    assert "teal" not in style.PALETTE
-    assert "#2dd4bf" not in style.CSS.lower() and "45, 212, 191" not in style.CSS
+    for theme, css in style.STYLESHEETS.items():
+        assert "teal" not in style.PALETTE[theme]
+        assert "#2dd4bf" not in css.lower() and "45, 212, 191" not in css
 
 
 def test_css_uses_only_palette_colours() -> None:
@@ -788,8 +793,10 @@ def test_css_uses_only_palette_colours() -> None:
 
     from ui import style
 
-    hex_colours = {c.lower() for c in re.findall(r"#[0-9a-fA-F]{6}\b", style.CSS)}
-    assert hex_colours <= {c.lower() for c in style.PALETTE.values()}
+    assert style.PALETTE["light"].keys() == style.PALETTE["dark"].keys()
+    for theme, css in style.STYLESHEETS.items():
+        hex_colours = {c.lower() for c in re.findall(r"#[0-9a-fA-F]{6}\b", css)}
+        assert hex_colours == {c.lower() for c in style.PALETTE[theme].values()}
 
 
 def test_file_chip() -> None:
