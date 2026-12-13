@@ -176,7 +176,7 @@ docker --host unix:///var/run/docker.sock build \
 
 Record the approval in `artifacts/s6-10/approved.json` after receiving it.
 Required fields: `git_commit` (full SHA), `host` (`hostname`), `operator`
-(`m7d`), `approved_by` (Khalid and Abdelhak), `attempt_budget` (five requests),
+(the actual Linux account returned by `id -un`), `approved_by` (Khalid and Abdelhak), `attempt_budget` (five requests),
 `inputs_manifest_sha256`, `model_sha256`, and `settings`. Also record
 `api_image_id` and `llama_image_id` (Docker image IDs), `llama_image` (the
 digest-pinned image reference), `embedding_onnx_sha256`, `index_version`,

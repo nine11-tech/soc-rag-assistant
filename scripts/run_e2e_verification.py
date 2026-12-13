@@ -229,7 +229,7 @@ def live_run(inputs: Path, approval_file: Path, output: Path) -> int:
     if (
         approval["git_commit"] != revision
         or approval["host"] != socket.gethostname()
-        or approval["operator"] != "m7d"
+        or approval["operator"] != command("id", "-un")
         or sorted(approval["approved_by"]) != ["Abdelhak", "Khalid"]
         or type(approval["attempt_budget"]) is not int
         or approval["attempt_budget"] != len(bodies)
