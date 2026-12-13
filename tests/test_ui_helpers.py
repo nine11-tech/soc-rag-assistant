@@ -254,9 +254,37 @@ def test_no_emojis_in_ui_files(path: Path) -> None:
 def test_css_loads_nothing_from_outside() -> None:
     from ui import style
 
-    for css in style.STYLESHEETS.values():
-        for forbidden in ("http", "@import", "url(", "//fonts"):
+    for theme, css in style.STYLESHEETS.items():
+        # The only allowed url(...) is the theme toggle's own inline icon.
+        icon = style.TOGGLE_ICONS[theme]
+        assert css.count("url(") == css.count(icon) == 1
+        css = css.replace(icon, "")
+        for forbidden in ("http", "@import", "url(", "//fonts", "data:"):
             assert forbidden not in css.lower()
+
+
+def test_theme_toggle_icons_are_inline_lucide_svg_only() -> None:
+    """Sun in Dark (switch to light), moon in Light; inline SVG shapes, nothing fetched."""
+    import base64
+    import re
+
+    from ui import style
+
+    for theme, shapes in (("dark", style.LUCIDE_SUN), ("light", style.LUCIDE_MOON)):
+        url = style.TOGGLE_ICONS[theme]
+        match = re.fullmatch(r'url\("data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)"\)', url)
+        assert match, url
+        svg = base64.b64decode(match.group(1)).decode()
+        assert svg.startswith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"')
+        assert svg.endswith(f"{shapes}</svg>")
+        # Only the SVG namespace is a URL; no href, image, script, style or font.
+        assert svg.count("http") == 1
+        for forbidden in ("href", "<image", "<script", "<style", "url(", "@import", "<text"):
+            assert forbidden not in svg
+    # Accessible-name labels exist in both languages (the icon has no text).
+    for language in ("fr", "en"):
+        labels = helpers.load_labels(language)
+        assert labels["switch_to_light"] and labels["switch_to_dark"]
 
 
 # --- Talking to the API (the real FastAPI app, through TestClient) -------
@@ -723,7 +751,7 @@ def test_every_label_used_in_the_app_exists_in_both_languages() -> None:
     )
     used |= {f"verdict_{v}" for v in helpers.VERDICTS}
     used |= {f"card_{n}" for n in ("host", "process", "user", "time")}
-    used |= {"theme_dark", "theme_light", "switch_to_dark", "switch_to_light"}
+    used |= {"switch_to_dark", "switch_to_light"}
     for lang in ("fr", "en"):
         missing = used - set(helpers.load_labels(lang))
         assert not missing, f"{lang}: {missing}"

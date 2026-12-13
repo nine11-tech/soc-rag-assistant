@@ -520,25 +520,28 @@ def switch_theme(theme: str) -> None:
     state["appearance"] = theme
 
 
+# Icon-only theme toggle. The stylesheet fixes it in the app's top-left corner
+# and draws the sun (in Dark) or moon (in Light) icon; the label stays as its
+# accessible name and the same text is the tooltip.
+next_theme = "dark" if state.get("appearance") == "light" else "light"
+st.button(
+    L[f"switch_to_{next_theme}"],
+    help=L[f"switch_to_{next_theme}"],
+    key="theme-toggle",
+    on_click=switch_theme,
+    args=(next_theme,),
+)
+
 with st.container(
     key="topbar", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"
 ):
-    with st.container(horizontal=True, width="content", vertical_alignment="center", gap="small"):
-        next_theme = "dark" if state.get("appearance") == "light" else "light"
-        st.button(
-            L[f"theme_{next_theme}"],
-            help=L[f"switch_to_{next_theme}"],
-            key="theme-toggle",
-            on_click=switch_theme,
-            args=(next_theme,),
-        )
-        with st.container(
-            key="wordmark", horizontal=True, width="content", vertical_alignment="center"
-        ):
-            with st.container(key="wordmark-name", width="content"):
-                st.text(L["app_name"])
-            with st.container(key="wordmark-tag", width="content"):
-                st.text(L["version_tag"])
+    with st.container(
+        key="wordmark", horizontal=True, width="content", vertical_alignment="center"
+    ):
+        with st.container(key="wordmark-name", width="content"):
+            st.text(L["app_name"])
+        with st.container(key="wordmark-tag", width="content"):
+            st.text(L["version_tag"])
     with st.container(key="api-ok" if online else "api-off", width="content"):
         st.text(L["api_connected"] if online else L["api_offline"])
 

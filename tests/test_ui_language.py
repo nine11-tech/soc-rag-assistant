@@ -125,28 +125,42 @@ def test_theme_switch_is_localized_and_survives_language_change(page: AppTest) -
     assert [item.value for item in at.markdown if item.proto.allow_html] == [
         style.STYLESHEETS["dark"]
     ]
-    at.button(key="theme-toggle").click().run()
+    expected = {
+        "fr": ("Passer au thème clair", "Passer au thème sombre"),
+        "en": ("Switch to light theme", "Switch to dark theme"),
+    }
     for language in ("fr", "en"):
         at.sidebar.radio(key="ui_language").set_value(language).run()
-        labels = page_helpers.load_labels(language)
+        to_light, to_dark = expected[language]
+        # The theme is only the icon toggle: Preferences has no theme radio.
         assert {radio.key for radio in at.sidebar.radio} == {"ui_language", "report_language"}
+        assert [button.key for button in at.sidebar.button].count("theme-toggle") == 0
+
+        # Dark -> Light in one click (one rerun).
         theme = at.button(key="theme-toggle")
-        assert theme.label == labels["theme_dark"]
-        assert theme.proto.help == labels["switch_to_dark"]
+        assert (theme.label, theme.proto.help) == (to_light, to_light)
+        theme.click().run()
         assert at.session_state["appearance"] == "light"
         assert [item.value for item in at.markdown if item.proto.allow_html] == [
             style.STYLESHEETS["light"]
         ]
         assert not at.exception
+
+        # Light -> Dark in one click.
+        theme = at.button(key="theme-toggle")
+        assert (theme.label, theme.proto.help) == (to_dark, to_dark)
         theme.click().run()
         assert at.session_state["appearance"] == "dark"
-        theme = at.button(key="theme-toggle")
-        assert theme.label == labels["theme_light"]
-        assert theme.proto.help == labels["switch_to_light"]
         assert [item.value for item in at.markdown if item.proto.allow_html] == [
             style.STYLESHEETS["dark"]
         ]
-        theme.click().run()
+        assert not at.exception
+
+    # The chosen theme survives a language change.
+    at.button(key="theme-toggle").click().run()
+    at.sidebar.radio(key="ui_language").set_value("fr").run()
+    assert at.session_state["appearance"] == "light"
+    assert at.button(key="theme-toggle").label == expected["fr"][1]
 
 
 def pause_pending_request(_state: conversation.State, _api: conversation.Api) -> None:

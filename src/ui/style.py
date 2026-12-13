@@ -5,7 +5,8 @@ the string below is a constant written by us. Alert and report content must
 never be added to it.
 
 No external fonts or files: only fonts already on the machine, and no
-"@import" / "url(" / "http" (a test checks this).
+"@import" / "url(" / "http" (a test checks this). The one exception is the
+theme toggle's inline SVG icons (TOGGLE_ICONS), embedded as base64 data URIs.
 
 All colours come from PALETTE below. The native dark theme in
 .streamlit/config.toml is the fallback for Streamlit's own overlays.
@@ -16,6 +17,8 @@ hashes, paths and JSON. Sizes: title 18px, body 14px, labels 11-12px.
 Containers created with st.container(key="xyz") get the CSS class
 "st-key-xyz", which is how we target them below.
 """
+
+import base64
 
 import streamlit as st
 
@@ -303,17 +306,56 @@ button, a, [data-testid="stChatInput"] {{
     padding: 0.1rem 0 0.6rem 0;
     align-items: center;
 }}
+/* Theme toggle: icon-only button fixed in the app's top-left corner. Offsets
+   measured on Streamlit 1.66: right of the sidebar expand control (x 17-42px),
+   left of the sidebar collapse control (x 206-234px), above New triage
+   (y 67px); the header has no menu on the left. */
+.st-key-theme-toggle {{
+    position: fixed;
+    top: 10px;
+    left: 56px;
+    z-index: 999992;   /* above the sidebar (999991) and the header (999990) */
+    width: auto !important;
+}}
 .st-key-theme-toggle button {{
-    min-height: 2rem;
-    padding: 0.2rem 0.65rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 8px;
     background: {P["surface"]};
-    border-color: {P["input_border"]};
-    color: {P["text"]};
+    border: 1px solid {P["border"]};
+    color: {P["muted"]};
+}}
+.st-key-theme-toggle button::before {{
+    content: "";
+    flex: none;
+    width: 18px;
+    height: 18px;
+    background-color: currentColor;   /* the icon follows the theme's text colour */
+    -webkit-mask: var(--soc-toggle-icon) center / contain no-repeat;
+    mask: var(--soc-toggle-icon) center / contain no-repeat;
+}}
+/* Icon only on screen; the label stays as the button's accessible name. */
+.st-key-theme-toggle button > div {{
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }}
 .st-key-theme-toggle button:hover {{
     background: {P["raised"]};
     border-color: {P["violet"]};
     color: {P["accent_text"]};
+}}
+.st-key-theme-toggle button:focus:not(:hover) {{
+    background: {P["surface"]};   /* no native grey focus fill; the ring shows focus */
 }}
 .st-key-theme-toggle button:focus-visible {{
     outline: 2px solid {P["violet"]};
@@ -969,8 +1011,61 @@ _LIGHT_CARDS = f"""
 }}
 """
 
+# ---------------------------------------------------------------------------
+# Theme toggle icons (the only icons in the UI, see CLAUDE.md)
+# ---------------------------------------------------------------------------
+# Lucide "sun" and "moon" icons, SVG shapes copied unchanged from lucide.dev.
+#
+# ISC License
+# Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part
+# of Feather (MIT). All other copyright (c) for Lucide are held by Lucide
+# Contributors 2022.
+# Permission to use, copy, modify, and/or distribute this software for any
+# purpose with or without fee is hereby granted, provided that the above
+# copyright notice and this permission notice appear in all copies.
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+# REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+# AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+# INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+# LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+# OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+# PERFORMANCE OF THIS SOFTWARE.
+LUCIDE_SUN = (
+    '<circle cx="12" cy="12" r="4"/>'
+    '<path d="M12 2v2"/><path d="M12 20v2"/>'
+    '<path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/>'
+    '<path d="M2 12h2"/><path d="M20 12h2"/>'
+    '<path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'
+)
+LUCIDE_MOON = (
+    '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803'
+    'a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>'
+)
+
+
+def icon_mask(shapes: str) -> str:
+    """Inline SVG as a CSS mask: only the shape is used, the colour is currentColor.
+
+    The SVG is embedded as base64 data, so nothing is loaded from outside.
+    """
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+        'stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        f"{shapes}</svg>"
+    )
+    return f'url("data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}")'
+
+
+# The icon shows the theme a click switches to: sun in Dark, moon in Light.
+TOGGLE_ICONS = {"dark": icon_mask(LUCIDE_SUN), "light": icon_mask(LUCIDE_MOON)}
+
+
+def _toggle_icon(theme: str) -> str:
+    return f":root {{\n    --soc-toggle-icon: {TOGGLE_ICONS[theme]};\n}}"
+
+
 STYLESHEETS = {
-    theme: f"<style>\n{_variables(theme, palette)}\n{CSS}\n"
+    theme: f"<style>\n{_variables(theme, palette)}\n{_toggle_icon(theme)}\n{CSS}\n"
     f"{_LIGHT_CODE + _LIGHT_CARDS if theme == 'light' else ''}</style>"
     for theme, palette in PALETTE.items()
 }
