@@ -134,22 +134,28 @@ def test_theme_switch_is_localized_and_survives_language_change(page: AppTest) -
         to_light, to_dark = expected[language]
         # The theme is only the icon toggle: Preferences has no theme radio.
         assert {radio.key for radio in at.sidebar.radio} == {"ui_language", "report_language"}
-        assert [button.key for button in at.sidebar.button].count("theme-toggle") == 0
+        # One copy in the sidebar's top bar (first sidebar widget, beside the
+        # collapse button) and one in the main area for a collapsed sidebar.
+        assert at.sidebar.button[0].key == "theme-toggle"
+        assert "theme-toggle-collapsed" in [button.key for button in at.main.button]
+        assert "theme-toggle-collapsed" not in [button.key for button in at.sidebar.button]
 
-        # Dark -> Light in one click (one rerun).
-        theme = at.button(key="theme-toggle")
-        assert (theme.label, theme.proto.help) == (to_light, to_light)
-        theme.click().run()
+        # Dark -> Light in one click (one rerun), from the sidebar copy.
+        for key in ("theme-toggle", "theme-toggle-collapsed"):
+            theme = at.button(key=key)
+            assert (theme.label, theme.proto.help) == (to_light, to_light)
+        at.button(key="theme-toggle").click().run()
         assert at.session_state["appearance"] == "light"
         assert [item.value for item in at.markdown if item.proto.allow_html] == [
             style.STYLESHEETS["light"]
         ]
         assert not at.exception
 
-        # Light -> Dark in one click.
-        theme = at.button(key="theme-toggle")
-        assert (theme.label, theme.proto.help) == (to_dark, to_dark)
-        theme.click().run()
+        # Light -> Dark in one click, from the collapsed-sidebar copy.
+        for key in ("theme-toggle", "theme-toggle-collapsed"):
+            theme = at.button(key=key)
+            assert (theme.label, theme.proto.help) == (to_dark, to_dark)
+        at.button(key="theme-toggle-collapsed").click().run()
         assert at.session_state["appearance"] == "dark"
         assert [item.value for item in at.markdown if item.proto.allow_html] == [
             style.STYLESHEETS["dark"]

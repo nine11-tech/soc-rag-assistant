@@ -227,8 +227,33 @@ def render_technical_details() -> None:
         st.button(L["refresh"], width="stretch")  # any click re-runs the page
 
 
+def switch_theme(theme: str) -> None:
+    state["appearance"] = theme
+
+
+def render_theme_toggle(key: str) -> None:
+    """Icon-only theme toggle; the stylesheet draws the sun (Dark) or moon (Light).
+
+    The label stays as its accessible name and the same text is the tooltip.
+    Two copies with the same action: "theme-toggle" in the sidebar's top bar
+    (beside the collapse button) and "theme-toggle-collapsed" in the main area
+    (beside the expand control). The stylesheet shows only the one that fits
+    the sidebar state: a collapsed sidebar is moved off-screen by Streamlit, so
+    nothing inside it can be shown next to the expand control.
+    """
+    next_theme = "dark" if state.get("appearance") == "light" else "light"
+    st.button(
+        L[f"switch_to_{next_theme}"],
+        help=L[f"switch_to_{next_theme}"],
+        key=key,
+        on_click=switch_theme,
+        args=(next_theme,),
+    )
+
+
 def render_sidebar() -> None:
     with st.sidebar:
+        render_theme_toggle("theme-toggle")
         st.button(
             L["new_triage"],
             key="new-triage",
@@ -516,21 +541,9 @@ def render_queue() -> None:
 # ---------------------------------------------------------------------------
 
 
-def switch_theme(theme: str) -> None:
-    state["appearance"] = theme
-
-
-# Icon-only theme toggle. The stylesheet fixes it in the app's top-left corner
-# and draws the sun (in Dark) or moon (in Light) icon; the label stays as its
-# accessible name and the same text is the tooltip.
-next_theme = "dark" if state.get("appearance") == "light" else "light"
-st.button(
-    L[f"switch_to_{next_theme}"],
-    help=L[f"switch_to_{next_theme}"],
-    key="theme-toggle",
-    on_click=switch_theme,
-    args=(next_theme,),
-)
+# Collapsed-sidebar copy of the theme toggle, beside Streamlit's expand control
+# (see render_theme_toggle).
+render_theme_toggle("theme-toggle-collapsed")
 
 with st.container(
     key="topbar", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"

@@ -263,6 +263,31 @@ def test_css_loads_nothing_from_outside() -> None:
             assert forbidden not in css.lower()
 
 
+def test_theme_toggle_is_anchored_beside_the_sidebar_controls() -> None:
+    """Sidebar copy: anchored to the sidebar's right edge (follows a resize).
+    Collapsed copy: beside the expand control. Only one copy shows at a time."""
+    import re
+
+    from ui import style
+
+    def rule(selector: str) -> str:
+        match = re.search(re.escape(selector) + r" \{([^}]*)\}", style.CSS)
+        assert match, selector
+        return match.group(1)
+
+    sidebar = rule(".st-key-theme-toggle")
+    assert "position: absolute;" in sidebar and "right: 52px;" in sidebar
+    assert "left:" not in sidebar
+    collapsed = rule(".st-key-theme-toggle-collapsed")
+    assert "position: fixed;" in collapsed and "left: 50px;" in collapsed
+    hide = (
+        'body:has([data-testid="stSidebar"][data-collapsed="true"]) .st-key-theme-toggle,\n'
+        'body:not(:has([data-testid="stSidebar"][data-collapsed="true"])) '
+        ".st-key-theme-toggle-collapsed {\n    display: none;\n}"
+    )
+    assert hide in style.CSS
+
+
 def test_theme_toggle_icons_are_inline_lucide_svg_only() -> None:
     """Sun in Dark (switch to light), moon in Light; inline SVG shapes, nothing fetched."""
     import base64

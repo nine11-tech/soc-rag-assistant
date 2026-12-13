@@ -306,18 +306,32 @@ button, a, [data-testid="stChatInput"] {{
     padding: 0.1rem 0 0.6rem 0;
     align-items: center;
 }}
-/* Theme toggle: icon-only button fixed in the app's top-left corner. Offsets
-   measured on Streamlit 1.66: right of the sidebar expand control (x 17-42px),
-   left of the sidebar collapse control (x 206-234px), above New triage
-   (y 67px); the header has no menu on the left. */
+/* Theme toggle placement (measured on Streamlit 1.66). Sidebar open: in the
+   sidebar's top bar, 8px left of the collapse button (button x 208-233px,
+   y 14-39px), anchored to the right edge of the sidebar content's padding box
+   (the box the top bar is laid out in), so it follows a drag-resize. Sidebar
+   collapsed: Streamlit moves the whole sidebar off-screen, so a main-area copy
+   sits 8px right of the expand control (x 17-42px, y 14-39px). One copy shows
+   at a time. */
 .st-key-theme-toggle {{
-    position: fixed;
-    top: 10px;
-    left: 56px;
-    z-index: 999992;   /* above the sidebar (999991) and the header (999990) */
+    position: absolute;   /* containing block: the sidebar content (relative) */
+    top: 9px;
+    right: 52px;
+    z-index: 1;
     width: auto !important;
 }}
-.st-key-theme-toggle button {{
+.st-key-theme-toggle-collapsed {{
+    position: fixed;
+    top: 9px;
+    left: 50px;
+    z-index: 999992;   /* above the header (999990) */
+    width: auto !important;
+}}
+body:has([data-testid="stSidebar"][data-collapsed="true"]) .st-key-theme-toggle,
+body:not(:has([data-testid="stSidebar"][data-collapsed="true"])) .st-key-theme-toggle-collapsed {{
+    display: none;
+}}
+[class*="st-key-theme-toggle"] button {{
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -331,7 +345,7 @@ button, a, [data-testid="stChatInput"] {{
     border: 1px solid {P["border"]};
     color: {P["muted"]};
 }}
-.st-key-theme-toggle button::before {{
+[class*="st-key-theme-toggle"] button::before {{
     content: "";
     flex: none;
     width: 18px;
@@ -341,7 +355,7 @@ button, a, [data-testid="stChatInput"] {{
     mask: var(--soc-toggle-icon) center / contain no-repeat;
 }}
 /* Icon only on screen; the label stays as the button's accessible name. */
-.st-key-theme-toggle button > div {{
+[class*="st-key-theme-toggle"] button > div {{
     position: absolute;
     width: 1px;
     height: 1px;
@@ -349,20 +363,20 @@ button, a, [data-testid="stChatInput"] {{
     clip-path: inset(50%);
     white-space: nowrap;
 }}
-.st-key-theme-toggle button:hover {{
+[class*="st-key-theme-toggle"] button:hover {{
     background: {P["raised"]};
     border-color: {P["violet"]};
     color: {P["accent_text"]};
 }}
-.st-key-theme-toggle button:focus:not(:hover) {{
+[class*="st-key-theme-toggle"] button:focus:not(:hover) {{
     background: {P["surface"]};   /* no native grey focus fill; the ring shows focus */
 }}
-.st-key-theme-toggle button:focus-visible {{
+[class*="st-key-theme-toggle"] button:focus-visible {{
     outline: 2px solid {P["violet"]};
     outline-offset: 2px;
 }}
 @media (prefers-reduced-motion: reduce) {{
-    .st-key-theme-toggle button {{
+    [class*="st-key-theme-toggle"] button {{
         transition: none;
     }}
 }}
