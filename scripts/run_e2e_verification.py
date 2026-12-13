@@ -45,26 +45,45 @@ from importlib.metadata import version
 from pathlib import Path
 from api.schemas import ALL_SOURCES, DEFAULT_TOP_K
 from api.settings import get_settings
+from knowledge_base import paths
+from knowledge_base.sources import sha256_file
 from observability.e2e_capture import HEADER
 from scripts.real_prepare import PREPARED
 s = get_settings()
 r = s.real_analysis
 p = r.provider
-with (r.embedding_cache / "onnx" / "model.onnx").open("rb") as embedding:
-    embedding_sha256 = hashlib.file_digest(embedding, "sha256").hexdigest()
+active = json.loads((r.index_root / "ACTIVE.json").read_bytes())
+index_name = paths.index_dir(active["index_version"]).name
+manifest_bytes = (r.index_root / index_name / "manifest.json").read_bytes()
+index = json.loads(manifest_bytes)
 print(json.dumps({
     "capture_header": HEADER, "n_ctx": r.context_tokens, "max_tokens": p.max_output_tokens,
     "top_k": DEFAULT_TOP_K, "sources": ALL_SOURCES, "seed": p.seed, "temperature": p.temperature,
     "provider_timeout_seconds": p.timeout_seconds, "analysis_timeout_seconds": r.timeout_seconds,
     "max_query_chars": s.max_query_chars, "max_alert_bytes": s.max_alert_bytes,
     "strategy": r.report_generation,
-    "python_version": platform.python_version(), "embedding_onnx_sha256": embedding_sha256,
+    "python_version": platform.python_version(),
+    "embedding_onnx_sha256": sha256_file(r.embedding_cache / "onnx" / "model.onnx"),
+    "index_version": index["index_version"],
+    "index_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+    "corpus_sources": index["sources"],
+    "attack_bundle_sha256": sha256_file(r.corpus_manifest.with_name(paths.MITRE_SOURCE.name)),
+    "embedding": index["embedding"],
     "prepared": json.loads((Path("/runtime") / PREPARED).read_text()),
     "dependencies": {
         p: version(p) for p in ("chromadb", "onnxruntime", "tokenizers", "fastapi", "httpx")
     },
 }))
 """
+FROZEN_ARTIFACT_KEYS = (
+    "api_image_id",
+    "llama_image",
+    "llama_image_id",
+    "embedding_onnx_sha256",
+    "index_version",
+    "index_manifest_sha256",
+    "corpus_sources",
+)
 FROZEN_KEYS = (
     "n_ctx",
     "max_tokens",
@@ -218,6 +237,8 @@ def live_run(inputs: Path, approval_file: Path, output: Path) -> int:
         or command("git", "status", "--porcelain")
     ):
         raise ValueError("Approval, host, input set, or clean candidate revision mismatch")
+    if any(key not in approval for key in FROZEN_ARTIFACT_KEYS):
+        raise ValueError("Approval must include all frozen runtime fingerprints")
 
     label = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
     image = command(*DOCKER, "image", "inspect", "-f", label, "soc-rag-assistant-real:local")
@@ -243,9 +264,24 @@ def live_run(inputs: Path, approval_file: Path, output: Path) -> int:
     if command(*DOCKER, "inspect", "-f", label, api) != revision:
         raise ValueError("Running API image revision mismatch")
     runtime = json.loads(command(*DOCKER, "exec", api, "python", "-c", RUNTIME_PROBE))
-    active = read_json(Path("data/index/ACTIVE.json"))
-    manifest_path = Path("data/index") / active["index_version"] / "manifest.json"
-    index = read_json(manifest_path)
+    fingerprints = {
+        "api_image_id": command(*DOCKER, "inspect", "-f", "{{.Image}}", api),
+        "llama_image": command(*DOCKER, "inspect", "-f", "{{.Config.Image}}", llm),
+        "llama_image_id": command(*DOCKER, "inspect", "-f", "{{.Image}}", llm),
+        "embedding_onnx_sha256": runtime["embedding_onnx_sha256"],
+        "index_version": runtime["index_version"],
+        "index_manifest_sha256": runtime["index_manifest_sha256"],
+        "corpus_sources": runtime["corpus_sources"],
+    }
+    write_json(output / "runtime_fingerprints.json", fingerprints)
+    for key, observed in fingerprints.items():
+        if observed != approval[key]:
+            raise ValueError(f"Frozen runtime fingerprint mismatch: {key}")
+    if (
+        runtime["attack_bundle_sha256"]
+        != (fingerprints["corpus_sources"]["mitre_attack_enterprise"]["source_sha256"])
+    ):
+        raise ValueError("Mounted ATT&CK bundle does not match the approved corpus")
     with httpx.Client(base_url=ORIGIN, trust_env=False, follow_redirects=False) as client:
         health = client.get("/health").raise_for_status().json()
         version_response = client.get("/version").raise_for_status()
@@ -255,8 +291,7 @@ def live_run(inputs: Path, approval_file: Path, output: Path) -> int:
             or version.prompt_version != EXPECTED_PROMPT
             or version.retrieval_backend != "dense"
             or version.index_status != "active_full"
-            or version.index_version != approval["index_version"]
-            or version.index_version != active["index_version"]
+            or version.index_version != fingerprints["index_version"]
             or version.index_version != runtime["prepared"]["index_version"]
             or runtime["prepared"]["model_sha256"] != approval["model_sha256"]
             or runtime["capture_header"] != e2e_capture.HEADER
@@ -280,16 +315,13 @@ def live_run(inputs: Path, approval_file: Path, output: Path) -> int:
             "compose_version": command(*DOCKER, "compose", "version", "--short"),
             "endpoint": version.model_dump(mode="json"),
             "health": health,
-            "api_image_id": command(*DOCKER, "inspect", "-f", "{{.Image}}", api),
-            "llama_image": command(*DOCKER, "inspect", "-f", "{{.Config.Image}}", llm),
+            **fingerprints,
             "llama_command": json.loads(
                 command(*DOCKER, "inspect", "-f", "{{json .Config.Cmd}}", llm)
             ),
             "llm_model": "Qwen3-4B-Instruct-2507",
             "quantization": "Q4_K_M",
-            "embedding": index["embedding"],
-            "index_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
-            "corpus_sources": index["sources"],
+            "embedding": runtime["embedding"],
             "runtime": runtime,
         }
         write_json(output / "runtime_identity.json", identity)

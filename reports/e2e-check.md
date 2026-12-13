@@ -13,8 +13,10 @@ safe abstention through the final endpoint are pending.
 ## Candidate and dependencies
 
 - Preparation was checked on `test/s6-10-final-e2e-verification`, based on
-  `998b15583f168f3c5e67aae4be8d741106cc0e61`. Freeze a clean commit containing
-  the runner and its private capture hooks before labeling the final image.
+  `998b15583f168f3c5e67aae4be8d741106cc0e61` for the initial offline run.
+  The branch now includes the `dev` update at `615af2b`. Use the exact clean
+  PR commit listed in the image attestation, not the historical preflight
+  revision, when proposing the candidate for #64.
 - [S6-02](../infra/README.md) maps to closed #57. [Model freeze #64](https://github.com/nine11-tech/soc-rag-assistant/issues/64)
   was open. Abdelhak and Khalid must confirm machine, operator, revision,
   settings, cases, attempt budget and private evidence location.
@@ -38,11 +40,11 @@ safe abstention through the final endpoint are pending.
 
 ### Candidate preflight record — 2026-12-13
 
-This record is for #64 review. The exact application commit is pending: the
-checkout HEAD is `998b15583f168f3c5e67aae4be8d741106cc0e61`, with uncommitted
-#65 changes. The existing application image is a preflight build. Verify the
-revision label and effective container settings on the agreed clean candidate
-before dispatch. The settings below are proposed until that verification.
+This record is for #64 review. The original measurements below are preflight
+values. The build attestation must record the full candidate commit and
+resulting application image ID together, outside the candidate's tracked files,
+so recording the commit does not change the tree that was built. #64 approval,
+including host suitability, is still required.
 
 | Item | Preflight value |
 |---|---|
@@ -143,7 +145,11 @@ Repository-wide formatting passes.
 1. Record the agreed commit, clean tree status, host, operator, UTC time,
    runtime and model settings, embedding and index identities, corpus and
    retrieval configuration. Save startup, health and version evidence.
-   Confirm real analysis and dense retrieval. Stop on a mismatch.
+   Confirm real analysis and dense retrieval. Verify the fingerprints from the
+   running containers before any `/analyze` request. The index and corpus
+   identities come from the active manifest inside the API container, and the
+   mounted ATT&CK bundle is hashed independently. A mismatch stops dispatch
+   and leaves the observed fingerprints in `runtime_fingerprints.json`.
 2. Launch from the approved Linux checkout using the command below. The runner
    starts the real stack in compact mode and verifies `/health`, `/version`,
    and the runtime settings before sending a request. It sends the original
@@ -176,7 +182,13 @@ docker --host unix:///var/run/docker.sock build \
 Record the approval in `artifacts/s6-10/approved.json` after receiving it.
 Required fields: `git_commit` (full SHA), `host` (`hostname`), `operator`
 (`m7d`), `approved_by` (Khalid and Abdelhak), `attempt_budget` (five requests),
-`inputs_manifest_sha256`, `index_version`, `model_sha256`, and `settings`.
+`inputs_manifest_sha256`, `model_sha256`, and `settings`. Also record
+`api_image_id` and `llama_image_id` (Docker image IDs), `llama_image` (the
+digest-pinned image reference), `embedding_onnx_sha256`, `index_version`,
+`index_manifest_sha256`, and `corpus_sources` (the complete approved `sources`
+object from the index manifest, including ATT&CK and Sigma). Copy these values
+from the independently reviewed build and asset evidence, not from a
+post-dispatch artifact.
 The `settings` object has the following keys; values below are the proposed
 Compose defaults and must match the approved freeze:
 
