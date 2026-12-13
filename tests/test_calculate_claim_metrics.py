@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from scripts import calculate_claim_metrics as metrics
-from tests.test_claim_annotations import context, row
+from tests.test_claim_annotations import context, incident_report, row, write_case_report
 
 pytest_plugins = ["tests.test_claim_annotations"]
 
@@ -24,7 +24,7 @@ def inputs(
     for number in range(1, 21):
         case_id = f"BM-{number:03}"
         category = (
-            "abstention" if number == 1 else ("blocked" if number in {5, 13, 17} else "missing")
+            "annotated" if number == 1 else ("blocked" if number in {5, 13, 17} else "missing")
         )
         cases.append({"case_id": case_id, "category": category, "reason": "synthetic"})
         outcomes.append(
@@ -57,7 +57,7 @@ def test_strict_threshold_and_coverage(repo: Path) -> None:
     assert result["metrics"]["official_target_pass"] is None
     assert result["coverage"]["scorable_responses"] == 1
     assert result["coverage"]["by_category"]["blocked"] == 3
-    assert result["coverage"]["by_category"]["abstention"] == 1
+    assert result["coverage"]["by_category"]["annotated"] == 1
     assert result["metrics"]["H_alert"]["fraction"] == "1/1"
 
 
@@ -84,6 +84,38 @@ def test_empty_population_is_not_zero(repo: Path) -> None:
     assert result["metrics"]["D_rate"]["value"] is None
 
 
+def test_abstained_without_claims_and_mixed_campaign(repo: Path) -> None:
+    write_case_report(repo, incident_report())
+    claims, outcomes, coverage = inputs(repo)
+    coverage["cases"][16]["category"] = "abstention"
+    outcomes[16].update(
+        outcome="abstained",
+        output_path="reports/evaluation-runs/run-test/BM-017/report.json",
+        note="",
+    )
+    checked = metrics.checker.check_rows(claims, context(repo))
+    metrics.checker.check_outcomes(outcomes, "run-test", context(repo), checked)
+    assert checked.errors == []
+    mixed = metrics.calculate(claims, outcomes, coverage, context(repo), "exclude")
+    assert mixed["claims"]["total_reviewed"] == 1
+    assert mixed["claims"]["labels"]["supported"] == 1
+    assert mixed["metrics"]["abstention_frequency_over_planned"]["fraction"] == "1/20"
+    assert mixed["coverage"]["scorable_responses"] == 2
+
+    coverage["cases"][0].update(category="missing", reason="synthetic unavailable")
+    outcomes[0].update(outcome="missing", output_path="", note="synthetic unavailable")
+    checked = metrics.checker.Report()
+    metrics.checker.check_outcomes(outcomes, "run-test", context(repo), checked)
+    assert checked.errors == []
+    result = metrics.calculate([], outcomes, coverage, context(repo), "exclude")
+    assert result["claims"]["total_reviewed"] == 0
+    assert result["claims"]["labels"]["supported"] == 0
+    assert result["metrics"]["H_claim"]["denominator"] == 0
+    assert result["metrics"]["H_claim"]["value"] is None
+    assert result["metrics"]["diagnostic_fraction_below_5_percent"] is None
+    assert result["metrics"]["abstention_frequency_over_planned"]["fraction"] == "1/20"
+
+
 def test_technical_failure_is_not_abstention(repo: Path) -> None:
     claims, outcomes, coverage = inputs(repo)
     failure = repo / "reports/evaluation-runs/run-test/failure.json"
@@ -94,7 +126,7 @@ def test_technical_failure_is_not_abstention(repo: Path) -> None:
     )
     result = metrics.calculate(claims, outcomes, coverage, context(repo), "exclude")
     assert result["metrics"]["technical_failure_over_planned"]["fraction"] == "1/20"
-    assert result["metrics"]["abstention_frequency_over_planned"]["fraction"] == "1/20"
+    assert result["metrics"]["abstention_frequency_over_planned"]["fraction"] == "0/20"
 
 
 @pytest.mark.parametrize("mutation", ["duplicate", "dispute", "pointer", "reviewer", "outcome"])

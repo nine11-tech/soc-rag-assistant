@@ -40,7 +40,7 @@ def calculate(
     """Validate S5-02 rows and 20 outcomes, then calculate diagnostic metrics.
 
     The coverage supplement distinguishes blocked/excluded/missing and explicit
-    abstention; S5-02's outcome format alone does not encode these distinctions.
+    abstention, alongside the corresponding S5-02 outcomes.
     """
     if policy not in {None, "exclude", "count_as_error"}:
         raise ValueError("invalid undecidable policy")
@@ -101,14 +101,14 @@ def calculate(
         case_id = item.get("case_id", "")
         category = categories.get(case_id)
         expected = (
-            "annotated"
+            ("abstained" if category == "abstention" else "annotated")
             if category in {"annotated", "abstention"}
             else ("failed" if category == "failed" else "missing")
         )
         if category and item.get("outcome", "").strip() != expected:
             errors.append(f"{case_id} coverage and outcome disagree")
         if (
-            category in {"annotated", "abstention"}
+            category == "annotated"
             and item.get("output_path", "").strip() != (report_refs.get(case_id, (None,))[0])
         ):
             errors.append(f"{case_id} outcome and report paths disagree")
@@ -184,7 +184,7 @@ def calculate(
         "limits": [
             "Diagnostic arithmetic only; no policy, run, label or threshold is approved.",
             "Checker cannot prove claim extraction completeness or reviewer independence.",
-            "Language and abstention categories are operator declarations, not verified.",
+            "Language is operator-declared; abstention quality is not assessed.",
             "All annotated claim kinds are included; claim-kind selection is not approved.",
             "The exact threshold comparison is diagnostic, not an acceptance decision.",
             "Legacy ATT&CK scoring and corpus reconciliation remain pending.",

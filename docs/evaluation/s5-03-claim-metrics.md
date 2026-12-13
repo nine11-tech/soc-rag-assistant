@@ -33,12 +33,13 @@ The required coverage JSON supplements, rather than replaces, the S5-02 outcomes
 
 This snippet illustrates the shape only: the input must list all 20 IDs exactly
 once. Categories are `annotated`, `abstention`, `failed`, `missing`, `blocked`
-and `excluded`. `annotated` and `abstention` correspond to S5-02 `annotated`;
+and `excluded`. `annotated` corresponds to S5-02 `annotated`, and `abstention`
+corresponds to `abstained` (requires the checker change in #154);
 `failed` corresponds to `failed`; the remaining categories correspond to
 `missing`. A failed, missing, blocked or excluded case needs a reason, and
-S5-02's own failed/missing evidence rules still apply. Explicit abstention is an
-operator declaration, not inferred from an error, absence of claims or report
-text. Its quality is not assessed. Supply the configuration's manifest revision,
+S5-02's own evidence rules still apply. An abstained outcome has no claim rows;
+the checker validates its case-specific report, receipt digest and report-level
+abstention. Its quality is not assessed. Supply the configuration's manifest revision,
 exact byte hash and runtime identities in the configuration object when known;
 they are declarations, not verified by this tool. Use one file per language and
 run. A pointer explicitly naming the other language is rejected; neutral or
