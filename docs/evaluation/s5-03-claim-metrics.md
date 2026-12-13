@@ -34,7 +34,7 @@ The required coverage JSON supplements, rather than replaces, the S5-02 outcomes
 This snippet illustrates the shape only: the input must list all 20 IDs exactly
 once. Categories are `annotated`, `abstention`, `failed`, `missing`, `blocked`
 and `excluded`. `annotated` corresponds to S5-02 `annotated`, and `abstention`
-corresponds to `abstained` (requires the checker change in #154);
+corresponds to `abstained`;
 `failed` corresponds to `failed`; the remaining categories correspond to
 `missing`. A failed, missing, blocked or excluded case needs a reason, and
 S5-02's own evidence rules still apply. An abstained outcome has no claim rows;
@@ -79,8 +79,13 @@ once. An affected response has U or C, and under `count_as_error` also D; when D
 is excluded, a D-only reviewed response remains in the alert denominator. The
 supplement distinguishes reviewed abstentions, failed cases, blocked cases,
 missing outputs and exclusions. It reports their counts and fixed-20 frequency
-for abstentions and technical failures, not abstention quality. The 17-case
-technical plan in #146 is not 20 evaluated cases. A strict `<5%` comparison uses
+for abstentions and technical failures, not abstention quality. The current
+[#146 technical plan](s5-09-evidence-inventory.md) has 20 planned cases, 13
+technically eligible and seven blocked: BM-005, BM-013 and BM-017 are
+multi-event; BM-001, BM-002, BM-014 and BM-018 lose essential evidence in the
+submitted representation. This plan is not a record of execution or a freeze
+decision. The calculator derives coverage and denominators from its validated
+input artifacts, not these planning counts. A strict `<5%` comparison uses
 integer arithmetic (`numerator * 20 < denominator`) and is diagnostic only;
 `official_target_pass` is always null. Complete reviewed populations, approved
 policy and separate language results remain human acceptance prerequisites.

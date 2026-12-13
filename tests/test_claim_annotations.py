@@ -650,6 +650,154 @@ def test_final_rejects_inconsistent_outcomes(
     assert_error(final_errors(repo, outcomes(repo, **changes)), message)
 
 
+ABSTAINED = {"outcome": "abstained", "output_path": f"{RUN}/BM-017/report.json", "note": ""}
+
+
+def test_final_accepts_an_abstained_case_without_claims(repo: Path) -> None:
+    """A report-level abstention emits no claim: it is declared, not given invented claims."""
+    write_case_report(repo, incident_report())
+    assert final_errors(repo, outcomes(repo, **{"BM-017": ABSTAINED})) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"BM-017": {**ABSTAINED, "output_path": ""}}, "abstained case needs output_path"),
+        (
+            {"BM-017": {**ABSTAINED, "output_path": f"{RUN}/BM-001/report.json"}},
+            "abstained case needs output_path",
+        ),
+        (
+            {"BM-017": {**ABSTAINED, "output_path": "data/benchmark/manifest.csv"}},
+            "abstained case needs output_path",
+        ),
+        (
+            {"BM-001": {**ABSTAINED, "output_path": f"{RUN}/BM-001/report.json"}},
+            "BM-001 is abstained but has claims",
+        ),
+    ],
+)
+def test_final_rejects_inconsistent_abstentions(
+    repo: Path, changes: dict[str, dict[str, str]], message: str
+) -> None:
+    assert_error(final_errors(repo, outcomes(repo, **changes)), message)
+
+
+def test_abstained_report_must_match_the_run_receipt(repo: Path) -> None:
+    (repo / RUN / "BM-017/report.json").write_text('{"abstained": true}\n', encoding="utf-8")
+    found = final_errors(repo, outcomes(repo, **{"BM-017": ABSTAINED}))
+    assert_error(found, "BM-017/report.json is not listed with its exact digest")
+    (repo / RUN / "SHA256SUMS").unlink()
+    found = final_errors(repo, outcomes(repo, **{"BM-017": ABSTAINED}))
+    assert_error(found, "BM-017/report.json is not listed with its exact digest")
+
+
+def relist_receipt(repo: Path) -> None:
+    """Rewrite the run receipt so that every file of the run is listed with its digest."""
+    run = repo / RUN
+    files = sorted(p for p in run.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
+    lines = [f"{exact_sha(p)}  {p.relative_to(run).as_posix()}" for p in files]
+    (run / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_abstained_case_must_point_to_the_case_report(repo: Path) -> None:
+    """Another receipt-listed artifact of the same case folder is not its report."""
+    request = {**ABSTAINED, "output_path": f"{RUN}/BM-017/request.json"}
+    items = outcomes(repo, **{"BM-017": request})
+    (repo / RUN / "BM-017/request.json").write_text('{"alert": {}}\n', encoding="utf-8")
+    relist_receipt(repo)
+    assert_error(final_errors(repo, items), "abstained case needs output_path")
+
+
+SYNTHETIC_TEXT = {"fr": "Texte synthetique.", "en": "Synthetic text."}
+HYPOTHESIS = {
+    "mitre_id": "T1059.001",
+    "mitre_name": "PowerShell",
+    "confidence": "low",
+    "justification": SYNTHETIC_TEXT,
+    "evidence": ["CommandLine"],
+}
+
+
+def incident_report(**changes: object) -> str:
+    """A minimal IncidentReport (contract v0.2) that abstains, as JSON text."""
+    report: dict[str, object] = {
+        "report_id": "synthetic-report",
+        "created_at": "2026-01-01T00:00:00Z",
+        "input_hash": "0" * 64,
+        "summary": SYNTHETIC_TEXT,
+        "observed_facts": [{"field": "EventID", "value": "1"}],
+        "hypotheses": [],
+        "potential_impact": SYNTHETIC_TEXT,
+        "recommendations": [
+            {"action": SYNTHETIC_TEXT, "priority": "low", "requires_analyst_approval": True}
+        ],
+        "missing_evidence": [SYNTHETIC_TEXT],
+        "benign_alternatives": [],
+        "sources": [],
+        "abstained": True,
+        "abstention_reason": SYNTHETIC_TEXT,
+        "pipeline_version": {"model": "synthetic", "prompt_version": "0", "corpus_version": "0"},
+    }
+    report.update(changes)
+    return json.dumps(report)
+
+
+def write_case_report(repo: Path, content: str) -> None:
+    (repo / RUN / "BM-017/report.json").write_text(content, encoding="utf-8")
+    relist_receipt(repo)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{not json\n",
+        "[]\n",
+        '{"anything": true}\n',
+        incident_report(abstained="true"),
+        incident_report(abstained=1),
+    ],
+)
+def test_abstained_report_must_follow_the_report_contract(repo: Path, content: str) -> None:
+    """Only a strictly valid IncidentReport is accepted: no arbitrary object, no coercion."""
+    items = outcomes(repo, **{"BM-017": ABSTAINED})
+    write_case_report(repo, content)
+    found = final_errors(repo, items)
+    assert_error(found, "BM-017/report.json is not a valid IncidentReport")
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"abstained": False, "abstention_reason": None, "hypotheses": [HYPOTHESIS]},
+        {"abstained": False, "abstention_reason": None},
+        {"hypotheses": [HYPOTHESIS]},
+        {"abstention_reason": None},
+    ],
+)
+def test_abstained_report_must_be_a_genuine_abstention(
+    repo: Path, changes: dict[str, object]
+) -> None:
+    """A valid IncidentReport that does not abstain cannot back an abstained case."""
+    items = outcomes(repo, **{"BM-017": ABSTAINED})
+    write_case_report(repo, incident_report(**changes))
+    found = final_errors(repo, items)
+    assert_error(found, "BM-017/report.json is not a report-level abstention")
+
+
+def test_report_name_is_configurable(repo: Path) -> None:
+    run = repo / RUN
+    (run / "BM-017/report.json").unlink()
+    (run / "BM-017/output.json").write_text(incident_report(), encoding="utf-8")
+    output = {**ABSTAINED, "output_path": f"{RUN}/BM-017/output.json"}
+    items = outcomes(repo, **{"BM-017": output})
+    relist_receipt(repo)
+    assert_error(final_errors(repo, items), "abstained case needs output_path")
+    ctx = context(repo, with_corpus=True)
+    ctx.report_name = "output.json"
+    assert checker.check_rows([row(repo)], ctx, final=True, outcomes=items).errors == []
+
+
 # --- pointer helper (RFC 6901) ---------------------------------------------------------
 
 
