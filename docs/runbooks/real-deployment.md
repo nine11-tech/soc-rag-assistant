@@ -98,8 +98,12 @@ local daemon. The application Dockerfile pins Python 3.12.16 and installs with
 `constraints.txt`. From the checkout root, with the virtual environment above
 active, run the whole block below as one command. It is a single `&&` chain:
 if any step fails, nothing after it runs. Fix the cause and rerun the whole
-chain, never a later step on its own. This chain is the only documented way
-to provision the model, build, pull, and first start the real project.
+chain, never a later step on its own. Only commands inside this chain are
+gated. Any other command block in this runbook (for example Inspect and stop
+or Recovery) still runs if pasted on its own; if the chain failed, stop, fix
+the cause and rerun the whole chain before running anything else. This chain
+is the only documented way to provision the model, build, pull, and first
+start the real project.
 
 ```bash
 ./scripts/copy_minilm_cache.sh && \
