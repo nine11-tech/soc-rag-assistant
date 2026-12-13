@@ -10,17 +10,20 @@ set -euo pipefail
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/retest.sh --image IMAGE --tools-image IMAGE --out DIR [--allow-dirty]
+Usage: scripts/retest.sh --image IMAGE --tools-image IMAGE --out DIR
 
   --image         project image (built from this commit with: docker build .)
   --tools-image   tools image (same pinned base + requirements-dev.txt, see
                   reports/retest-log.md)
   --out           new or empty output directory, outside the repository
-  --allow-dirty   run on a working tree with changes (they are recorded)
 
 Both images are resolved to their image ID first; every docker run uses the ID,
 so a tag moved during the run cannot change what is tested. There is no
 default image: a tag such as ":local" is mutable and must be chosen on purpose.
+
+The working tree must be pristine: no staged, unstaged, untracked or ignored
+file (check with: git status --ignored; preview a cleanup with: git clean -xdn).
+The repository is mounted read-only, and the same state is checked after the run.
 
 Groups: A schemas, B injection, C api-errors, D mitre, E fix-regressions,
 F full suite (as CI), G quality (pip check, ruff check, ruff format --check, mypy).
@@ -36,14 +39,12 @@ USAGE
 IMAGE_ARG=""
 TOOLS_ARG=""
 OUT_ARG=""
-ALLOW_DIRTY=0
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --image) IMAGE_ARG="${2:-}"; shift 2 ;;
         --tools-image) TOOLS_ARG="${2:-}"; shift 2 ;;
         --out) OUT_ARG="${2:-}"; shift 2 ;;
-        --allow-dirty) ALLOW_DIRTY=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -58,6 +59,17 @@ fi
 # Run from the repository root: the root is what gets mounted as /app.
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
+
+# Pristine tree only: every input of the run is the commit itself. Ignored
+# files count too (caches, .pyc, local data could change what is tested).
+# Checked before anything else, so a refused run needs no Docker.
+STATUS_BEFORE="$(git status --porcelain=v1 --untracked-files=all --ignored)"
+if [ -n "$STATUS_BEFORE" ]; then
+    echo "Stop: the working tree is not pristine (tracked, untracked or ignored changes):" >&2
+    echo "$STATUS_BEFORE" >&2
+    echo "Preview a cleanup with: git clean -xdn" >&2
+    exit 2
+fi
 
 # The output directory must be new or empty and outside the repository,
 # so the run never changes the tree it tests.
@@ -74,23 +86,18 @@ fi
 IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$IMAGE_ARG")"
 TOOLS_ID="$(docker image inspect --format '{{.Id}}' "$TOOLS_ARG")"
 
-STATUS_BEFORE="$(git status --short --untracked-files=all)"
-if [ -n "$STATUS_BEFORE" ] && [ "$ALLOW_DIRTY" -ne 1 ]; then
-    echo "Stop: the working tree has changes (use --allow-dirty to record them and go on):" >&2
-    echo "$STATUS_BEFORE" >&2
-    exit 2
-fi
-
 # Same docker run prefix for every step. HOME=/tmp: the host user has no home
-# in the image. --pull never: only the local image ID is used.
+# in the image. --pull never: only the local image ID is used. The repository
+# is mounted read-only (:ro); PYTHONDONTWRITEBYTECODE=1 and the /tmp caches
+# below keep every write inside the container's /tmp.
 # docker_cmd IMAGE ARGS... fills DOCKER_CMD; the same array is recorded in
 # command.txt and executed, so the record is exactly what ran.
 DOCKER_CMD=()
 docker_cmd() {
     local image="$1"
     shift
-    DOCKER_CMD=(docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --network none --pull never
-        -v "$PWD":/app -w /app "$image" "$@")
+    DOCKER_CMD=(docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1
+        --network none --pull never -v "$PWD":/app:ro -w /app "$image" "$@")
 }
 docker_run() {
     docker_cmd "$@"
@@ -102,7 +109,6 @@ docker_run() {
     echo "operator: $(id -un)"
     echo "source_sha: $(git rev-parse HEAD)"
     echo "source_branch: $(git branch --show-current)"
-    echo "allow_dirty: $ALLOW_DIRTY"
     echo "project_image: $IMAGE_ARG"
     echo "project_image_id: $IMAGE_ID"
     echo "tools_image: $TOOLS_ARG"
@@ -264,7 +270,7 @@ run_step G3-ruff-format "$TOOLS_ID" env RUFF_CACHE_DIR=/tmp/ruff-cache ruff form
 run_step G4-mypy "$TOOLS_ID" env MYPY_CACHE_DIR=/tmp/mypy-cache mypy src tests
 
 # The run must leave the working tree exactly as it found it.
-git status --short --untracked-files=all > "$OUT/git-status-after.txt"
+git status --porcelain=v1 --untracked-files=all --ignored > "$OUT/git-status-after.txt"
 TREE_NOTE="unchanged"
 if ! cmp -s "$OUT/git-status-before.txt" "$OUT/git-status-after.txt"; then
     TREE_NOTE="CHANGED by the run (see git-status-after.txt)"

@@ -78,9 +78,10 @@ The official run's `summary.md` and `SHA256SUMS` are committed later under
 `reports/`, in a separate commit from any code change, and the tables below
 are filled from them.
 
-The script resolves both tags to image IDs and uses the IDs. It refuses a
-dirty tree unless `--allow-dirty` (the changes are then recorded), runs every
-group even after a failure, and exits non-zero if any group or step failed.
+The script resolves both tags to image IDs and uses the IDs. It refuses any
+tree that is not pristine (staged, unstaged, untracked or ignored files; there
+is no dirty-tree mode), mounts the repository read-only, checks the same state
+after the run, runs every group even after a failure, and exits non-zero if any group or step failed.
 The output directory holds, per group: `command.txt`, `exit_code.txt`,
 `summary.txt`, `skips.txt`, `short-summary.txt` and `raw.log`; plus `run.txt`,
 `summary.md` (the tables to copy below) and `SHA256SUMS`.
@@ -91,7 +92,7 @@ The output directory holds, per group: `command.txt`, `exit_code.txt`,
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | | | | | | | |
 
-Mode: `official` or `allow-dirty` (with the recorded changes).
+Mode: always `official` (pristine tree including ignored files, read-only mount; there is no dirty-tree mode).
 
 ## 4. Results
 
