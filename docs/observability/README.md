@@ -36,7 +36,10 @@ The top-level allowlist is `schema_version`, `timestamp`, `correlation_id`, `ale
 - Stages are restricted to `analyze`, `query_build`, `retrieval`; status is `ok`
   or `error`; error codes are fixed `timeout`, `execution_error`, `analysis_busy`,
   `analysis_unavailable` or `context_budget_exceeded`, never exception
-  messages or class names. API timeouts preserve the existing 504 response.
+  messages or class names. The last three are allowlisted only for sanitized
+  boundary errors; other exceptions become `execution_error`. API response
+  codes and trace codes are distinct: errors rejected before entering a stage
+  produce no stage event. API timeouts preserve the existing 504 response.
 - References contain only `type`, canonical ATT&CK `id` or Sigma UUID `id`, and
   a version fingerprint. Invalid reference IDs are omitted. References are IDs,
   not passages, titles, URLs, query text or backend metadata.

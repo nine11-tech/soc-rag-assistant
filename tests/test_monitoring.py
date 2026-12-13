@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from api import main
 from observability.monitoring import demo_lines, summarize
-from observability.tracing import fingerprint
+from observability.tracing import Trace, fingerprint
 
 
 def test_demo_is_bounded_and_reports_synthetic_counts() -> None:
@@ -86,6 +86,32 @@ def test_untrusted_input_and_mixed_versions_are_not_echoed() -> None:
     assert result["counts"]["unrecognized_lines"] == 1
     for secret in ("SECRET", "user@example.com", "private"):
         assert secret not in json.dumps(result)
+
+
+def test_unknown_exception_with_spoofed_code_is_safe_end_to_end(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class UnknownError(Exception):
+        code = "analysis_busy"
+
+    caplog.set_level(logging.INFO, logger="soc_assistant.trace")
+    with pytest.raises(UnknownError), Trace({}).stage("analyze"):
+        raise UnknownError("SECRET user@example.com")
+    lines = [row.message for row in caplog.records if row.name == "soc_assistant.trace"]
+    assert json.loads(lines[0])["error_code"] == "execution_error"
+    summary = summarize(lines)
+    assert summary["errors"]["execution_error"] == 1
+    assert summary["errors"]["analysis_busy"] == 0
+    assert "SECRET" not in caplog.text + json.dumps(summary)
+    assert "user@example.com" not in caplog.text + json.dumps(summary)
+
+
+def test_unknown_trace_code_is_counted_as_other() -> None:
+    summary = summarize(
+        [json.dumps({"stage": "analyze", "status": "error", "error_code": "SECRET"})]
+    )
+    assert summary["errors"]["other"] == 1
+    assert "SECRET" not in json.dumps(summary)
 
 
 def test_analyze_trace_records_only_abstention_and_revision_fingerprint(

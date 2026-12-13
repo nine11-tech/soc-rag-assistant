@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from time import perf_counter_ns
 from typing import Literal
 
+from .errors import TraceableError
+
 Stage = Literal["analyze", "query_build", "retrieval"]
 FIELDS = frozenset(
     {
@@ -100,11 +102,14 @@ class Trace:
             yield
         except BaseException as exc:
             status = "error"
-            code = getattr(exc, "code", None)
             if isinstance(exc, TimeoutError):
                 error_code = "timeout"
-            elif code in ("analysis_busy", "analysis_unavailable", "context_budget_exceeded"):
-                error_code = code
+            elif isinstance(exc, TraceableError) and getattr(exc, "code", None) in (
+                "analysis_busy",
+                "analysis_unavailable",
+                "context_budget_exceeded",
+            ):
+                error_code = exc.code
             else:
                 error_code = "execution_error"
             raise

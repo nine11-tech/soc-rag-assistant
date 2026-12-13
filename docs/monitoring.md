@@ -69,7 +69,9 @@ distinct fingerprints per version field and reports `single`, `mixed` or
   and failed stages; no value is produced for an empty population. These are
   endpoint stage durations, not HTTP round-trip or retrieval-only latencies.
 - `errors`: only the fixed timeout, busy, unavailable, context-budget and generic
-  execution categories, plus `other`; exception text is never included.
+  execution categories, plus `other` for missing or unrecognized trace codes;
+  exception text is never included. These are stage codes, not HTTP response
+  codes; rejected requests before the endpoint are not represented.
 - `abstention`: yes/no and missing/null/invalid counts over successful analysis
   events. The rate is yes / (yes + no) only when that denominator is nonzero.
   It does not assess whether an abstention was justified.
