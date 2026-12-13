@@ -51,27 +51,36 @@ Real-mode analysis uses dense retrieval and one local llama.cpp inference slot.
   index build downloads MiniLM through ChromaDB to its default cache,
   `$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2`, not to the path above.
   After the build, copy the extracted `onnx` directory (the archive is not
-  needed). The copy refuses an existing destination `onnx` directory, because
-  copying into it would keep stale files. Nothing is deleted automatically:
-  move an existing directory aside yourself, then rerun the block.
+  needed) and verify it with the block below, run as one command. It refuses
+  an existing destination `onnx` directory, because copying into it would keep
+  stale files. Nothing is deleted automatically: move an existing directory
+  aside yourself, then rerun the block. `diff -r` reports any extra, missing,
+  or different file, and `sha256sum -c` compares the six required files of the
+  source against the destination. The block stops at the first failure.
 
   ```bash
+  bash -euo pipefail <<'EOF' || { echo "Stop: MiniLM cache not verified; do not run later steps" >&2; false; }
   src="$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2"
   dest="$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2"
-  [ ! -e "$dest/onnx" ] || { echo "Move $dest/onnx aside first" >&2; false; } &&
-    mkdir -p "$dest" && cp -R "$src/onnx" "$dest/"
+  if [ -e "$dest/onnx" ]; then
+    echo "Refusing: $dest/onnx exists. Move it aside, then rerun this block." >&2
+    exit 1
+  fi
+  mkdir -p "$dest"
+  cp -R "$src/onnx" "$dest/"
+  diff -r "$src/onnx" "$dest/onnx"
+  sums=$(cd "$src/onnx" && sha256sum config.json model.onnx \
+    special_tokens_map.json tokenizer_config.json tokenizer.json vocab.txt)
+  printf '%s\n' "$sums" | (cd "$dest/onnx" && sha256sum -c -)
+  echo "MiniLM cache copied and verified"
+  EOF
   ```
 
-  Then verify the copy in the same shell. `diff -r` reports any extra,
-  missing, or different file, and `sha256sum -c` compares the six required
-  files of the source against the destination. Both must succeed before use.
-
-  ```bash
-  diff -r "$src/onnx" "$dest/onnx" &&
-    sums=$(cd "$src/onnx" && sha256sum config.json model.onnx \
-      special_tokens_map.json tokenizer_config.json tokenizer.json vocab.txt) &&
-    printf '%s\n' "$sums" | (cd "$dest/onnx" && sha256sum -c -)
-  ```
+  Continue only if the last line printed is `MiniLM cache copied and
+  verified`. On any failure the block prints the `Stop:` line and returns a
+  non-zero status, so a later step chained after it with `&&` does not run.
+  Do not run the model provisioning, build, or start steps below until the
+  block succeeds.
 
   The deployment does not pin these files, and the values below are not a
   freeze. They were observed on a development host on 2026-12-13, for
