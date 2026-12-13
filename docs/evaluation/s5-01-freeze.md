@@ -1,5 +1,13 @@
 # S5-01 partial evaluation preparation
 
+Hamza confirms, from the team discussion, that the agreements needed for the
+partial run have been given and the team asks him to proceed. This is Hamza's
+statement, not a fabricated individual signature or GitHub approval. The
+[Khalid budget](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7678525219)
+also explicitly requires a signed receipt, exact verified runtime/assets and
+host approval before dispatch. Local preflight found no usable stack or expected
+assets, and no signed receipt was supplied. The run stopped before dispatch.
+
 Anass requested a partial freeze and execution, as relayed by Hamza below. The
 manifest remains **proposed** under the current checker and other required
 project decisions remain outstanding. Its
@@ -26,7 +34,8 @@ discussion message from Anass (no GitHub URL or precise time provided):
 Anass requests the partial freeze and run and accepts disclosing missing runtime
 or retrieval evidence as a limitation. This does not provide effective runtime
 values, an operator or a model-call budget, and does not replace other reviewers'
-decisions. Shared approval and independent review remain open.
+decisions. Hamza's later team confirmation is recorded above; independent review
+of results remains separate.
 
 For each compared case record historical gold ID, reported ID, exact corpus
 version/digest, active status and source, submitted evidence pointers, reviewer
@@ -60,8 +69,8 @@ BM-015, BM-016, BM-019 and BM-020. Seven are blocked before HTTP:
 The denominator for planned coverage is 20; the eligible population is 13.
 Blocked cases are not attempted or scored. Actual attempts, recorded outcomes
 and successes are separate counts; failures do not become exclusions silently.
-The claim-level denominator and handling of undecidable claims, abstentions,
-errors and missing outputs require agreement. Khalid accepted the limited
+Claim-level denominators and treatment of undecidable claims, abstentions,
+errors and missing outputs must be recorded before any official score. Khalid accepted the limited
 13/7 split with disclosures, explicitly without authorizing execution or the
 full target. The runner's semantic evidence classification is human-reviewed;
 its automated checks prove consistency and freshness, not semantic completeness.
@@ -72,9 +81,9 @@ its automated checks prove consistency and freshness, not semantic completeness.
 | --- | --- |
 | Per-case retrieval capture | `retrieved_references: null` means unavailable, not an empty list. Anass accepts disclosure of the missing evidence; retrieval relevance and citation audit #46 cannot be completed from it. |
 | Effective runtime, model, index, embeddings, prompts, schema and settings | Anass accepts disclosure of missing evidence. Candidate pins do not establish serving identity, inference-time resources or repeatability; missing values and verification remain missing. |
-| Independent benchmark and claim review; scoring rules and adjudication | Official scoring and claim-level rates are not established; required reviewers and decisions remain pending. |
+| Independent benchmark and claim review; scoring rules and adjudication | Official scoring and claim-level rates are not established; reviewed results and adjudication do not yet exist. |
 | Multi-event representation and omitted essential fields | Seven cases cannot be scored in this partial run. Khalid accepts disclosure and exclusion for his limited scope only; full-target acceptance remains pending. |
-| Analyst-provided context and other omitted fields | Context is not sent and is not log evidence; it cannot establish model grounding. Acceptance of this representation and its effects on scoring remains pending. |
+| Analyst-provided context and other omitted fields | Context is not sent and is not log evidence; it cannot establish model grounding. Hamza reports team agreement to the disclosed limited run; effects on official scoring remain to be established. |
 | Operator, model-call budget and other required decisions | Anass's direction does not specify these. The operator and responsible reviewers must agree them; #64 and the runner contract retain their own requirements. |
 
 The runner records client HTTP observations, not proof the server processed a

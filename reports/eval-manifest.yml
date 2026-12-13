@@ -302,7 +302,7 @@
       "status": "candidate comparisons only; case behavior must be separately reviewed; official scoring approval pending"
     },
     "denominator_abstention_and_exclusions": "20 planned; 13 eligible; 7 blocked and excluded from scored outputs; claim, abstention, missing and error policies pending",
-    "policy_status": "Khalid and Aziz agree; Anass gave prior supporting input but final shared approval and independent review remain pending",
+    "policy_status": "Khalid, Aziz and Anass support legacy comparison; Hamza confirms necessary team agreements for the partial run; individual signatures not inferred",
     "proposals": [
       {
         "id": "legacy_case_by_case",
@@ -367,7 +367,7 @@
     }
   },
   "endpoint_candidate": {
-    "status": "integrated development adapter; Anass requests partial freeze and execution; project requirements and other decisions remain pending",
+    "status": "integrated development adapter; team agreement confirmed by Hamza; pre-dispatch technical and signed-receipt prerequisites remain unmet",
     "adapter_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/146",
     "reviewed_adapter_commit": "2d7d74b4f19c472186c88629e14448d3b0503aaf",
     "request": {
@@ -439,7 +439,7 @@
   "run": {
     "state": "no evaluated S5-01 run recorded",
     "command": "python scripts/run_benchmark.py --endpoint http://127.0.0.1:8000 --inputs-are-synthetic --confirm-live-endpoint --run-id s501-partial-20261213-01 --output-dir artifacts/evaluation --timeout 360",
-    "command_blocker": "Anass requests execution, but runner contract still marks endpoint runs development-only pending #134 and #64; operator, effective configuration, model-call budget and other required decisions remain unresolved",
+    "command_blocker": "before dispatch Khalid requires a signed receipt, exact verified runtime/asset identities and host approval; no usable local endpoint or expected model, MiniLM and active index found. No campaign attempted.",
     "storage": "artifacts/evaluation/s501-partial-20261213-01/ (candidate; must not already exist; no directory created)",
     "receipt": "Record exact code commit, clean/dirty state, manifest commit and exact byte SHA-256, configuration, runtime and asset fingerprints, timestamps, per-case raw output and hashes, retrievals, failures, and reviewer decisions. Do not store secrets.",
     "receipt_format": {
@@ -458,7 +458,7 @@
     }
   },
   "approvals": {
-    "legacy_policy": "Khalid and Aziz agree; prior Anass input linked; shared approval and independent review pending",
+    "legacy_policy": "Khalid and Aziz agree; Anass accepts; Hamza confirms necessary partial-run agreements; no individual signature inferred",
     "benchmark_second_review": "pending independent review",
     "generation_retrieval_and_multievent": "pending team agreement",
     "scoring_protocol": "pending evaluator and SecOps",
@@ -508,7 +508,7 @@
     }
   },
   "partial_preparation": {
-    "status": "Anass_requested_partial_freeze_and_execution_project_requirements_pending",
+    "status": "team_confirmed_partial_run_pre_dispatch_blocked",
     "runner_baseline_sha": "85f081ba8e5312ad15a48e24eded7a6c115d2ec0",
     "preexecution_receipt": "docs/evaluation/s5-01-partial-preexecution.md",
     "anass_instruction": {
@@ -524,6 +524,43 @@
       "independent_review": "benchmark, scoring and reviewers pending; no official score",
       "partial_population": "Khalid accepted limited 13/7 only; no 20-case acceptance",
       "analyst_context": "not submitted; observed log facts and analyst context must remain distinct; further agreement pending"
+    },
+    "hamza_team_confirmation": {
+      "author": "Hamza",
+      "source": "user statement relaying team discussion",
+      "statement": "The agreements necessary for the partial run have been given and the team asks Hamza to proceed.",
+      "limitations": "No individual signatures, GitHub comments or named approvals are inferred; technical evidence remains to be observed."
+    },
+    "khalid_budget": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7678525219",
+      "http_attempts_max": 13,
+      "attempts_per_eligible_case_max": 1,
+      "automatic_retries": 0,
+      "redirects": false,
+      "restart_or_replay": false,
+      "local_token_counts_per_request_max": 1,
+      "local_completions_per_request_max": 1,
+      "local_model_operations_max": 26,
+      "case_deadline_seconds": 360,
+      "nominal_deadline_seconds": 4680,
+      "error_policy": "retain each error and outcome and continue according to runner",
+      "dispatch_prerequisites": "signed receipt, exact runtime/asset identities, host approval, command/endpoint and remaining freeze checks; no remote fallback; any mismatch stops dispatch"
+    },
+    "preflight": {
+      "dispatch": "blocked before dispatch; no campaign started",
+      "local_operator": "Hamza; shell account hamza observed, execution operator not attested",
+      "host": "local WSL Ubuntu, 7.7 GiB memory observed; host suitability for this run not established",
+      "docker": "daemon accessible; no running containers; no application or llama.cpp image found in inspected local image list",
+      "endpoint": "no service on loopback ports 8000 or 8080 at inspection; actual endpoint unverified",
+      "assets": "expected WSL model and MiniLM paths absent; active index absent in audited checkout; no asset identities attested",
+      "signed_receipt": "not found or provided; team confirmation recorded without invented signature",
+      "runtime": "no running runtime, server/image/model settings unknown",
+      "calls": {
+        "http_attempts": 0,
+        "token_counts": 0,
+        "completions": 0
+      },
+      "mapping": "offline check: 20 planned, 13 eligible, 7 blocked"
     }
   }
 }
