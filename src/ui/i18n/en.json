@@ -49,7 +49,7 @@
   "rejected_input": "Input rejected.",
   "input_empty": "Enter or attach a JSON alert.",
   "input_too_large": "The input is {size} bytes. The limit is {limit} bytes.",
-  "input_invalid_json": "The alert contains malformed JSON.",
+  "input_invalid_json": "The alert contains malformed JSON (line {line}, column {column}).",
   "input_not_object": "The alert must be a JSON object.",
   "input_too_deep": "The JSON exceeds the limit of {limit} nesting levels, including the request wrapper.",
   "input_decoder_depth": "The JSON is too deeply nested to read safely.",
