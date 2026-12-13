@@ -61,7 +61,7 @@ $env:ANALYZE_TIMEOUT_SECONDS = "10"
 
 ### Lancer l'interface de chat Streamlit (How to run the UI)
 
-L'interface (`src/ui/app.py`) est un chat qui parle **uniquement** à l'API en HTTP : il faut donc démarrer l'API d'abord. Utiliser deux terminaux PowerShell, depuis la racine du dépôt :
+L'interface (`src/ui/app.py`) est un chat qui parle **uniquement** à l'API en HTTP : il faut donc démarrer l'API d'abord. Utiliser deux terminaux, depuis la racine du dépôt (environnement virtuel créé et dépendances installées comme dans « Lancer l'API » ci-dessus). Sous Windows (PowerShell) :
 
 ```powershell
 # Terminal 1 — l'API
@@ -77,6 +77,30 @@ streamlit run src/ui/app.py
 # Autre adresse d'API (optionnel) : $env:API_URL = "http://127.0.0.1:8000"
 ```
 
+Sous Linux / macOS (bash), mêmes commandes :
+
+```bash
+# Une seule fois : créer l'environnement virtuel et installer
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+pip install -e .
+
+# Terminal 1 — l'API
+source .venv/bin/activate
+export PIPELINE=fake
+export RETRIEVER=fake
+uvicorn api.main:app --reload
+
+# Terminal 2 — l'interface
+source .venv/bin/activate
+streamlit run src/ui/app.py
+# S'ouvre sur http://127.0.0.1:8501
+# Autre adresse d'API (optionnel) : export API_URL=http://127.0.0.1:8000
+```
+
+Le chemin pris en charge sur toutes les plateformes est Docker Compose (section suivante) : les commandes `docker compose` sont identiques sous Windows, Linux et macOS.
+
 Utilisation :
 
 1. Choisir une alerte → `POST /analyze` → le rapport s'affiche dans la réponse de l'assistant :
@@ -86,7 +110,7 @@ Utilisation :
 2. Poser ensuite des questions en texte libre (« Pourquoi T1059.001 ? », « Quelles preuves manquent ? », « Que faire ? ») → `POST /chat` sur le rapport courant.
 3. Après chaque réponse, 3 à 4 questions suggérées (adaptées au rapport et à la conversation, jamais une question déjà posée) peuvent être cliquées ; la zone de saisie reste toujours disponible. « Afficher à nouveau le rapport » apparaît quand le rapport est remonté d'au moins 3 messages.
    Une seule requête à la fois : pendant le traitement, la saisie et les boutons sont désactivés, et chaque message de l'analyste reçoit toujours une réponse ou une erreur claire.
-4. La barre latérale est l'historique de la session : « Nouveau triage » revient à la file d'alertes, et chaque alerte traitée peut être rouverte. Les paramètres (langue de l'interface, source, langue du rapport) sont dans « Paramètres ». Tout reste en mémoire (rien n'est écrit sur disque).
+4. La barre latérale est l'historique de la session : « Nouveau triage » revient à la file d'alertes, et chaque alerte traitée apparaît dans « Historique » sous forme de carte (ID, événement, hôte, verdict) ; un clic sur l'ID de la carte rouvre la conversation. Les réglages (langue de l'interface, source, langue du rapport) sont dans « Préférences », en bas de la barre latérale, avec « Détails techniques ». Le thème clair / sombre se change avec le bouton soleil / lune en haut de la barre latérale, à côté du bouton qui la replie (quand la barre est repliée, le même bouton apparaît à côté de celui qui la déplie). Tout reste en mémoire (rien n'est écrit sur disque).
 5. L'interface est affichée dans une seule langue à la fois (FR ou EN). La barre d'état en bas indique honnêtement ce qui est simulé : « Pipeline : simulé · Corpus ATT&CK : non chargé · Sigma : non chargé ».
 
 `.streamlit/config.toml` désactive l'envoi de statistiques d'usage à Streamlit, n'écoute que sur `127.0.0.1` (pas d'accès depuis le réseau) et limite les fichiers importés à 1 Mo.
