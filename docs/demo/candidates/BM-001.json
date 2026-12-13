@@ -1,0 +1,16 @@
+{
+  "source": "sysmon",
+  "language": "both",
+  "alert": {
+    "EventID": 1,
+    "Channel": "Microsoft-Windows-Sysmon/Operational",
+    "UtcTime": "2026-01-12 09:14:22.000",
+    "Computer": "WKS-1021",
+    "Image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "CommandLine": "powershell.exe -NoProfile -EncodedCommand <synthetic_b64>",
+    "User": "CORP\\j.doe",
+    "ParentImage": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE",
+    "IntegrityLevel": "Medium",
+    "Hashes": "SHA256=<synthetic>"
+  }
+}
