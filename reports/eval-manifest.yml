@@ -439,7 +439,7 @@
   "run": {
     "state": "no evaluated S5-01 run recorded",
     "command": "candidate only, on selected Linux PC: python scripts/run_benchmark.py --endpoint http://127.0.0.1:<PORT-TO-CONFIRM> --inputs-are-synthetic --confirm-live-endpoint --run-id s501-partial-20261213-01 --output-dir artifacts/evaluation --timeout 360",
-    "command_blocker": "selected Linux host/operator confirmed; before dispatch Khalid requires signed receipt, exact verified runtime/asset identities, host approval, endpoint and freeze checks; final server/runner/capture revisions not confirmed",
+    "command_blocker": "manual session explicitly excluded; final capture-enabled server/runner/capture combination and endpoint pending. Signed receipt and other required checks apply after the combination exists.",
     "storage": "artifacts/evaluation/s501-partial-20261213-01/ on selected Linux PC (candidate; confirm unique; no directory created)",
     "receipt": "Record exact code commit, clean/dirty state, manifest commit and exact byte SHA-256, configuration, runtime and asset fingerprints, timestamps, per-case raw output and hashes, retrievals, failures, and reviewer decisions. Do not store secrets.",
     "receipt_format": {
@@ -594,7 +594,7 @@
       "assets": {
         "qwen_expected_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
         "attack_expected_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
-        "minilm": "Abdelhak reports MiniLM ONNX hashes matching the private proposal; exact proposal hashes not accessible to this reviewer. Runbook development-host values are reference only, not independently linked to this host.",
+        "minilm": "Abdelhak reports model.onnx SHA-256 4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6; the other five files remain unidentified; no independent local verification.",
         "verification": "reported by Abdelhak; private evidence unavailable here; no independent local hashing or host test"
       },
       "private_evidence": {
@@ -614,13 +614,63 @@
         "host_swap_peak_gib": 3.243,
         "limits": "peaks include startup and a single bounded request; not sustained or worst-case; swap increase disclosed",
         "private_location": "artifacts/alt-resource-test-649bcbf-01/ on Abdelhak PC, not locally accessible",
-        "sha256sums_sha256": "eaa0a180e3f88042893126650ccf5b64c438b42c05a237d0a20d3bdc9bad9fd0"
+        "sha256sums_sha256": "eaa0a180e3f88042893126650ccf5b64c438b42c05a237d0a20d3bdc9bad9fd0",
+        "private_zip_sha256": "6c5f1f82300ec318ce040115c35abec7af5f274c56525238f3aecd784a4a9bbd",
+        "share_and_review_source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7681942464",
+        "private_share": "Abdelhak reports sending the ZIP privately to Khalid; this reviewer has not received or verified it.",
+        "host_suitability": "Abdelhak reports independent resource review supports retaining the host conditionally, with swap growth disclosed; not proof of sustained campaign suitability."
       },
       "final_server_revision": null,
       "final_runner_revision": null,
       "final_capture_revision": null,
       "effective_loopback_endpoint": null,
-      "pending": "Chaoui to confirm final server, runner and capture revisions and integration; Abdelhak to provide endpoint/port, exact asset digests and accessible evidence, review of resource test, host suitability and final signed receipt; repeat relevant attestation, asset/index checks, mapping and resource assessment if final combination differs from startup candidate."
+      "pending": "Chaoui to confirm final server, runner and capture combination; Abdelhak to provide remaining five MiniLM file identities, controlled evidence review and final effective configuration once chosen. Final receipt fields are preparatory until combination is available; do not request a signed final receipt before then.",
+      "manual_session": {
+        "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7681942464",
+        "status": "reported by Abdelhak; not independently inspected; explicitly excluded from benchmark",
+        "operator": "kadir",
+        "host": "Abdelhak Linux PC",
+        "api": "http://127.0.0.1:8000",
+        "ui": "http://127.0.0.1:8501",
+        "server_revision": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
+        "ui_mounted_from_dev": "ed192564429095ca7721d1002527ec83a79eb0ac",
+        "capture_enabled": false,
+        "benchmark_use": "forbidden by operator",
+        "local_server_image_id": "sha256:2077a80f3bd05621dc2895a9608625dad2ad6437f8f9eedcad65dfa07553dab7",
+        "qwen_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+        "minilm_model_onnx_sha256": "4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6",
+        "minilm_other_files": "not provided; one model.onnx digest does not identify all six files",
+        "attack_v20_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+        "index": "idx-17e1ba32b830ce09",
+        "index_manifest_sha256": "caf66bfce30117cee3bea11603b8724460815704d21d79e232a50d699cb9c377",
+        "sigma_revision": "f083329893e4f44869bf7d283c7aa001ad86a0cd",
+        "sigma_rule_count": 5,
+        "llama_registry_image": "ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280",
+        "configuration": {
+          "analysis_mode": "real",
+          "retriever": "dense",
+          "strategy": "compact-0.6.4",
+          "context_tokens": 8192,
+          "output_tokens": 1200,
+          "seed": 42,
+          "temperature": 0,
+          "provider_timeout_seconds": 300,
+          "analysis_timeout_seconds": 330
+        }
+      },
+      "integration_dependencies": {
+        "143": {
+          "head": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
+          "base": "dev",
+          "state": "open draft, reviewed code scope approved, not merged"
+        },
+        "162": {
+          "head": "4b72ac27c6084c784e548c3a858f0cc54e358340",
+          "base": "test/s6-10-final-e2e-verification",
+          "state": "open draft, Khalid approved operator correction only; earlier integration changes-requested review on prior head; not merged"
+        },
+        "final_combination": "pending Chaoui confirmation; do not equate manual session or stacked reviewed code with integrated capture-enabled campaign runtime"
+      }
     }
   }
 }

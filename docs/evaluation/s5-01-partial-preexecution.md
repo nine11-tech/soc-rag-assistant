@@ -11,10 +11,12 @@ been created. This 13-case candidate is distinct from #65's five-scenario run.
 | --- | --- |
 | Code identities | Startup candidate `649bcbf54c97be629f4b23ba85089feae1ca1a0d`, reported by Abdelhak. Runner previously checked at `220b3494a3bdb0df87f377728c97f8ca16cf90ea`; #146 merged in `c4d1fb46a1fb37a75810913538c5441132a71c12`. Final server, runner and capture revisions and dirty states remain to be confirmed by Chaoui and checked on the selected host. |
 | Benchmark baseline | `85f081ba8e5312ad15a48e24eded7a6c115d2ec0`; all 20 input/reference hashes are in the manifest. Gold-v1 LF-normalized SHA-256 `01538c5613e704639a8f45e1c70d145e5c35d01292a441f3abf42241f0e358b4`. |
-| Manifest identity | `reports/eval-manifest.yml`, exact-byte SHA-256 `5c571d5f1f9a20ad1e449007b4ab5d47ccc515a00bc13a0f1aad22d7723e916e`, Git blob `00b8c939f57f84c064a28a02d3eacaef52546e7f`. Record the containing Git commit separately. A changed byte requires a new receipt. |
-| Model/provider candidate | llama.cpp; Qwen Q4_K_M expected SHA-256 `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597`. Abdelhak reports Qwen/MiniLM hashes matching his private proposal; exact MiniLM proposal values are not available here. No asset was hashed by this reviewer. |
+| Manifest identity | `reports/eval-manifest.yml`, exact-byte SHA-256 `1b81ab34ad7764ea1a66f96b378166cbb217bbb8cd09b95b71c49e86faa30ca7`, Git blob `447d59e6e750d152e4da9ec3e207efa3001a2f11`. Record the containing Git commit separately. A changed byte requires a new receipt. |
+| Reported manual assets | Qwen SHA-256 `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597`; MiniLM `model.onnx` SHA-256 `4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6`. The other five MiniLM files remain unidentified. These are reported identities, not independent verification or a final runtime. |
 | Reported startup | real/dense, compact-0.6.4, context 8192, output 1200, temperature 0, seed 42, provider timeout 300 s, analysis timeout 330 s. These are startup reports, not attestation of the final run. Local image ID `sha256:2077a80f3bd05621dc2895a9608625dad2ad6437f8f9eedcad65dfa07553dab7` is not a registry digest. |
-| Corpus/index | ATT&CK v20.0 expected SHA-256 `2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278`; Sigma revision `f083329893e4f44869bf7d283c7aa001ad86a0cd`. Abdelhak reports index `idx-17e1ba32b830ce09`, 2,035 vectors, 16/16 smoke queries and manifest SHA-256 `caf66bfce30117cee3bea11603b8724460815704d21d79e232a50d699cb9c377`; its bytes were not verified here. |
+| Corpus/index | ATT&CK v20.0 SHA-256 `2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278`; Sigma five rules at revision `f083329893e4f44869bf7d283c7aa001ad86a0cd`. Abdelhak reports index `idx-17e1ba32b830ce09`, 2,035 vectors, 16/16 smoke queries and manifest SHA-256 `caf66bfce30117cee3bea11603b8724460815704d21d79e232a50d699cb9c377`; its bytes were not verified here. |
+| Reported manual endpoints | API `http://127.0.0.1:8000`, UI `http://127.0.0.1:8501`, server `649bcbf`, UI mounted from `ed192564429095ca7721d1002527ec83a79eb0ac`, capture disabled. Abdelhak explicitly forbids benchmark dispatch to this manual session. These are not final campaign endpoints. |
+| Reported llama.cpp pin | `ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280` is a registry digest; the application image ID in the startup row is local. Neither was inspected here. |
 | Operator and agreement | Team-selected host: Abdelhak Linux PC; operator `kadir`, runner on that PC. Hamza confirms the necessary team agreements and request to proceed. No signed final receipt was supplied; selection is not dispatch authorization. |
 | Destination | `artifacts/evaluation/s501-partial-20261213-01/`, local restricted-access candidate. Confirm it does not exist and reserve a fresh ID if it does. The runner creates it; do not pre-create it. |
 | Deadlines and retries | Candidate 360 seconds total per HTTP operation, including connect, headers and body. Server candidate timeouts are 300 seconds provider and 330 seconds analysis, unverified on host. One attempt per eligible case; no runner retry or redirect. Upper bound from 13 HTTP timeouts is 4,680 seconds plus overhead; not a whole-campaign deadline. |
@@ -34,8 +36,12 @@ eligible cases remain unattempted. On the selected host Abdelhak reports an
 isolated startup with no published port and no analysis/generation call; later
 he reports a separate one-request resource test, not a #42 campaign. See
 [the procedure](s5-01-freeze.md) for source, limits and inaccessible private
-evidence. His reported sample peaks do not establish sustained or worst-case
-inference. Final resource review and receipt remain pending.
+evidence. Abdelhak reports privately sending Khalid the resource ZIP (SHA-256
+`6c5f1f82300ec318ce040115c35abec7af5f274c56525238f3aecd784a4a9bbd`;
+SHA256SUMS SHA-256 `eaa0a180e3f88042893126650ccf5b64c438b42c05a237d0a20d3bdc9bad9fd0`).
+This reviewer did not receive or verify it. He reports a conditional host
+resource review with swap growth disclosed. Sample peaks do not establish
+sustained or worst-case inference. Final combination and receipt remain pending.
 
 Candidate command, **for review only**; do not execute while prerequisites are
 unresolved. It invokes the runner's development endpoint mode, which explicitly
@@ -46,7 +52,8 @@ python scripts/run_benchmark.py --endpoint http://127.0.0.1:<PORT-TO-CONFIRM> --
 ```
 
 Before any future execution, confirm the selected operator's endpoint and runnable
-configuration, manifest revision and the signed receipt and host decision
+configuration and manifest revision. Prepare the receipt fields now; after the
+final combination exists, complete its signed receipt and host decision as
 required by Khalid. Record effective identities and values; Anass accepts
 disclosing missing runtime/retrieval evidence, not labeling them verified.
 The development runner says evaluated runs await #134 and #64 and lacks runtime

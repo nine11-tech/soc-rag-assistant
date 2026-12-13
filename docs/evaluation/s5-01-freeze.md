@@ -74,15 +74,43 @@ A [later, separate resource test](https://github.com/nine11-tech/soc-rag-assista
 reports one completed synthetic request with 33 samples and no reported OOM.
 Its measured peaks include startup, and swap rose from 3.100 to 3.243 GiB;
 this is neither a sustained/worst-case measurement nor a #42 campaign. Its
-private bundle and hash have not been independently verified here. Review of
-that test, suitability for the final combination and the signed receipt remain
-pending. No test was run in this update.
+private bundle and hash have not been independently verified here. Abdelhak
+reports that an independent resource review supports retaining the host
+conditionally, with swap growth disclosed; suitability for the final combination
+remains to be established. [Abdelhak reports](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7681942464)
+that the ZIP was sent privately to Khalid (ZIP SHA-256
+`6c5f1f82300ec318ce040115c35abec7af5f274c56525238f3aecd784a4a9bbd`;
+SHA256SUMS SHA-256 `eaa0a180e3f88042893126650ccf5b64c438b42c05a237d0a20d3bdc9bad9fd0`).
+This reviewer did not receive or verify the bundle. No test was run in this update.
+
+### Manual session: excluded from the benchmark
+
+Abdelhak reports a manual-test API on `http://127.0.0.1:8000` and UI on
+`http://127.0.0.1:8501`, on his selected Linux PC under `kadir`. The server is
+`649bcbf`, the UI is mounted from dev `ed192564429095ca7721d1002527ec83a79eb0ac`,
+and capture is disabled. **Do not dispatch the benchmark to this session.**
+Its real/dense, compact-0.6.4 settings and reported asset identities are in the
+manifest and receipt. The reported MiniLM `model.onnx` digest identifies that
+file alone, not the other five files. None of these values was independently
+measured here or establishes the final capture-enabled runtime.
+
+[#143](https://github.com/nine11-tech/soc-rag-assistant/pull/143) remains open
+and Draft at `649bcbf`, based on `dev`: its scoped code approvals are not a
+merge. [#162](https://github.com/nine11-tech/soc-rag-assistant/pull/162) remains
+open and Draft at `4b72ac27c6084c784e548c3a858f0cc54e358340`, based on #143's
+`test/s6-10-final-e2e-verification` branch. Khalid approved the operator
+correction on that head; Chaoui's changes-requested review refers to the prior
+head and has not been superseded by a later review. Neither PR is merged into
+`dev`. Neither reviewed code nor the manual session establishes the final
+server/runner/capture combination.
 
 Chaoui must confirm the final server and runner/capture revisions; `649bcbf` is
-only the startup candidate. Abdelhak must provide the selected host's actual
-loopback endpoint/port, exact asset hashes and accessible evidence. If the final
-combination differs, repeat identity, image, assets/index, mapping, settings,
-capture and resource checks as applicable and reconcile the final receipt.
+only the startup/manual candidate. Abdelhak must provide the final campaign
+endpoint, remaining MiniLM identities and accessible evidence. Once that final
+combination exists, complete the receipt fields and applicable approvals; do not
+request a signed final receipt before it exists. If the final combination
+differs, repeat identity, image, assets/index, mapping, settings, capture and
+resource checks as applicable and reconcile the final receipt.
 
 ## Runner and population
 
