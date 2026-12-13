@@ -1016,6 +1016,16 @@ _LIGHT_CARDS = f"""
 [class*="st-key-mitre-"] a {{
     background: {P["surface"]};
 }}
+/* Sidebar collapse / expand chevrons: Streamlit colours the icon span from
+   the dark config theme (near-white), unreadable on the light page. */
+:is([data-testid="stSidebarCollapseButton"] button, [data-testid="stExpandSidebarButton"])
+    [data-testid="stIconMaterial"] {{
+    color: {P["muted"]} !important;
+}}
+:is([data-testid="stSidebarCollapseButton"] button, [data-testid="stExpandSidebarButton"]):hover
+    [data-testid="stIconMaterial"] {{
+    color: {P["accent_text"]} !important;
+}}
 [data-testid="stExpander"] details[open] > summary {{
     border-bottom: 1px solid {P["border"]};
 }}
