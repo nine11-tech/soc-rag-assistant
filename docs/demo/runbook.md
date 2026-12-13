@@ -120,7 +120,7 @@ demo_compose down
 
 ## French walkthrough
 
-1. Open a fresh browser session. In **Paramètres**, select **Français** under **Langue**, source `sysmon`, and **FR** under **Langue du rapport**. The queue shows alert facts and status before triage.
+1. Open a fresh browser session. In **Préférences** (bottom of the sidebar), select **Français** under **Langue**, source `sysmon`, and **FR** under **Langue du rapport**. The queue shows alert facts and status before triage.
 2. In **File d'alertes**, triage the Sysmon 1 row for `WS-LAB-042.lab.local` ([suspicious sample](../../data/samples/sysmon_suspicious_powershell.json)). Show **À INVESTIGUER**, Word launching PowerShell, and candidate `T1059.001` at medium confidence. Point to the observed facts and analyst review requirement. Keep the effects of the encoded argument unresolved. Show that **Impact potentiel** is stated as an unconfirmed hypothesis and that recommendation 1 requires static, text-only decoding without executing the payload (R1-F3, fixed in #126).
 3. Select **Nouveau triage**, attach [sysmon_benign_admin.json](../../data/samples/sysmon_benign_admin.json) in the chat box, and submit. Show **PROBABLEMENT LÉGITIME** and explain that the scheduled administration script and account still need verification.
 4. Select **Nouveau triage**, then paste and submit the [network JSON sample](../../data/samples/sysmon_network_unknown.json). Show **PREUVES INSUFFISANTES**, the French abstention reason, and empty hypotheses and sources. The network event remains visible in observed facts.
@@ -129,14 +129,14 @@ demo_compose down
 
 ## English walkthrough
 
-1. Open a fresh browser session. In **Settings**, select **English** under **Language**, source `sysmon`, and **EN** under **Report language**. Confirm English labels and a fresh **Alert queue**.
+1. Open a fresh browser session. In **Préférences** (bottom of the sidebar; shown as **Preferences** once the interface is in English), select **English** under **Langue**, source `sysmon`, and **EN** under **Report language**. Confirm English labels and a fresh **Alert queue**.
 2. Triage the Sysmon 1 row for `WS-LAB-042.lab.local`. Show **NEEDS INVESTIGATION**, the Word → PowerShell observation, and candidate `T1059.001` at medium confidence. Show the analyst review requirement. Show that **Potential impact** is stated as an unconfirmed hypothesis and that recommendation 1 requires static, text-only decoding without executing the payload (R1-F3, fixed in #126).
 3. Select **New triage**, attach `sysmon_benign_admin.json`, and submit. Show **PROBABLY LEGITIMATE** and identify what would confirm the expected administration activity.
 4. Select **New triage**, paste `sysmon_network_unknown.json`, and submit. Show **INSUFFICIENT EVIDENCE**, the English abstention reason, observed network facts, and empty hypotheses and sources.
 5. Reopen the PowerShell report from history. Ask **“What evidence is missing?”**. Compare the meaning and cited sources with the French walkthrough.
 6. Paste `{"EventID":` and submit. Show **Invalid JSON**, then repeat the follow-up to confirm recovery.
 
-Use the contents of the sample file for pasting. The UI accepts the full sample envelope or its inner `alert` object and uses the source and report language selected in Settings. The interface language controls labels. Reports and answers retain the language selected when submitted. Use separate sessions for the two walkthroughs. The report language option **FR + EN** displays both variants. Stable facts, technique IDs, confidence, abstention and source IDs should agree across languages. Timestamps and report IDs may differ.
+Use the contents of the sample file for pasting. The UI accepts the full sample envelope or its inner `alert` object and uses the source and report language selected in Preferences. The interface language controls labels. Reports and answers retain the language selected when submitted. Use separate sessions for the two walkthroughs. The report language option **FR + EN** displays both variants. Stable facts, technique IDs, confidence, abstention and source IDs should agree across languages. Timestamps and report IDs may differ.
 
 ## Controlled errors
 
