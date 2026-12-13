@@ -10,9 +10,10 @@ are in [the saved results](../docs/evaluation/s4-02-prompt-results.json); the
 later prompt 0.4.3 artifacts are linked below. Findings are transcribed from
 the [SOC wording review](../docs/quality/soc-report-rubric.md), not a new
 complete per-case rubric assessment of both runs. Historical outputs remain
-unchanged.
+unchanged. No independent paired review or SOC acceptance of these two runs
+has been completed.
 
-## Before/reviewed-after comparison
+## Original findings and saved Run-04 output status
 
 The “before” column is the original saved prompt-0.3.3 output. The “after”
 column distinguishes saved reviewed output from corrective guidance; guidance
