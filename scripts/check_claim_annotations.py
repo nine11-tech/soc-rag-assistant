@@ -17,7 +17,8 @@ MITRE IDs are checked against the frozen ATT&CK STIX bundle given with --attack-
 SHA-256 must equal PINNED_ATTACK_SHA256 (no command-line override); the digest is printed so it
 can be recorded against the frozen run manifest. Without the bundle, corpus checks are
 reported as pending and --final fails. --final also needs the case outcome file (--outcomes),
-where failed or missing outputs are declared instead of being given invented claims.
+where abstained, failed or missing outputs are declared instead of being given invented
+claims.
 
 The checker cannot prove that every claim of a report was extracted, nor that the two reviewers
 worked independently: those stay review-process duties.
@@ -41,18 +42,26 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pydantic import ValidationError
+
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from api.schemas import IncidentReport  # noqa: E402  (report contract v0.2)
+
 DEFAULT_FILE = Path("reports/claim-annotations.csv")
 DEFAULT_GOLD = Path("data/benchmark/gold-v1.jsonl")
 DEFAULT_MANIFEST = Path("data/benchmark/manifest.csv")
 RUNS_DIR = "reports/evaluation-runs"
 DEFAULT_RECEIPT = "SHA256SUMS"
+DEFAULT_REPORT_NAME = "report.json"
 DEFAULT_OUTCOMES = Path("reports/claim-annotation-cases.csv")
 HASH_MODES = ("lf", "exact")
 # SHA-256 of the pinned ATT&CK Enterprise v20.0 STIX bundle (data/sources/mitre_attack/v20.0).
 PINNED_ATTACK_SHA256 = "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278"
 OUTCOME_COLUMNS = ["run_id", "case_id", "outcome", "output_path", "note"]
-OUTCOMES = ("annotated", "failed", "missing")
+OUTCOMES = ("annotated", "abstained", "failed", "missing")
 
 COLUMNS = [
     "run_id",
@@ -393,6 +402,7 @@ class Context:
     manifest: dict[str, dict[str, str]]
     input_hash: str = "lf"
     receipt_name: str = DEFAULT_RECEIPT
+    report_name: str = DEFAULT_REPORT_NAME
     corpus: Corpus | None = None
     _json: dict[Path, object] = field(default_factory=dict)
     _receipts: dict[str, dict[str, str] | None] = field(default_factory=dict)
@@ -546,12 +556,50 @@ def check_row(row: dict[str, str], line: int, ctx: Context, report: Report) -> N
     check_review(row, line, report)
 
 
+def check_abstention(
+    item: dict[str, str], where: str, run_id: str, ctx: Context, report: Report
+) -> None:
+    """An abstained case produced a report with no claim to annotate. Its output_path must be
+    the canonical report of the case in the run (<run>/<case_id>/<report name>, set with
+    --report-name), not another artifact of the case folder. The report's exact bytes must be
+    listed with the same digest in the run receipt. It must validate strictly as an
+    IncidentReport (contract v0.2) and be a report-level abstention: abstained is true, an
+    abstention_reason is given and there is no hypothesis."""
+    prefix = f"{RUNS_DIR}/{run_id}/"
+    expected = f"{prefix}{item['case_id']}/{ctx.report_name}"
+    target = ctx.path(expected) if item["output_path"] == expected else None
+    if target is None:
+        report.errors.append(f"{where}: an abstained case needs output_path {expected}")
+        return
+    inner = expected[len(prefix) :]
+    receipt = ctx.receipt(run_id)
+    if receipt is None or receipt.get(inner) != file_sha256(target, "exact"):
+        report.errors.append(
+            f"{where}: {inner} is not listed with its exact digest in the run receipt"
+        )
+        return
+    try:
+        incident = IncidentReport.model_validate_json(target.read_bytes(), strict=True)
+    except (OSError, ValidationError) as error:
+        report.errors.append(
+            f"{where}: {inner} is not a valid IncidentReport ({error.__class__.__name__})"
+        )
+        return
+    if not incident.abstained or incident.abstention_reason is None or incident.hypotheses:
+        report.errors.append(
+            f"{where}: {inner} is not a report-level abstention (abstained must be true, "
+            "with an abstention_reason and no hypothesis)"
+        )
+
+
 def check_outcomes(
     outcomes: list[dict[str, str]], run_id: str, ctx: Context, report: Report
 ) -> None:
-    """Each of the 20 cases is declared once: annotated (it has claims), failed (no usable
-    output; output_path points to the run's record of the failure) or missing (no output at
-    all; note says why). Failed and missing cases must have no claim: none is invented."""
+    """Each of the 20 cases is declared once: annotated (it has claims), abstained (its report
+    has no claim to annotate, for example a report-level abstention; output_path is that
+    report, listed in the run receipt), failed (no usable output; output_path points to the
+    run's record of the failure) or missing (no output at all; note says why). Only annotated
+    cases have claims: none is invented."""
     seen: Counter[str] = Counter()
     for line, raw in enumerate(outcomes, start=2):
         item = {name: (raw.get(name) or "").strip() for name in OUTCOME_COLUMNS}
@@ -576,6 +624,8 @@ def check_outcomes(
                 report.errors.append(f"{where}: a failed case needs output_path in the run")
         if outcome == "missing" and not item["note"]:
             report.errors.append(f"{where}: a missing case needs a note")
+        if outcome == "abstained":
+            check_abstention(item, where, run_id, ctx, report)
     for case in ALL_CASES:
         if seen[case] != 1:
             report.errors.append(f"outcomes: {case} must be declared exactly once")
@@ -639,6 +689,11 @@ def main(argv: list[str] | None = None) -> int:
         help="benchmark input files: lf = CRLF -> LF before hashing (default), exact = raw bytes",
     )
     parser.add_argument("--receipt", default=DEFAULT_RECEIPT, help="run receipt file name")
+    parser.add_argument(
+        "--report-name",
+        default=DEFAULT_REPORT_NAME,
+        help="report file name in each case folder of the run (abstained cases)",
+    )
     parser.add_argument("--attack-stix", type=Path, help="frozen ATT&CK Enterprise STIX bundle")
     parser.add_argument("--outcomes", type=Path, default=DEFAULT_OUTCOMES)
     parser.add_argument(
@@ -663,6 +718,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest=load_manifest(root / args.manifest),
         input_hash=args.input_hash,
         receipt_name=args.receipt,
+        report_name=args.report_name,
         corpus=corpus,
     )
     outcomes_file = root / args.outcomes
