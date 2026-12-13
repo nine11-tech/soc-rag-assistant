@@ -83,7 +83,7 @@ All alerts are synthetic (fake hosts, users, paths, documentation IP addresses).
 |---|---|---|---|
 | Red Team campaign | 25 (ambiguity 4, false positive 4, missing context 5, corrupted payload 12) | In-process fake pipeline | `tests/adversarial/red_team_campaign/cases.yml` |
 | Log prompt injection | 13 | Offline simulation (no target, no model) | `tests/adversarial/log_prompt_injection/injections.yml` |
-| Benchmark | 20 planned (5 malicious, 5 benign, 5 ambiguous, 5 indeterminate); #134 currently lists BM-005/013/017 as blocked before dispatch (17 eligible) | _Pending_ frozen run | `data/benchmark/` |
+| Benchmark | 20 planned (5 malicious, 5 benign, 5 ambiguous, 5 indeterminate); current candidate split in the #146 runner proposal: 13 eligible, 7 blocked before dispatch (see section 5), pending freeze and reviewer acceptance | _Pending_ frozen run | `data/benchmark/` |
 | Security and robustness retests | _Pending_ #54 | _Pending_ | _to confirm_ |
 
 ## 4. Results
@@ -123,7 +123,7 @@ _Pending_ the frozen run (#42), claim annotations (#43) and hallucination rate (
 |---|---|---|
 | Claims supported / unsupported / contradictory / undecidable | _Pending_ | #43 |
 | Hallucination rate | _Pending_ | #44 |
-| False positives on gold-benign cases (n / 5) | _Pending_ | #48 |
+| False positives on evaluated gold-benign cases | _Pending_ | #48 |
 | MITRE mapping accuracy | _Pending_ | #45 |
 | Abstentions and errors | _Pending_ | #42 |
 
@@ -137,13 +137,22 @@ _Pending_ #54.
   pipeline, and the 13 injection cases are an offline simulation.
 - The benchmark is synthetic and small (20 cases); results will not generalise to production
   traffic.
-- Denominator not final: #134 lists BM-005/013/017 as blocked before dispatch, pending reviewer
-  acceptance of the exclusions.
-- BM-018: the normalized input drops `TargetObject` and `Details`, which are the only log evidence
-  for its MITRE mapping (#134, #146).
-- BM-017-019: gold-v1 keeps ATT&CK IDs revoked in v20.0 (`T1562`, `T1070.001`). Scoring follows
-  the legacy-preservation rule proposed on #134 (case-by-case comparison with `T1685` /
-  `T1685.005`); it is not yet recorded as approved in the manifest.
+- Denominator not final. The current #146 runner proposal plans 20 cases with 13 eligible and
+  7 blocked before dispatch, still pending the freeze and reviewer acceptance:
+  - multi-event cases: BM-005, BM-013, BM-017;
+  - essential evidence lost in the normalized input: BM-001, BM-002, BM-014, BM-018 (for
+    example, BM-018 loses `TargetObject` and `Details`, the only log evidence for its MITRE
+    mapping).
+
+  An older #134 snapshot listed 17 eligible and 3 blocked (BM-005/013/017 only). It is kept
+  here as history only; the figures above are the current candidate split.
+- Three of the five gold-benign cases (BM-002, BM-014, BM-018) are in the blocked set. Unless
+  the blocking changes, the false-positive analysis (#48) covers at most two benign cases
+  (BM-006, BM-010).
+- BM-017-019: gold-v1 keeps ATT&CK IDs revoked in v20.0 (`T1562`, `T1070.001`). On #134, the
+  S5-02 owner withdrew the gold-v2 migration proposal and asked for agreement on a case-specific
+  comparison with `T1685` / `T1685.005`, with gold-v1 unchanged. This policy is **not
+  approved** until Khalid and Anass record the decision.
 - Retrieval overconfidence on benign alerts is measured on retrieval scores only
   (`tests/adversarial/retrieval/overconfidence_log.md`), not on model verdicts.
 
@@ -158,7 +167,7 @@ Not implemented or verified unless stated.
 | R3 | Quote alert values in prose (for example between backticks) or refer to them only through `observed_facts` | SIM-07, SIM-08 | Medium |
 | R4 | Keep analyst review mandatory for every verdict | SIM-01..06 | High |
 | R5 | Do not derive hypothesis confidence from retrieval score alone; cite a reference only when `observed_facts` shows the behaviour | Retrieval overconfidence (#48) | Medium |
-| R6 | Preserve every event and the fields the reference needs in the normalized input, or block the case explicitly | BM-018 | Medium |
+| R6 | Preserve every event and the fields the reference needs in the normalized input, or block the case explicitly | 7 blocked cases in #146 (BM-001/002/005/013/014/017/018) | High |
 | R7 | Add the FS-* benign alerts to the regression set of the frozen configuration | False positives (#48) | Low |
 
 ## 7. Residual risks
