@@ -42,7 +42,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pydantic import ValidationError
+
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from api.schemas import IncidentReport  # noqa: E402  (report contract v0.2)
+
 DEFAULT_FILE = Path("reports/claim-annotations.csv")
 DEFAULT_GOLD = Path("data/benchmark/gold-v1.jsonl")
 DEFAULT_MANIFEST = Path("data/benchmark/manifest.csv")
@@ -555,7 +562,9 @@ def check_abstention(
     """An abstained case produced a report with no claim to annotate. Its output_path must be
     the canonical report of the case in the run (<run>/<case_id>/<report name>, set with
     --report-name), not another artifact of the case folder. The report's exact bytes must be
-    listed with the same digest in the run receipt, and it must be a readable JSON object."""
+    listed with the same digest in the run receipt. It must validate strictly as an
+    IncidentReport (contract v0.2) and be a report-level abstention: abstained is true, an
+    abstention_reason is given and there is no hypothesis."""
     prefix = f"{RUNS_DIR}/{run_id}/"
     expected = f"{prefix}{item['case_id']}/{ctx.report_name}"
     target = ctx.path(expected) if item["output_path"] == expected else None
@@ -569,9 +578,18 @@ def check_abstention(
             f"{where}: {inner} is not listed with its exact digest in the run receipt"
         )
         return
-    document = ctx.json(target)
-    if isinstance(document, PointerError) or not isinstance(document, dict):
-        report.errors.append(f"{where}: {inner} is not a readable JSON report")
+    try:
+        incident = IncidentReport.model_validate_json(target.read_bytes(), strict=True)
+    except (OSError, ValidationError) as error:
+        report.errors.append(
+            f"{where}: {inner} is not a valid IncidentReport ({error.__class__.__name__})"
+        )
+        return
+    if not incident.abstained or incident.abstention_reason is None or incident.hypotheses:
+        report.errors.append(
+            f"{where}: {inner} is not a report-level abstention (abstained must be true, "
+            "with an abstention_reason and no hypothesis)"
+        )
 
 
 def check_outcomes(
