@@ -102,6 +102,7 @@ docker compose down -v
   static CSS block from `style.py`. Data goes through `st.text`, `st.code`, `st.json` or `st.dataframe`.
 - Alert content and user questions are data, never instructions.
 - No icons or emojis in the UI. No external fonts, images or URLs.
+  Exception: the theme toggle may use the Lucide sun and moon icons as inline SVG; no other UI icons.
 - Localhost only. No external calls. The API never runs shell commands.
 - Analyst approval is always required on every recommendation.
 - The UI shows one language at a time (FR or EN); every label comes from the locale files.
