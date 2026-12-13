@@ -17,8 +17,25 @@ Real-mode analysis uses dense retrieval and one local llama.cpp inference slot.
   Docker, the API, MiniLM, and Streamlit. The LLM has no additional swap
   allowance. Keep space for the model, images, and two copies of the selected
   Chroma index. Free host loopback ports 8000 and 8501 before starting.
-- Provision the verified canonical corpus and its active index through the
-  [knowledge-base workflow](update-knowledge.md). The checkout must contain
+- Provide a Python 3.12 environment on the host for the provisioning steps
+  that run outside Docker: `scripts/fetch_sources.py`, the index build, and
+  the Hugging Face `hf` CLI used for the model download. From the checkout
+  root:
+
+  ```bash
+  python3.12 -m venv .venv
+  . .venv/bin/activate
+  pip install -r requirements.txt -r requirements-dev.txt
+  pip install -e .
+  ```
+
+  `requirements-dev.txt` applies `constraints.txt`, which pins
+  `huggingface_hub`, the package that provides `hf`.
+- Provision the verified canonical corpus and its active index. On a fresh
+  clone, `data/index/ACTIVE.json` does not exist yet: run the
+  [initial index build](../../data/README.md#construire-lindex-local-clone-neuf).
+  Use the [knowledge-base update workflow](update-knowledge.md) only for later
+  changes to an existing active index. The checkout must contain
   `data/sources`, `data/normalized`, `data/chunks` and `data/index`.
   The current reference build uses ATT&CK Enterprise 20.0, Sigma revision
   `f083329893e4f44869bf7d283c7aa001ad86a0cd`, and 2,035 vectors of
@@ -30,8 +47,33 @@ Real-mode analysis uses dense retrieval and one local llama.cpp inference slot.
   `$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2`.
   It must contain the extracted `onnx` directory with `model.onnx`,
   `config.json`, `special_tokens_map.json`, `tokenizer_config.json`,
-  `tokenizer.json` and `vocab.txt`. The loader warms up locally. Provision
-  the cache using the existing [indexing workflow](update-knowledge.md).
+  `tokenizer.json` and `vocab.txt`. The loader warms up locally. The initial
+  index build downloads MiniLM through ChromaDB to its default cache,
+  `$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2`, not to the path above.
+  After the build, copy the extracted `onnx` directory (the archive is not
+  needed):
+
+  ```bash
+  mkdir -p "$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2"
+  cp -R "$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx" \
+    "$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2/"
+  ```
+
+  The deployment does not pin these files. For reference, the SHA-256 values
+  observed on the development host on 2026-12-13 were as follows. Reference
+  only. The authoritative values are the ones recorded in the #64/#134 freeze
+  receipt.
+
+  | File | Observed SHA-256 |
+  | --- | --- |
+  | `onnx/config.json` | `b567c7d5a55b636c95186aaf993f9a8920842b7e05a9e703e68b23cab2c3a670` |
+  | `onnx/model.onnx` | `4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6` |
+  | `onnx/special_tokens_map.json` | `b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3` |
+  | `onnx/tokenizer_config.json` | `7702051bbc4953b94d47fa1d61b42ed4cbb3c71b501a8dd7183a823f8bea1f20` |
+  | `onnx/tokenizer.json` | `da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0` |
+  | `onnx/vocab.txt` | `07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3` |
+
+  Compare with `sha256sum "$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2/onnx/"*`.
 - Provision `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` at
   `$HOME/.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf`
   using the [pinned provider assets](../generation/provider.md). Its SHA-256
