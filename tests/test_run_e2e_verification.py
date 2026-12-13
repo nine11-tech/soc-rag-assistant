@@ -2,12 +2,18 @@
 
 import hashlib
 import json
+import os
+import subprocess
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
+from api.pipeline import FakePipeline
+from api.schemas import RealPipelineVersion
+from generation.report import DETERMINISTIC_MODEL
 from observability import e2e_capture
 from scripts import run_e2e_verification as runner
 
@@ -20,7 +26,7 @@ def test_capture_requires_local_arm_and_can_only_be_claimed_once(
     with e2e_capture.capture(key):
         assert e2e_capture.current.get() is None
     directory = tmp_path / f"soc-e2e-{key}"
-    directory.mkdir()
+    directory.mkdir(mode=0o700)
     (directory / "armed").touch()
     with e2e_capture.capture(key), e2e_capture.measure("embedding"):
         assert e2e_capture.current.get() is not None
@@ -30,6 +36,29 @@ def test_capture_requires_local_arm_and_can_only_be_claimed_once(
     assert "generation" not in evidence["timings"]
     with e2e_capture.capture(key):
         assert e2e_capture.current.get() is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Capture directories are guarded by POSIX permissions")
+def test_capture_rejects_symlinked_or_shared_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(e2e_capture, "ROOT", tmp_path)
+    key = "b" * 32
+    target = tmp_path / "target"
+    target.mkdir(mode=0o700)
+    (target / "armed").touch()
+    directory = tmp_path / f"soc-e2e-{key}"
+    directory.symlink_to(target, target_is_directory=True)
+    with e2e_capture.capture(key):
+        assert e2e_capture.current.get() is None
+    assert (target / "armed").exists()
+
+    target.chmod(0o755)
+    directory.unlink()
+    target.rename(directory)
+    with e2e_capture.capture(key):
+        assert e2e_capture.current.get() is None
+    assert (directory / "armed").exists()
 
 
 def test_render_partial_evidence_preserves_review_notes(tmp_path: Path) -> None:
@@ -45,6 +74,84 @@ def test_render_partial_evidence_preserves_review_notes(tmp_path: Path) -> None:
     assert "SecOps FR/EN review and #65 remain pending" in rendered
 
 
+VERSION = RealPipelineVersion(
+    model_alias="test-model",
+    prompt_version=runner.EXPECTED_PROMPT,
+    corpus_version="20.0",
+    index_version="idx-approved",
+    index_status="active_full",
+    retrieval_backend="dense",
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "outcome"),
+    [
+        ("deterministic", "abstained"),
+        ("model-generated", "rejected"),
+        ("generation-attempted", "rejected"),
+        ("token-count-attempted", "rejected"),
+        ("missing-generation-flag", "rejected"),
+        ("non-200", "rejected"),
+        ("timeout", "rejected"),
+        ("missing-trace", "rejected"),
+    ],
+)
+def test_control_response_acceptance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, outcome: str
+) -> None:
+    alert = {"Image": "schtasks.exe"}
+    body = json.dumps({"source": "sysmon", "language": "both", "alert": alert}).encode()
+    report = FakePipeline().analyze(alert, "both")
+    model = VERSION.model_alias if case == "model-generated" else DETERMINISTIC_MODEL
+    report.pipeline_version = report.pipeline_version.model_copy(
+        update={
+            "model": model,
+            "prompt_version": VERSION.prompt_version,
+            "corpus_version": VERSION.corpus_version,
+        }
+    )
+    trace: dict[str, Any] = {
+        "gate": {"sufficient": False},
+        "retrieval": [],
+        "timings": {"embedding": 0.1, "retrieval": 0.1, "validation": 0.1},
+        "generation_attempted": case == "generation-attempted",
+        "token_count_attempted": case == "token-count-attempted",
+        "model_response_complete": case == "model-generated",
+    }
+    if case == "missing-generation-flag":
+        trace.pop("generation_attempted")
+
+    def command(*args: str) -> str:
+        if "cat" not in args:
+            return ""
+        if case == "missing-trace":
+            raise subprocess.CalledProcessError(1, args)
+        return json.dumps(trace)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST" and request.url.path == "/analyze"
+        assert request.content == body and e2e_capture.HEADER in request.headers
+        if case == "timeout":
+            raise httpx.ReadTimeout("synthetic timeout", request=request)
+        if case == "non-200":
+            return httpx.Response(503, stream=httpx.ByteStream(b"unavailable"))
+        return httpx.Response(200, stream=httpx.ByteStream(report.model_dump_json().encode()))
+
+    monkeypatch.setattr(runner, "command", command)
+    directory = tmp_path / runner.ABSTENTION_CONTROL
+    directory.mkdir()
+    with httpx.Client(base_url=runner.ORIGIN, transport=httpx.MockTransport(respond)) as client:
+        assert runner.run_scenario(client, "api", directory, body, 1, VERSION) == outcome
+    evidence = runner.read_json(directory / "raw_response.json")
+    assert evidence["validation_outcome"] == outcome
+    assert bool(evidence["error"]) is (outcome == "rejected")
+    if case == "timeout":
+        assert evidence["error"]["timeout"] is True
+    if case == "missing-trace":
+        assert evidence["error"]["capture_error"] == "CalledProcessError"
+
+
 @pytest.mark.parametrize(
     ("field", "source", "error"),
     [
@@ -57,9 +164,12 @@ def test_render_partial_evidence_preserves_review_notes(tmp_path: Path) -> None:
         ("corpus_sources", "mitre_attack_enterprise", "corpus_sources"),
         ("corpus_sources", "sigmahq_sigma", "corpus_sources"),
         ("attack_bundle_sha256", None, "Mounted ATT&CK bundle"),
+        ("model_sha256", None, "prepared assets"),
+        ("settings", None, "prepared assets"),
+        ("none", None, ""),
     ],
 )
-def test_fingerprint_mismatch_aborts_before_any_http_request(
+def test_live_dispatch_gates_and_first_rejection(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     field: str,
@@ -82,6 +192,7 @@ def test_fingerprint_mismatch_aborts_before_any_http_request(
         },
     }
     approval = tmp_path / "approved.json"
+    settings = dict.fromkeys(runner.FROZEN_KEYS, 1)
     runner.write_json(
         approval,
         {
@@ -92,10 +203,24 @@ def test_fingerprint_mismatch_aborts_before_any_http_request(
             "approved_by": ["Abdelhak", "Khalid"],
             "attempt_budget": 5,
             "inputs_manifest_sha256": hashlib.sha256(manifest).hexdigest(),
+            "model_sha256": "a" * 64,
+            "settings": settings,
         },
     )
-    observed = {**deepcopy(expected), "attack_bundle_sha256": "f" * 64}
-    if source is None:
+    observed = {
+        **deepcopy(expected),
+        **settings,
+        "attack_bundle_sha256": "f" * 64,
+        "prepared": {"index_version": VERSION.index_version, "model_sha256": "a" * 64},
+        "capture_enabled": True,
+        "capture_header": e2e_capture.HEADER,
+        "embedding": {},
+    }
+    if field == "model_sha256":
+        observed["prepared"]["model_sha256"] = "different"
+    elif field == "settings":
+        observed["max_tokens"] = 2
+    elif source is None:
         observed[field] = "different"
     else:
         observed[field][source] = {"source_revision": "different"}
@@ -107,25 +232,61 @@ def test_fingerprint_mismatch_aborts_before_any_http_request(
         template, target = args[-2:]
         if action == "exec":
             return json.dumps(observed)
+        if action == "info":
+            return "{}"
+        if action == "compose":
+            return "test"
         if "org.opencontainers.image.revision" in template:
             return revision
+        if template == "{{json .Config.Cmd}}":
+            return "[]"
         if target == "api":
             return str(observed["api_image_id"])
         return str(observed["llama_image" if template == "{{.Config.Image}}" else "llama_image_id"])
 
-    def unexpected_http(*args: object, **kwargs: object) -> None:
-        pytest.fail("Fingerprint mismatch must stop before opening the HTTP client")
+    requests = []
+    attempts = []
+    client_class = httpx.Client
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, request.url.path))
+        assert request.method == "GET"
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        assert request.url.path == "/version"
+        return httpx.Response(200, json=VERSION.model_dump(mode="json"))
+
+    def client(**options: Any) -> httpx.Client:
+        assert field in {"model_sha256", "settings", "none"}
+        return client_class(**options, transport=httpx.MockTransport(respond))
+
+    def reject(*args: Any) -> str:
+        attempts.append(args[2].name)
+        return "rejected"
 
     monkeypatch.setattr(runner.platform, "system", lambda: "Linux")
     monkeypatch.setattr(runner.socket, "gethostname", lambda: "approved-host")
-    monkeypatch.setattr(runner, "load_inputs", lambda _: dict.fromkeys(runner.CASES, b"synthetic"))
+    monkeypatch.setattr(
+        runner, "load_inputs", lambda _: {f"SC-{n:02}": b"synthetic" for n in range(1, 6)}
+    )
     monkeypatch.setattr(runner, "command", command)
     monkeypatch.setattr(runner, "role_container", lambda role: role)
     monkeypatch.setattr(runner.subprocess, "run", lambda *args, **kwargs: None)
-    monkeypatch.setattr(runner.httpx, "Client", unexpected_http)
+    monkeypatch.setattr(runner, "hardware", dict)
+    monkeypatch.setattr(runner.httpx, "Client", client)
+    monkeypatch.setattr(runner, "run_scenario", reject)
 
     output = tmp_path / "evidence"
-    with pytest.raises(ValueError, match=error):
-        runner.live_run(tmp_path, approval, output)
+    if field == "none":
+        assert runner.live_run(tmp_path, approval, output) == 2
+        assert attempts == ["SC-01"]
+    else:
+        with pytest.raises(ValueError, match=error):
+            runner.live_run(tmp_path, approval, output)
+        assert not attempts
+    if field in {"model_sha256", "settings", "none"}:
+        assert requests == [("GET", "/health"), ("GET", "/version")]
+    else:
+        assert not requests
     assert (output / "runtime_fingerprints.json").is_file()
     assert not list(output.glob("*/dispatch.json"))

@@ -320,6 +320,8 @@ async def _post_response(
         try:
             async for chunk in response.aiter_bytes():
                 if len(raw) + len(chunk) > settings.max_response_bytes:
+                    if evidence is not None:
+                        raw.extend(chunk[: settings.max_response_bytes - len(raw)])
                     raise ProviderError("response_too_large")
                 raw.extend(chunk)
             complete = True
@@ -392,6 +394,7 @@ class LlamaCppProvider:
         try:
             loop = asyncio.get_running_loop()
             deadline = loop.time() + self.settings.timeout_seconds
+            evidence = e2e_capture.current.get()
             async with (
                 asyncio.timeout_at(deadline),
                 httpx.AsyncClient(
@@ -402,6 +405,8 @@ class LlamaCppProvider:
                 ) as client,
             ):
                 if self._context_tokens is not None:
+                    if evidence is not None:
+                        evidence["token_count_attempted"] = True
                     input_tokens = await _count_input_tokens(client, self.settings, body)
                     if loop.time() >= deadline:
                         raise TimeoutError
@@ -409,7 +414,6 @@ class LlamaCppProvider:
                         raise ProviderError("context_budget_exceeded")
                 if execution is not None:
                     execution.generation_may_have_been_sent = True
-                evidence = e2e_capture.current.get()
                 if evidence is not None:
                     evidence["generation_attempted"] = True
                     evidence["input_tokens"] = input_tokens

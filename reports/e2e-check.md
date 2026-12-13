@@ -12,11 +12,8 @@ safe abstention through the final endpoint are pending.
 
 ## Candidate and dependencies
 
-- Preparation was checked on `test/s6-10-final-e2e-verification`, based on
-  `998b15583f168f3c5e67aae4be8d741106cc0e61` for the initial offline run.
-  The branch now includes the `dev` update at `615af2b`. Use the exact clean
-  PR commit listed in the image attestation, not the historical preflight
-  revision, when proposing the candidate for #64.
+- Use the exact clean PR commit listed in the latest image attestation when
+  proposing the candidate for #64. A new PR revision requires a new attestation.
 - [S6-02](../infra/README.md) maps to closed #57. [Model freeze #64](https://github.com/nine11-tech/soc-rag-assistant/issues/64)
   was open. Abdelhak and Khalid must confirm machine, operator, revision,
   settings, cases, attempt budget and private evidence location.
@@ -81,7 +78,7 @@ timing, and an attributable FR/EN review. All live stages are pending.
 
 SC-03 is the proposed insufficient-evidence control. Record the actual
 abstained flag, hypotheses, missing evidence and gate decision. Budget one
-`POST /analyze` request for SC-03 and expect zero llama.cpp completion calls
+`POST /analyze` request for SC-03 and expect zero llama.cpp token-count or completion calls
 when the final endpoint reproduces the insufficient-evidence decision. A transport
 error or a merely low-confidence claim cannot demonstrate safe abstention.
 If this case fails to demonstrate it, leave acceptance open and agree on a
@@ -134,11 +131,8 @@ SC-03 admitted no citations, as required for the control. The private stage
 evidence is in `artifacts/s6-10/retrieval-worktree.json`. These measurements
 cover embedding and retrieval only.
 
-The focused Ubuntu WSL suite passed 394 tests, including the five runtime-asset
-tests that fail at symlink creation on this Windows account (WinError 1314).
-Ruff checks pass for `src`, `scripts` and `tests`; repository-wide lint reports
-an existing import-order violation in the checksummed Run 01 replay script.
-Repository-wide formatting passes.
+Exact-revision test results and attestation updates are recorded in
+[PR #143](https://github.com/nine11-tech/soc-rag-assistant/pull/143).
 
 ## Final operator handoff
 
@@ -151,8 +145,9 @@ Repository-wide formatting passes.
    mounted ATT&CK bundle is hashed independently. A mismatch stops dispatch
    and leaves the observed fingerprints in `runtime_fingerprints.json`.
 2. Launch from the approved Linux checkout using the command below. The runner
-   starts the real stack in compact mode and verifies `/health`, `/version`,
-   and the runtime settings before sending a request. It sends the original
+   starts the real stack in compact mode with the opt-in internal capture
+   enabled, and verifies `/health`, `/version`, and the runtime settings
+   before sending a request. It sends the original
    request bytes and attempts each case at most once. Stop on the first
    rejected response, timeout, transport failure, or missing required
    evidence. Preserve the failed attempt; another attempt requires agreement.
@@ -208,8 +203,7 @@ Compose defaults and must match the approved freeze:
 }
 ```
 
-Once approved, with the Linux Python project environment activated
-(`source ~/soc-e2e-preflight.QJuNz6/.venv/bin/activate` on this workstation):
+Once approved, with the Linux Python project environment activated:
 
 ```bash
 SOC_REAL_EMBEDDING_CACHE="$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2" \

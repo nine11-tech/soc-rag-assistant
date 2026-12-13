@@ -2,7 +2,9 @@
 
 import json
 import logging
+import os
 import re
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -23,11 +25,21 @@ def capture(key: str) -> Iterator[None]:
         return
     directory = ROOT / f"soc-e2e-{key}"
     try:
-        (directory / "armed").rename(directory / "claimed")
-    except FileNotFoundError:
+        info = directory.lstat()
+    except OSError:
         yield
         return
-    evidence: dict[str, Any] = {"generation_attempted": False}
+    if not stat.S_ISDIR(info.st_mode) or (
+        os.name != "nt" and (info.st_uid != os.geteuid() or info.st_mode & 0o077)
+    ):
+        yield
+        return
+    try:
+        (directory / "armed").rename(directory / "claimed")
+    except OSError:
+        yield
+        return
+    evidence: dict[str, Any] = {"generation_attempted": False, "token_count_attempted": False}
     token = current.set(evidence)
     try:
         yield

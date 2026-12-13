@@ -57,7 +57,8 @@ index_name = paths.index_dir(active["index_version"]).name
 manifest_bytes = (r.index_root / index_name / "manifest.json").read_bytes()
 index = json.loads(manifest_bytes)
 print(json.dumps({
-    "capture_header": HEADER, "n_ctx": r.context_tokens, "max_tokens": p.max_output_tokens,
+    "capture_header": HEADER, "capture_enabled": r.e2e_capture_enabled,
+    "n_ctx": r.context_tokens, "max_tokens": p.max_output_tokens,
     "top_k": DEFAULT_TOP_K, "sources": ALL_SOURCES, "seed": p.seed, "temperature": p.temperature,
     "provider_timeout_seconds": p.timeout_seconds, "analysis_timeout_seconds": r.timeout_seconds,
     "max_query_chars": s.max_query_chars, "max_alert_bytes": s.max_alert_bytes,
@@ -254,7 +255,11 @@ def live_run(inputs: Path, approval_file: Path, output: Path) -> int:
     with (output / "startup.log").open("w", encoding="utf-8") as log:
         subprocess.run(
             ["bash", "scripts/real_runtime.sh", "start"],
-            env={**os.environ, "SOC_REAL_REPORT_GENERATION": "compact"},
+            env={
+                **os.environ,
+                "SOC_REAL_REPORT_GENERATION": "compact",
+                "SOC_REAL_E2E_CAPTURE": "1",
+            },
             stdout=log,
             stderr=subprocess.STDOUT,
             check=True,
@@ -294,6 +299,7 @@ def live_run(inputs: Path, approval_file: Path, output: Path) -> int:
             or version.index_version != fingerprints["index_version"]
             or version.index_version != runtime["prepared"]["index_version"]
             or runtime["prepared"]["model_sha256"] != approval["model_sha256"]
+            or runtime["capture_enabled"] is not True
             or runtime["capture_header"] != e2e_capture.HEADER
             or {key: runtime[key] for key in FROZEN_KEYS} != approval["settings"]
         ):
@@ -447,7 +453,14 @@ def run_scenario(
         or "gate" not in trace
         or not {"embedding", "retrieval", "validation"} <= trace.get("timings", {}).keys()
         or (not deterministic and not trace.get("model_response_complete"))
-        or (deterministic and (not report.abstained or trace.get("generation_attempted")))
+        or (
+            deterministic
+            and (
+                not report.abstained
+                or trace.get("generation_attempted") is not False
+                or trace.get("token_count_attempted") is not False
+            )
+        )
     ):
         outcome = "rejected"
         error = {
@@ -485,6 +498,7 @@ def run_scenario(
             "model_response_complete": trace.get("model_response_complete"),
             "raw_model_response_base64": trace.get("raw_model_response_base64"),
             "generation_attempted": trace.get("generation_attempted"),
+            "token_count_attempted": trace.get("token_count_attempted"),
             "input_tokens": trace.get("input_tokens"),
             "server_rejection": trace.get("server_rejection"),
             "report_id": str(report.report_id) if report is not None else None,

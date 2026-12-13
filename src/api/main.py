@@ -173,6 +173,7 @@ async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentRepor
     trace = Trace({})
     with trace.stage("analyze"):
         runtime = get_real_runtime(connection)
+        capture_key = ""
         if runtime is None:
             work = get_analysis_service().analyze(request)
         else:
@@ -183,7 +184,10 @@ async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentRepor
                 }
             )
             work = runtime.analysis.analyze(request, real=True)
-        with e2e_capture.capture(connection.headers.get(e2e_capture.HEADER, "") if runtime else ""):
+            real_settings = get_settings().real_analysis
+            if real_settings is not None and real_settings.e2e_capture_enabled:
+                capture_key = connection.headers.get(e2e_capture.HEADER, "")
+        with e2e_capture.capture(capture_key):
             report = await analyze_connected(work, connection)
         trace.set_versions(report.pipeline_version.model_dump())
         trace.set_references([(item.type, item.id, item.version) for item in report.sources])

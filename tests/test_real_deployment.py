@@ -110,11 +110,15 @@ def test_settings_work_with_the_real_application_and_ui() -> None:
     services = load_yaml(FILE)["services"]
     api_environment = services["api"]["environment"]
     assert api_environment["REAL_REPORT_GENERATION"] == "${SOC_REAL_REPORT_GENERATION:-full}"
-    settings = load_settings({**api_environment, "REAL_REPORT_GENERATION": "full"})
+    assert api_environment["REAL_E2E_CAPTURE"] == "${SOC_REAL_E2E_CAPTURE:-0}"
+    settings = load_settings(
+        {**api_environment, "REAL_REPORT_GENERATION": "full", "REAL_E2E_CAPTURE": "0"}
+    )
     real = settings.real_analysis
     assert settings.analysis_mode == "real" and real is not None
     assert api_environment["RETRIEVER"] == "dense"
     assert real.report_generation == "full"
+    assert real.e2e_capture_enabled is False
     assert (real.provider.provider, real.provider.base_url) == (
         "llama_cpp",
         "http://127.0.0.1:8080/v1",
