@@ -1,23 +1,26 @@
-"""Offline tests of the S5-09 endpoint mode: HTTP adapter, request builder, per-case
+"""Offline tests of the S5-09 endpoint mode: evidence mapping and blocked cases, HTTP
+adapter (whole-operation deadline, dispatch states, completeness), counters, per-case
 artifacts, SHA256SUMS and export.
 
 No real server, subprocess or network call: requests go to an httpx.MockTransport,
-which either answers directly or forwards in process to the fake API (TestClient).
+which either answers directly or forwards in process to the fake API
+(httpx.ASGITransport).
 """
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import io
 import json
-from collections.abc import Callable, Iterator
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 from api.main import app
 from api.pipeline import hash_alert
@@ -25,12 +28,24 @@ from api.schemas import AnalyzeRequest
 from scripts import check_claim_annotations as checker
 from scripts import run_benchmark as runner
 
+REPO = Path(__file__).resolve().parents[1]
 BASELINE_SHA = "85f081ba8e5312ad15a48e24eded7a6c115d2ec0"
 ORIGIN = "http://127.0.0.1:8000"
-# Planted in every gold-bearing input. It must never reach a request.
+# Planted in every gold-bearing input and in the mapping basis. It must never reach
+# a request.
 CANARY = "CANARY-GOLD-7f3a9c"
 MULTI_EVENT = ("BM-005", "BM-013", "BM-017")
-SENT = sorted(runner.CASE_IDS - set(MULTI_EVENT))
+# Synthetic registry event whose evidence (TargetObject, Details) is not submitted.
+EVIDENCE_LOSS = ("BM-018",)
+REGISTRY_EVIDENCE = ["EventData.Details", "EventData.TargetObject"]
+ELIGIBLE = sorted(runner.CASE_IDS - set(MULTI_EVENT) - set(EVIDENCE_LOSS))
+BLOCKED = {
+    runner.MULTI_EVENT_REASON: list(MULTI_EVENT),
+    runner.EVIDENCE_LOSS_REASON: list(EVIDENCE_LOSS),
+}
+# Budget and tolerance of the whole-operation deadline tests.
+BUDGET_S = 0.2
+TOLERANCE_S = 0.15
 # Gold and descriptive columns of data/benchmark/manifest.csv (all but id and file paths).
 GOLD_COLUMNS = (
     "scenario",
@@ -51,28 +66,35 @@ GOLD_COLUMNS = (
     "notes",
 )
 
-Handler = Callable[[httpx.Request], httpx.Response]
+Handler = Callable[[httpx.Request], httpx.Response | Awaitable[httpx.Response]]
 
 
 def _event(case_id: str, suffix: str = "") -> dict[str, Any]:
-    """A synthetic Sysmon process-creation event in the benchmark's Windows Event JSON."""
-    return {
-        "Event": {
-            "System": {
-                "Provider": {"@Name": "Microsoft-Windows-Sysmon"},
-                "EventID": {"#text": "1"},
-                "TimeCreated": {"@SystemTime": "2026-01-12T09:14:22Z"},
-                "Channel": "Microsoft-Windows-Sysmon/Operational",
-                "Computer": f"WKS-{case_id}",
-            },
-            "EventData": {
-                "Image": "C:\\Windows\\System32\\cmd.exe",
-                "CommandLine": f"cmd.exe /c echo {case_id}{suffix}",
-                "User": "LAB\\synthetic",
-                "ParentImage": "C:\\Windows\\explorer.exe",
-            },
-        }
+    """A synthetic Sysmon event in the benchmark's Windows Event JSON."""
+    system = {
+        "Provider": {"@Name": "Microsoft-Windows-Sysmon"},
+        "EventID": {"#text": "1"},
+        "TimeCreated": {"@SystemTime": "2026-01-12T09:14:22Z"},
+        "Channel": "Microsoft-Windows-Sysmon/Operational",
+        "Computer": f"WKS-{case_id}",
     }
+    if case_id in EVIDENCE_LOSS:
+        system["EventID"] = {"#text": "13"}
+        data = {
+            "EventType": "SetValue",
+            "TargetObject": "HKLM\\SOFTWARE\\Synthetic\\DisableFeature",
+            "Details": "DWORD (0x00000001)",
+            "User": "LAB\\synthetic",
+        }
+    else:
+        data = {
+            "Image": "C:\\Windows\\System32\\cmd.exe",
+            "CommandLine": f"cmd.exe /c echo {case_id}{suffix}",
+            "User": "LAB\\synthetic",
+            "ParentImage": "C:\\Windows\\explorer.exe",
+            "IntegrityLevel": "Medium",
+        }
+    return {"Event": {"System": system, "EventData": data}}
 
 
 @pytest.fixture(autouse=True)
@@ -139,17 +161,22 @@ def benchmark(checkout: Path) -> runner.Benchmark:
 
 
 @pytest.fixture
-def fake_api() -> Iterator[TestClient]:
-    with TestClient(app) as client:
-        yield client
+def mapping(benchmark: runner.Benchmark, checkout: Path) -> runner.EvidenceMapping:
+    """Reviewed mapping of the synthetic checkout, also written where the CLI reads it."""
+    essential = {case_id: (REGISTRY_EVIDENCE, f"basis {CANARY}") for case_id in EVIDENCE_LOSS}
+    data = runner.build_evidence_mapping(benchmark.cases, essential)
+    path = checkout / runner.EVIDENCE_MAPPING_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return runner.EvidenceMapping.load(path)
 
 
 class Recorder:
-    """MockTransport that records every request and forwards it to the fake API,
-    unless a per-case override answers first."""
+    """MockTransport that records every request and forwards it in process to the fake
+    API, unless a per-case override answers first."""
 
-    def __init__(self, api: TestClient) -> None:
-        self.api = api
+    def __init__(self) -> None:
+        self.api = httpx.ASGITransport(app=app)
         self.requests: list[httpx.Request] = []
         self.overrides: dict[str, Handler] = {}
 
@@ -157,31 +184,30 @@ class Recorder:
         command_line = json.loads(request.content)["alert"]["command_line"]
         return str(command_line).rsplit(" ", 1)[-1]
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    async def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         override = self.overrides.get(self.case_id(request))
         if override is not None:
-            return override(request)
-        response = self.api.post(
-            request.url.path,
-            content=request.content,
-            headers={"Content-Type": request.headers["Content-Type"]},
-        )
-        return httpx.Response(
-            response.status_code, headers=response.headers, content=response.content
-        )
+            response = override(request)
+            return await response if isinstance(response, Awaitable) else response
+        return await self.api.handle_async_request(request)
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
 
 
 @pytest.fixture
-def recorder(fake_api: TestClient) -> Recorder:
-    return Recorder(fake_api)
+def recorder() -> Recorder:
+    return Recorder()
 
 
 def _run(
-    benchmark: runner.Benchmark, recorder: Recorder, run_dir: Path, *, timeout_s: float = 5.0
+    benchmark: runner.Benchmark,
+    recorder: Recorder,
+    run_dir: Path,
+    mapping: runner.EvidenceMapping,
+    *,
+    timeout_s: float = 5.0,
 ) -> dict[str, Any]:
     return runner.run_benchmark(
         benchmark,
@@ -191,6 +217,7 @@ def _run(
         adapter_name="http_endpoint",
         inputs_are_synthetic=True,
         case_artifacts=True,
+        evidence_mapping=mapping,
     )
 
 
@@ -199,33 +226,171 @@ def _records(run_dir: Path) -> dict[str, dict[str, Any]]:
     return {record["case_id"]: record for record in map(json.loads, lines)}
 
 
-def test_fake_runtime_run_sends_17_blocks_3_and_keeps_every_byte(
-    benchmark: runner.Benchmark, recorder: Recorder, tmp_path: Path
+def _case(benchmark: runner.Benchmark, case_id: str) -> runner.BenchmarkCase:
+    return next(case for case in benchmark.cases if case.case_id == case_id)
+
+
+async def _chunks(*parts: bytes | float | Exception) -> AsyncIterator[bytes]:
+    """Body stream: bytes are sent, numbers are delays in seconds, exceptions raised."""
+    for part in parts:
+        if isinstance(part, bytes):
+            yield part
+        elif isinstance(part, Exception):
+            raise part
+        else:
+            await asyncio.sleep(part)
+
+
+def _real_cases() -> list[runner.BenchmarkCase]:
+    """The repository's 20 cases, read from disk without Git (no subprocess)."""
+    cases = []
+    with (REPO / runner.MANIFEST_PATH).open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            content = (REPO / row["alert_file"]).read_bytes().replace(b"\r\n", b"\n")
+            digest = hashlib.sha256(content).hexdigest()
+            cases.append(
+                runner.BenchmarkCase(
+                    row["id"],
+                    json.loads(content),
+                    {},
+                    {row["alert_file"]: digest},
+                    row["alert_file"],
+                )
+            )
+    return cases
+
+
+# --- Evidence mapping of the repository (Khalid's review) ---------------------------
+
+
+def test_repository_mapping_covers_all_20_cases_and_matches_the_conversion() -> None:
+    mapping = runner.EvidenceMapping.load(REPO / runner.EVIDENCE_MAPPING_PATH)
+    cases = _real_cases()
+    entries = runner.check_evidence_mapping(mapping, cases)  # raises if stale
+    assert set(entries) == runner.CASE_IDS
+    for case in cases:
+        entry = entries[case.case_id]
+        assert len(entry["events"]) == len(case.events)
+        if len(case.events) > 1:
+            assert entry["decision"] == "blocked_multi_event"
+        elif entry["essential_omitted"]:
+            assert entry["decision"] == "blocked_evidence_loss"
+            assert entry["essential_basis"]
+        else:
+            assert entry["decision"] == "eligible"
+    # BM-018: the registry evidence of its reference is never received by the endpoint.
+    bm018 = entries["BM-018"]
+    assert bm018["decision"] == "blocked_evidence_loss"
+    assert set(REGISTRY_EVIDENCE) <= set(bm018["essential_omitted"])
+    assert set(REGISTRY_EVIDENCE) <= set(bm018["events"][0]["omitted"])
+    body = runner.build_analyze_request(_case_of(cases, "BM-018").events)
+    assert b"DisableAntiSpyware" not in body
+    assert "EventData.IntegrityLevel" in entries["BM-001"]["essential_omitted"]
+
+    plans = runner.plan_requests(cases, mapping)
+    blocked = runner._blocked_by_reason(plans)
+    assert blocked[runner.EVIDENCE_LOSS_REASON] == sorted(
+        case_id
+        for case_id, entry in entries.items()
+        if entry["decision"] == "blocked_evidence_loss"
+    )
+    assert blocked[runner.MULTI_EVENT_REASON] == sorted(
+        case.case_id for case in cases if len(case.events) > 1
+    )
+    eligible = [plan for plan in plans if plan.blocked_reason is None]
+    assert len(eligible) == len(cases) - sum(len(ids) for ids in blocked.values())
+    assert all(plan.body is not None for plan in eligible)
+
+
+def _case_of(cases: list[runner.BenchmarkCase], case_id: str) -> runner.BenchmarkCase:
+    return next(case for case in cases if case.case_id == case_id)
+
+
+def test_inventory_document_matches_the_mapping() -> None:
+    mapping = json.loads((REPO / runner.EVIDENCE_MAPPING_PATH).read_text(encoding="utf-8"))
+    document = (REPO / "docs/evaluation/s5-09-evidence-inventory.md").read_text("utf-8")
+    block = document.split("<!-- inventory:start -->\n", 1)[1].split("<!-- inventory:end -->")[0]
+    assert block == runner.render_evidence_inventory(mapping)
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["missing_case", "omitted", "decision", "alert_hash", "essential_not_omitted", "no_basis"],
+)
+def test_stale_or_inconsistent_mapping_stops_the_run_before_dispatch(
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
+    change: str,
+) -> None:
+    data = json.loads(json.dumps(mapping.data))
+    entry = data["cases"]["BM-018"]
+    if change == "missing_case":
+        del data["cases"]["BM-001"]
+    elif change == "omitted":
+        entry["events"][0]["omitted"].remove("EventData.TargetObject")
+    elif change == "decision":
+        entry["decision"] = "eligible"
+    elif change == "alert_hash":
+        entry["alert_sha256"] = "0" * 64
+    elif change == "essential_not_omitted":
+        entry["essential_omitted"].append("EventData.User")
+    else:
+        entry["essential_basis"] = ""
+    with pytest.raises(runner.BenchmarkError, match=r"evidence mapping|essential_omitted"):
+        _run(benchmark, recorder, tmp_path / "run", runner.EvidenceMapping.from_data(data))
+    assert not (tmp_path / "run").exists()
+    assert recorder.requests == []
+
+
+# --- Runs against the fake runtime ---------------------------------------------------
+
+
+def test_fake_runtime_run_counts_and_keeps_every_byte(
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
 ) -> None:
     run_dir = tmp_path / "run"
-    summary = _run(benchmark, recorder, run_dir)
+    summary = _run(benchmark, recorder, run_dir, mapping)
 
-    assert len(recorder.requests) == 17
-    assert [recorder.case_id(request) for request in recorder.requests] == SENT
+    assert [recorder.case_id(request) for request in recorder.requests] == ELIGIBLE
     for request in recorder.requests:
         assert request.method == "POST"
         assert str(request.url) == f"{ORIGIN}/analyze"
         assert request.headers["Content-Type"] == "application/json"
-    assert summary["requests_sent"] == 17
-    assert summary["cases_blocked"] == 3
-    assert summary["blocked_case_ids"] == list(MULTI_EVENT)
-    assert summary["status_counts"]["ok"] == 17
-    assert summary["status_counts"]["blocked"] == 3
+    assert summary["counters"] == {
+        "planned": 20,
+        "blocked": {reason: len(ids) for reason, ids in BLOCKED.items()},
+        "blocked_total": len(MULTI_EVENT) + len(EVIDENCE_LOSS),
+        "eligible": len(ELIGIBLE),
+        "http_attempted": len(ELIGIBLE),
+        "dispatch_confirmed": len(ELIGIBLE),
+        "dispatch_uncertain": 0,
+        "dispatch_not_delivered": 0,
+        "recorded_outcomes": 20,
+        "successes": len(ELIGIBLE),
+        "interrupted": 0,
+    }
+    assert summary["blocked_case_ids"] == BLOCKED
+    assert summary["attempted_cases"] == summary["recorded_attempts"] == len(ELIGIBLE)
+    assert summary["status_counts"]["blocked"] == len(MULTI_EVENT) + len(EVIDENCE_LOSS)
     assert summary["execution_completed"] is summary["execution_successful"] is True
     # Blocked cases sent nothing: they are neither latencies nor failures.
-    assert summary["latency"]["n"] == 17
+    assert summary["latency"]["n"] == len(ELIGIBLE)
     assert summary["latency"]["failed"] == 0
 
     manifest = json.loads((run_dir / "manifest.json").read_bytes())
     plan = manifest["request_plan"]
-    assert (plan["planned_sent"], plan["planned_blocked"]) == (17, 3)
-    assert plan["blocked_case_ids"] == list(MULTI_EVENT)
-    assert set(plan["blocked_reasons"].values()) == {runner.MULTI_EVENT_REASON}
+    assert (plan["planned"], plan["eligible"]) == (20, len(ELIGIBLE))
+    assert plan["blocked_case_ids"] == BLOCKED
+    assert plan["evidence_mapping"]["sha256"] == mapping.sha256
+    assert plan["cases"]["BM-018"]["decision"] == "blocked_evidence_loss"
+    assert plan["cases"]["BM-018"]["essential_evidence_dropped"] == REGISTRY_EVIDENCE
+    assert set(REGISTRY_EVIDENCE) <= set(plan["cases"]["BM-018"]["dropped_fields"])
+    assert "EventData.IntegrityLevel" in plan["cases"]["BM-001"]["dropped_fields"]
     assert manifest["endpoint"]["origin"] == ORIGIN
     assert manifest["endpoint"]["request_source"] == "normalized"
     assert manifest["endpoint"]["follow_redirects"] is manifest["endpoint"]["trust_env"] is False
@@ -236,7 +401,7 @@ def test_fake_runtime_run_sends_17_blocks_3_and_keeps_every_byte(
 
     records = _records(run_dir)
     sent = {recorder.case_id(request): request.content for request in recorder.requests}
-    for case_id in SENT:
+    for case_id in ELIGIBLE:
         case_dir = run_dir / case_id
         assert sorted(path.name for path in case_dir.iterdir()) == [
             "report.json",
@@ -249,43 +414,58 @@ def test_fake_runtime_run_sends_17_blocks_3_and_keeps_every_byte(
         assert plan["request_sha256"][case_id] == hashlib.sha256(request_bytes).hexdigest()
         body = (case_dir / "response-body.bin").read_bytes()
         assert (case_dir / "report.json").read_bytes() == body
-        report = json.loads(body)
         record = records[case_id]
         assert record["status"] == "ok"
-        assert record["requests_sent"] == 1
+        assert record["http_attempted"] is True
+        assert record["dispatch"] == "confirmed"
         assert record["http_status"] == 200
+        assert record["response_complete"] is True
         assert record["response_sha256"] == hashlib.sha256(body).hexdigest()
         assert record["raw_response"] == body.decode("utf-8")
         # The report is tied to the exact alert that was sent.
         sent_alert = AnalyzeRequest.model_validate_json(request_bytes).alert
-        assert report["input_hash"] == hash_alert(sent_alert) == record["alert_input_hash"]
+        assert json.loads(body)["input_hash"] == hash_alert(sent_alert)
+        assert record["alert_input_hash"] == hash_alert(sent_alert)
         meta = json.loads((case_dir / "response-meta.json").read_bytes())
         assert meta["status"] == "ok"
-        assert meta["response_complete"] is True
+        assert meta["evidence"]["submitted_fields"]
         assert ["content-type", "application/json"] in meta["response_headers"]
 
 
-def test_multi_event_cases_are_blocked_with_zero_requests(
-    benchmark: runner.Benchmark, recorder: Recorder, tmp_path: Path
+def test_blocked_cases_have_zero_requests_and_record_dropped_fields(
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
 ) -> None:
     run_dir = tmp_path / "run"
-    _run(benchmark, recorder, run_dir)
+    _run(benchmark, recorder, run_dir, mapping)
     records = _records(run_dir)
     assert len(records) == 20  # blocked cases are recorded, never dropped
-    for case_id in MULTI_EVENT:
-        record = records[case_id]
-        assert record["status"] == "blocked"
-        assert record["blocked_reason"] == runner.MULTI_EVENT_REASON
-        assert record["error"] == {"code": "blocked", "reason": runner.MULTI_EVENT_REASON}
-        assert record["requests_sent"] == 0
-        assert record["request_sha256"] is record["raw_response"] is record["http_status"] is None
-        assert sorted(path.name for path in (run_dir / case_id).iterdir()) == ["response-meta.json"]
-    assert not {recorder.case_id(request) for request in recorder.requests} & set(MULTI_EVENT)
+    sent_ids = {recorder.case_id(request) for request in recorder.requests}
+    for reason, case_ids in BLOCKED.items():
+        for case_id in case_ids:
+            record = records[case_id]
+            assert case_id not in sent_ids
+            assert record["status"] == "blocked"
+            assert record["blocked_reason"] == reason
+            assert record["error"] == {"code": "blocked", "reason": reason}
+            assert record["http_attempted"] is False
+            assert record["dispatch"] == "not_attempted"
+            assert record["request_sha256"] is None
+            assert record["raw_response"] is record["http_status"] is None
+            meta_path = run_dir / case_id / "response-meta.json"
+            assert sorted(path.name for path in (run_dir / case_id).iterdir()) == [meta_path.name]
+            assert json.loads(meta_path.read_bytes())["evidence"] == record["evidence"]
+    bm018 = records["BM-018"]["evidence"]
+    assert bm018["essential_evidence_dropped"] == REGISTRY_EVIDENCE
+    assert set(REGISTRY_EVIDENCE) <= set(bm018["dropped_fields"])
+    assert "EventData.TargetObject" not in bm018["submitted_fields"]
 
-    # The adapter itself refuses before any network access.
+    # The adapter itself also refuses a multi-event case before any network access.
     adapter = runner.HttpAdapter(ORIGIN, transport=recorder.transport())
     before = len(recorder.requests)
-    case = next(case for case in benchmark.cases if case.case_id == "BM-005")
+    case = _case(benchmark, "BM-005")
     with pytest.raises(runner.RequestBlocked) as blocked:
         adapter(runner.ExecutionInput(case.case_id, case.events), timeout_s=1.0)
     assert blocked.value.reason == runner.MULTI_EVENT_REASON
@@ -293,7 +473,11 @@ def test_multi_event_cases_are_blocked_with_zero_requests(
 
 
 def test_no_gold_or_context_value_reaches_a_request(
-    checkout: Path, benchmark: runner.Benchmark, recorder: Recorder, tmp_path: Path
+    checkout: Path,
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
 ) -> None:
     # The canary is really present in every gold-bearing input of the checkout.
     benchmark_dir = checkout / "data/benchmark"
@@ -304,20 +488,24 @@ def test_no_gold_or_context_value_reaches_a_request(
     assert CANARY in (benchmark_dir / "context/BM-001.json").read_text(encoding="utf-8")
     assert CANARY in (benchmark_dir / "reference/BM-001.md").read_text(encoding="utf-8")
     assert all(CANARY in json.dumps(case.analyst_context) for case in benchmark.cases)
+    assert CANARY in json.dumps(mapping.data)
 
-    _run(benchmark, recorder, tmp_path / "run")
-    assert len(recorder.requests) == 17
+    _run(benchmark, recorder, tmp_path / "run", mapping)
+    assert len(recorder.requests) == len(ELIGIBLE)
     canary = CANARY.encode()
     for request in recorder.requests:
         assert canary not in request.content
         assert canary not in str(request.url).encode()
         assert all(canary not in value for _, value in request.headers.raw)
-    for plan in runner.plan_requests(benchmark.cases):
+    for plan in runner.plan_requests(benchmark.cases, mapping):
         assert plan.body is None or canary not in plan.body
 
 
 def test_non_200_responses_are_kept_verbatim_and_do_not_stop_the_run(
-    benchmark: runner.Benchmark, recorder: Recorder, tmp_path: Path
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
 ) -> None:
     busy = json.dumps({"error": {"code": "analysis_busy", "message": {"fr": "x", "en": "y"}}})
     unknown = b'{"error": {"code": "made_up_code"}}'
@@ -329,9 +517,9 @@ def test_non_200_responses_are_kept_verbatim_and_do_not_stop_the_run(
         "BM-004": lambda request: httpx.Response(200, content=b"not a report"),
     }
     run_dir = tmp_path / "run"
-    summary = _run(benchmark, recorder, run_dir)
+    summary = _run(benchmark, recorder, run_dir, mapping)
 
-    assert len(recorder.requests) == 17  # every other case was still sent
+    assert len(recorder.requests) == len(ELIGIBLE)  # every other case was still sent
     records = _records(run_dir)
     assert records["BM-001"]["status"] == "http_error"
     assert records["BM-001"]["error"] == {
@@ -340,6 +528,7 @@ def test_non_200_responses_are_kept_verbatim_and_do_not_stop_the_run(
         "api_error_code": "analysis_busy",
     }
     assert records["BM-001"]["raw_response"] == busy
+    assert records["BM-001"]["dispatch"] == "confirmed"
     assert records["BM-002"]["error"]["api_error_code"] is None
     assert records["BM-002"]["raw_response"] is None
     assert records["BM-002"]["raw_response_base64"] == "//4gaW50ZXJuYWwgZmFpbHVyZSAA"
@@ -351,18 +540,19 @@ def test_non_200_responses_are_kept_verbatim_and_do_not_stop_the_run(
         assert (case_dir / "response-body.bin").read_bytes() == expected
         assert not (case_dir / "report.json").exists()
         assert (case_dir / "request.json").is_file()
-    assert summary["status_counts"]["ok"] == 13
+    assert summary["counters"]["successes"] == len(ELIGIBLE) - 4
+    assert summary["counters"]["dispatch_confirmed"] == len(ELIGIBLE)
     assert summary["status_counts"]["http_error"] == 3
     assert summary["execution_completed"] is True
     assert summary["execution_successful"] is False
     assert runner.verify_receipt(run_dir) == []
 
 
-def test_timeouts_504_and_transport_errors_are_classified(
+def test_timeouts_and_transport_errors_set_the_dispatch_state(
     benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
     recorder: Recorder,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     timeout_body = json.dumps({"error": {"code": "timeout"}}).encode()
 
@@ -378,40 +568,160 @@ def test_timeouts_504_and_transport_errors_are_classified(
         "BM-003": refused,
     }
     run_dir = tmp_path / "run"
-    summary = _run(benchmark, recorder, run_dir)
+    summary = _run(benchmark, recorder, run_dir, mapping)
     records = _records(run_dir)
     assert records["BM-001"]["status"] == "timeout"
     assert records["BM-001"]["http_status"] is None
-    assert records["BM-001"]["requests_sent"] == 1
+    assert records["BM-001"]["http_attempted"] is True
+    assert records["BM-001"]["dispatch"] == "uncertain"  # sent, but no response
     assert records["BM-001"]["response_complete"] is False
     assert records["BM-002"]["status"] == "timeout"
     assert records["BM-002"]["error"]["api_error_code"] == "timeout"
+    assert records["BM-002"]["dispatch"] == "confirmed"
     assert (run_dir / "BM-002/response-body.bin").read_bytes() == timeout_body
     assert records["BM-003"]["status"] == "execution_error"
     assert records["BM-003"]["error"] == {"code": "transport_error"}
-    assert summary["status_counts"]["ok"] == 14
-    assert len(recorder.requests) == 17
+    assert records["BM-003"]["dispatch"] == "not_delivered"
+    counters = summary["counters"]
+    assert counters["http_attempted"] == len(ELIGIBLE)
+    assert counters["dispatch_uncertain"] == 1
+    assert counters["dispatch_not_delivered"] == 1
+    assert counters["dispatch_confirmed"] == len(ELIGIBLE) - 2
+    assert counters["successes"] == len(ELIGIBLE) - 3
 
 
-def test_timeout_bounds_the_whole_body_download(
-    benchmark: runner.Benchmark, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+def test_interrupted_request_is_counted_as_uncertain_dispatch(
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
 ) -> None:
-    recorder.overrides = {
-        "BM-001": lambda request: httpx.Response(200, content=iter([b"first ", b"second"]))
-    }
-    clock = iter([0.0, 10.0, 10.0, 10.0])
-    monkeypatch.setattr(runner, "monotonic", lambda: next(clock))
+    def interrupt(request: httpx.Request) -> httpx.Response:
+        raise KeyboardInterrupt
+
+    interrupted_id = ELIGIBLE[3]
+    recorder.overrides = {interrupted_id: interrupt}
+    run_dir = tmp_path / "run"
+    summary = _run(benchmark, recorder, run_dir, mapping)
+
+    before = [case.case_id for case in benchmark.cases if case.case_id < interrupted_id]
+    assert summary["interrupted"] is True
+    assert summary["interrupted_case_id"] == interrupted_id
+    assert summary["interrupted_dispatch"] == "uncertain"
+    counters = summary["counters"]
+    assert counters["interrupted"] == 1
+    assert counters["recorded_outcomes"] == len(before)
+    # Blocked cases before the interruption are recorded but never attempted.
+    attempted_before = [case_id for case_id in before if case_id in ELIGIBLE]
+    assert counters["http_attempted"] == len(attempted_before) + 1
+    assert counters["dispatch_confirmed"] == len(attempted_before)
+    assert counters["dispatch_uncertain"] == 1
+    assert counters["successes"] == len(attempted_before)
+    assert summary["attempted_cases"] == len(attempted_before) + 1
+    assert summary["execution_completed"] is summary["execution_successful"] is False
+    assert runner.verify_receipt(run_dir) == []
+
+
+# --- Whole-operation deadline and completeness (Hamza's and Khalid's review) ---------
+
+
+def _timed_call(
+    benchmark: runner.Benchmark, recorder: Recorder, handler: Handler
+) -> tuple[runner.ResponseEnvelope, float]:
+    recorder.overrides = {"BM-001": handler}
     adapter = runner.HttpAdapter(ORIGIN, transport=recorder.transport())
-    case = benchmark.cases[0]
-    envelope = adapter(runner.ExecutionInput(case.case_id, case.events), timeout_s=5.0)
+    case = _case(benchmark, "BM-001")
+    started = time.monotonic()
+    envelope = adapter(runner.ExecutionInput(case.case_id, case.events), timeout_s=BUDGET_S)
+    return envelope, time.monotonic() - started
+
+
+def test_deadline_covers_delayed_headers(benchmark: runner.Benchmark, recorder: Recorder) -> None:
+    async def slow_headers(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200, content=b"too late")
+
+    envelope, elapsed = _timed_call(benchmark, recorder, slow_headers)
+    assert elapsed < BUDGET_S + TOLERANCE_S
     assert envelope.error_class == "timeout"
-    assert envelope.status_code == 200
-    assert envelope.body == b"first "  # what arrived before the deadline is kept
+    assert envelope.status_code is None
+    assert envelope.http_attempted is True
+    assert envelope.dispatch == "uncertain"
+    assert envelope.complete is False
     assert runner.classify_envelope(envelope)[0] == "timeout"
 
 
+def test_deadline_covers_every_chunk_wait(benchmark: runner.Benchmark, recorder: Recorder) -> None:
+    # Each wait (0.15 s) is shorter than the budget: only a whole-operation deadline
+    # stops it, without waiting for the next chunk.
+    stream = _chunks(b"first ", 0.15, b"second ", 0.15, b"third", 5.0, b"never")
+    envelope, elapsed = _timed_call(
+        benchmark, recorder, lambda request: httpx.Response(200, content=stream)
+    )
+    assert elapsed < BUDGET_S + TOLERANCE_S
+    assert envelope.error_class == "timeout"
+    assert envelope.status_code == 200
+    assert envelope.dispatch == "confirmed"
+    assert envelope.body == b"first second "  # what arrived before the deadline is kept
+    assert envelope.complete is False
+
+
+def test_deadline_covers_slow_headers_then_slow_chunks(
+    benchmark: runner.Benchmark, recorder: Recorder
+) -> None:
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.12)
+        return httpx.Response(200, content=_chunks(b"a", 0.12, b"b"))
+
+    envelope, elapsed = _timed_call(benchmark, recorder, slow)
+    assert elapsed < BUDGET_S + TOLERANCE_S
+    assert envelope.error_class == "timeout"
+    assert envelope.body == b"a"
+    assert envelope.complete is False
+
+
+def test_partial_body_after_transport_error_is_kept_and_incomplete(
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
+) -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        error = httpx.ReadError("synthetic connection reset", request=request)
+        return httpx.Response(200, content=_chunks(b'{"partial": ', error))
+
+    recorder.overrides = {"BM-001": broken}
+    run_dir = tmp_path / "run"
+    _run(benchmark, recorder, run_dir, mapping)
+    record = _records(run_dir)["BM-001"]
+    assert record["status"] == "execution_error"
+    assert record["error"] == {"code": "transport_error"}
+    assert record["http_status"] == 200
+    assert record["dispatch"] == "confirmed"
+    assert record["response_complete"] is False
+    assert record["raw_response"] == '{"partial": '
+    assert (run_dir / "BM-001/response-body.bin").read_bytes() == b'{"partial": '
+    assert not (run_dir / "BM-001/report.json").exists()
+    meta = json.loads((run_dir / "BM-001/response-meta.json").read_bytes())
+    assert meta["response_complete"] is False
+
+
+def test_full_read_is_complete(benchmark: runner.Benchmark, recorder: Recorder) -> None:
+    envelope, _ = _timed_call(
+        benchmark,
+        recorder,
+        lambda request: httpx.Response(200, content=_chunks(b"a", 0.01, b"b")),
+    )
+    assert envelope.error_class is None
+    assert envelope.body == b"ab"
+    assert envelope.complete is True
+
+
 def test_redirect_is_refused_and_not_followed(
-    benchmark: runner.Benchmark, recorder: Recorder, tmp_path: Path
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
 ) -> None:
     recorder.overrides = {
         "BM-001": lambda request: httpx.Response(
@@ -419,8 +729,8 @@ def test_redirect_is_refused_and_not_followed(
         )
     }
     run_dir = tmp_path / "run"
-    _run(benchmark, recorder, run_dir)
-    assert len(recorder.requests) == 17  # the Location was never requested
+    _run(benchmark, recorder, run_dir, mapping)
+    assert len(recorder.requests) == len(ELIGIBLE)  # the Location was never requested
     assert all(request.url.port == 8000 for request in recorder.requests)
     record = _records(run_dir)["BM-001"]
     assert record["status"] == "http_error"
@@ -474,6 +784,7 @@ def test_request_body_follows_the_contract(benchmark: runner.Benchmark) -> None:
     assert request.alert["host"] == "WKS-BM-001"
     assert request.alert["command_line"] == "cmd.exe /c echo BM-001"
     assert "missing_fields" not in request.alert  # computed, not part of the input
+    assert b"IntegrityLevel" not in body  # recorded as omitted by the mapping
     assert body == runner.build_analyze_request(case.events)  # deterministic bytes
     with pytest.raises(runner.RequestBuildError):
         runner.build_analyze_request([{"not": "a Sysmon event"}])
@@ -482,21 +793,34 @@ def test_request_body_follows_the_contract(benchmark: runner.Benchmark) -> None:
 
 
 def test_unbuildable_case_stops_the_run_before_anything_is_written(
-    benchmark: runner.Benchmark, recorder: Recorder, tmp_path: Path
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
 ) -> None:
-    broken = runner.BenchmarkCase("BM-001", [{"not": "a Sysmon event"}], {}, {})
+    original = benchmark.cases[0]
+    # Same identity as the pinned case, so only the conversion can fail.
+    broken = runner.BenchmarkCase(
+        "BM-001", [{"not": "a Sysmon event"}], {}, original.input_sha256, original.alert_file
+    )
     cases = (broken, *benchmark.cases[1:])
     with pytest.raises(runner.BenchmarkError, match="BM-001: alert event cannot be converted"):
-        _run(runner.Benchmark(BASELINE_SHA, "0" * 64, cases), recorder, tmp_path / "run")
+        _run(runner.Benchmark(BASELINE_SHA, "0" * 64, cases), recorder, tmp_path / "run", mapping)
     assert not (tmp_path / "run").exists()
     assert recorder.requests == []
 
 
+# --- Receipt, export, fixture mode and CLI -------------------------------------------
+
+
 def test_receipt_verifies_detects_changes_and_matches_the_checker(
-    benchmark: runner.Benchmark, recorder: Recorder, tmp_path: Path
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
 ) -> None:
     run_dir = tmp_path / "run"
-    _run(benchmark, recorder, run_dir)
+    _run(benchmark, recorder, run_dir, mapping)
     assert runner.verify_receipt(run_dir) == []
     listed = checker.read_receipt(run_dir / runner.RECEIPT_NAME)
     files = sorted(
@@ -521,10 +845,13 @@ def test_receipt_verifies_detects_changes_and_matches_the_checker(
 
 
 def test_export_copies_a_verified_run_where_the_checker_reads_it(
-    benchmark: runner.Benchmark, recorder: Recorder, tmp_path: Path
+    benchmark: runner.Benchmark,
+    mapping: runner.EvidenceMapping,
+    recorder: Recorder,
+    tmp_path: Path,
 ) -> None:
     run_dir = tmp_path / "artifacts/evaluation/development-run"
-    _run(benchmark, recorder, run_dir)
+    _run(benchmark, recorder, run_dir, mapping)
     repo = tmp_path / "repo"
     destination = runner.export_run(run_dir, repo / runner.EXPORT_DIR)
     assert destination == repo / "reports/evaluation-runs/development-run"
@@ -563,6 +890,7 @@ def test_fixture_adapter_is_unchanged_through_the_envelope(
     adapter = runner.FixtureAdapter.load(fixture)
     envelope = adapter(runner.ExecutionInput("BM-005", []), timeout_s=1.0)
     assert envelope == runner.ResponseEnvelope(body=raw)
+    assert envelope.dispatch == "not_attempted"
 
     run_dir = tmp_path / "run"
     summary = runner.run_benchmark(
@@ -574,7 +902,9 @@ def test_fixture_adapter_is_unchanged_through_the_envelope(
         inputs_are_synthetic=True,
     )
     # A replay sends nothing and blocks nothing, even for multi-event cases.
-    assert summary["requests_sent"] == summary["cases_blocked"] == 0
+    counters = summary["counters"]
+    assert counters["http_attempted"] == counters["blocked_total"] == 0
+    assert counters["eligible"] == counters["recorded_outcomes"] == 20
     assert summary["recorded_attempts"] == 20
     assert sorted(path.name for path in run_dir.iterdir()) == [
         "SHA256SUMS",
@@ -589,12 +919,18 @@ def test_fixture_adapter_is_unchanged_through_the_envelope(
     assert runner.verify_receipt(run_dir) == []
 
 
-def test_cli_endpoint_mode_needs_both_confirmations_and_runs_offline(
+def test_cli_checks_the_mapping_and_needs_both_confirmations(
     checkout: Path,
+    mapping: runner.EvidenceMapping,
     recorder: Recorder,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    assert runner.main(["--check-evidence-mapping"]) == 0
+    out = capsys.readouterr().out
+    total_blocked = len(MULTI_EVENT) + len(EVIDENCE_LOSS)
+    assert f"20 planned, {len(ELIGIBLE)} eligible, {total_blocked} blocked" in out
+
     output = checkout / "artifacts/evaluation"
     base = ["--endpoint", ORIGIN, "--run-id", "cli"]
     assert runner.main([*base, "--confirm-live-endpoint"]) == 1
@@ -609,22 +945,26 @@ def test_cli_endpoint_mode_needs_both_confirmations_and_runs_offline(
 
     transport_options: list[dict[str, Any]] = []
     client_options: list[dict[str, Any]] = []
-    real_client = httpx.Client
+    real_client = httpx.AsyncClient
 
-    def transport(**options: Any) -> httpx.BaseTransport:
+    def transport(**options: Any) -> httpx.AsyncBaseTransport:
         transport_options.append(options)
         return recorder.transport()
 
-    def client(**options: Any) -> httpx.Client:
+    def client(**options: Any) -> httpx.AsyncClient:
         client_options.append(options)
         return real_client(**options)
 
-    monkeypatch.setattr(runner.httpx, "HTTPTransport", transport)
-    monkeypatch.setattr(runner.httpx, "Client", client)
+    monkeypatch.setattr(runner.httpx, "AsyncHTTPTransport", transport)
+    monkeypatch.setattr(runner.httpx, "AsyncClient", client)
     assert runner.main([*base, *flags, "--timeout", "7"]) == 0
-    assert "17 successful, 17 requests sent, 3 blocked" in capsys.readouterr().out
-    assert len(recorder.requests) == 17
-    assert transport_options == [{"retries": 0, "trust_env": False}] * 17
+    out = capsys.readouterr().out
+    assert (
+        f"20/20 outcomes recorded, {len(ELIGIBLE)} eligible, {total_blocked} blocked, "
+        f"{len(ELIGIBLE)} HTTP attempts (0 uncertain), {len(ELIGIBLE)} successful"
+    ) in out
+    assert len(recorder.requests) == len(ELIGIBLE)
+    assert transport_options == [{"retries": 0, "trust_env": False}] * len(ELIGIBLE)
     for options in client_options:
         assert options["trust_env"] is options["follow_redirects"] is False
         assert options["timeout"] == httpx.Timeout(7.0)
@@ -641,11 +981,16 @@ def test_help_documents_endpoint_limits(capsys: pytest.CaptureFixture[str]) -> N
         "loopback IP only",
         "--confirm-live-endpoint",
         "one attempt, no retry, no redirect",
+        "whole-operation deadline",
         'reason "multi_event_unsupported_by_contract" and zero requests',
-        "BM-005, BM-013 and BM-017",
+        '"essential_evidence_not_transmissible"',
+        "docs/evaluation/s5-09-evidence-mapping.json",
+        "Built request bytes never count as dispatch",
+        "response_complete is true only after a full read",
         "waits for the S5-01 freeze (#134) and the model/settings approvals (#64)",
         "depend on #143",
         "--export-run",
+        "--check-evidence-mapping",
         "Whether run results are committed is a team decision",
         "analyst context, references and gold labels never are",
     ):
