@@ -157,6 +157,11 @@ An abstained, failed or missing output is declared here. No claim is invented fo
 checker refuses a claim for a case declared `abstained`, `failed` or `missing`. Whether an
 abstention counts in the scores is a scoring policy decision (see above), not a checker rule.
 
+The `abstained` check validates the report against `api.schemas.IncidentReport` as it is in the
+checked-out code (contract v0.2 at the time of writing). It does not read a contract version from
+the run. To re-check a frozen run, check out the code revision recorded in its manifest first, so
+the report is validated against the contract that produced it.
+
 ## Commands
 
 ```bash
