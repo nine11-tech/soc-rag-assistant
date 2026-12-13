@@ -46,6 +46,12 @@ not select either option. The final team decision and independent review remain
 pending. A `revoked-by` link is a comparison candidate, not proof of behavioral
 equivalence, malicious intent or successful effect.
 
+In the pinned ATT&CK Enterprise v20.0 corpus, Anass identifies
+`T1070.001` -> `T1685.005` as a candidate comparison in his
+[SecOps input](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980).
+Case-level evidence and team review remain pending; this does not approve a
+scoring policy or change gold-v1.
+
 The case-level record should retain historical gold ID and reported ID, corpus
 version and exact digest, active/revoked status and source, behavior evidence
 pointers, reviewer rationales, identities, decisions and disagreements. The
@@ -58,7 +64,10 @@ Failed/missing cases require outcomes and evidence rather than fabricated claims
 The format is proposed until the team agrees it. A checker cannot establish
 independent reviewer work or that every claim was extracted.
 
-The candidate #138 compact configuration is not an observation or approval.
+The candidate [#138 model card](https://github.com/nine11-tech/soc-rag-assistant/blob/df9cb8c6ef65cff48770547522720a673b51c182/docs/architecture/model-card.md)
+records 1,200 output tokens for compact and a 2,048-token full-mode default.
+The effective mode and output limit remain to be confirmed; neither is an
+observation or approval.
 Abdelhak and the operator must verify actual settings and assets; Chaoui and
 the team must decide complete multi-event handling; Aziz, Anass and Khalid must
 review scoring, benchmark and corpus decisions. Each outstanding requirement,

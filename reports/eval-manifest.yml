@@ -236,7 +236,7 @@
     "environment": "Linux Docker; Dockerfile pins Python 3.12.16 and constraints.txt; record OS, CPU, memory, Docker/Compose and image IDs at run time.",
     "candidate_model_card": {
       "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/138",
-      "source_revision": "115773db6d300922290158fac9903623a4404f56",
+      "source_revision": "df9cb8c6ef65cff48770547522720a673b51c182",
       "status": "candidate_not_observed_or_approved",
       "context_tokens": 8192,
       "slots": 1,
@@ -244,10 +244,11 @@
       "llm_memory_limit_gib": 5,
       "temperature": 0,
       "seed": 42,
-      "max_output_tokens": 1200,
+      "compact_max_output_tokens": 1200,
+      "full_default_max_output_tokens": 2048,
       "provider_timeout_seconds": 300,
       "embedding": "all-MiniLM-L6-v2",
-      "note": "Candidate must be reconciled with effective full/compact strategy and actual deployment; 5 GiB is not total host RAM."
+      "note": "Compact uses 1200 tokens and full defaults to 2048; the effective mode and limit remain to be verified. The candidate is not an observed deployment; 5 GiB is not total host RAM."
     }
   },
   "scoring": {
@@ -272,6 +273,13 @@
     "successors_reported_by_secops": {
       "T1562": "T1685",
       "T1070.001": "T1685.005"
+    },
+    "successor_clarification": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980",
+      "author": "nine11-tech",
+      "corpus": "ATT&CK Enterprise v20.0, pinned release SHA-256 2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+      "comparison": "T1070.001 -> T1685.005",
+      "status": "candidate comparison; case-level evidence and team review pending; not an approved scoring policy"
     },
     "denominator_abstention_and_exclusions": "pending approval before campaign",
     "policy_status": "pending_team_decision",
