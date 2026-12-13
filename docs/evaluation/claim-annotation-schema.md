@@ -149,11 +149,18 @@ Columns: `run_id,case_id,outcome,output_path,note`. Each of the 20 cases is decl
 | Outcome | Meaning | Rule |
 | --- | --- | --- |
 | `annotated` | The run produced a report and its claims are in the claim file | At least one claim |
+| `abstained` | The run produced a valid report with no claim to annotate (for example a report-level abstention) | No claim; `output_path` is the canonical case report `<run>/<case_id>/report.json` (name set with `--report-name`), listed with its exact digest in the run receipt; it must validate strictly as an `IncidentReport` (contract v0.2) with `abstained: true`, an `abstention_reason` and no hypothesis |
 | `failed` | The run produced no usable report (error, timeout, invalid output) | No claim; `output_path` is the run's record of the failure |
 | `missing` | The run has no output at all for the case | No claim; `note` says why |
 
-A failed or missing output is declared here. No claim is invented for it, and the checker refuses a
-claim for a case declared `failed` or `missing`.
+An abstained, failed or missing output is declared here. No claim is invented for it, and the
+checker refuses a claim for a case declared `abstained`, `failed` or `missing`. Whether an
+abstention counts in the scores is a scoring policy decision (see above), not a checker rule.
+
+The `abstained` check validates the report against `api.schemas.IncidentReport` as it is in the
+checked-out code (contract v0.2 at the time of writing). It does not read a contract version from
+the run. To re-check a frozen run, check out the code revision recorded in its manifest first, so
+the report is validated against the contract that produced it.
 
 ## Commands
 
