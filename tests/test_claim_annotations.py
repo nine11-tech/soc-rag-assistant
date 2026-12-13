@@ -650,6 +650,47 @@ def test_final_rejects_inconsistent_outcomes(
     assert_error(final_errors(repo, outcomes(repo, **changes)), message)
 
 
+ABSTAINED = {"outcome": "abstained", "output_path": f"{RUN}/BM-017/report.json", "note": ""}
+
+
+def test_final_accepts_an_abstained_case_without_claims(repo: Path) -> None:
+    """A report-level abstention emits no claim: it is declared, not given invented claims."""
+    assert final_errors(repo, outcomes(repo, **{"BM-017": ABSTAINED})) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"BM-017": {**ABSTAINED, "output_path": ""}}, "abstained case needs output_path"),
+        (
+            {"BM-017": {**ABSTAINED, "output_path": f"{RUN}/BM-001/report.json"}},
+            "abstained case needs output_path",
+        ),
+        (
+            {"BM-017": {**ABSTAINED, "output_path": "data/benchmark/manifest.csv"}},
+            "abstained case needs output_path",
+        ),
+        (
+            {"BM-001": {**ABSTAINED, "output_path": f"{RUN}/BM-001/report.json"}},
+            "BM-001 is abstained but has claims",
+        ),
+    ],
+)
+def test_final_rejects_inconsistent_abstentions(
+    repo: Path, changes: dict[str, dict[str, str]], message: str
+) -> None:
+    assert_error(final_errors(repo, outcomes(repo, **changes)), message)
+
+
+def test_abstained_report_must_match_the_run_receipt(repo: Path) -> None:
+    (repo / RUN / "BM-017/report.json").write_text('{"abstained": true}\n', encoding="utf-8")
+    found = final_errors(repo, outcomes(repo, **{"BM-017": ABSTAINED}))
+    assert_error(found, "BM-017/report.json is not listed with its exact digest")
+    (repo / RUN / "SHA256SUMS").unlink()
+    found = final_errors(repo, outcomes(repo, **{"BM-017": ABSTAINED}))
+    assert_error(found, "BM-017/report.json is not listed with its exact digest")
+
+
 # --- pointer helper (RFC 6901) ---------------------------------------------------------
 
 

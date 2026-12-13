@@ -17,7 +17,8 @@ MITRE IDs are checked against the frozen ATT&CK STIX bundle given with --attack-
 SHA-256 must equal PINNED_ATTACK_SHA256 (no command-line override); the digest is printed so it
 can be recorded against the frozen run manifest. Without the bundle, corpus checks are
 reported as pending and --final fails. --final also needs the case outcome file (--outcomes),
-where failed or missing outputs are declared instead of being given invented claims.
+where abstained, failed or missing outputs are declared instead of being given invented
+claims.
 
 The checker cannot prove that every claim of a report was extracted, nor that the two reviewers
 worked independently: those stay review-process duties.
@@ -52,7 +53,7 @@ HASH_MODES = ("lf", "exact")
 # SHA-256 of the pinned ATT&CK Enterprise v20.0 STIX bundle (data/sources/mitre_attack/v20.0).
 PINNED_ATTACK_SHA256 = "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278"
 OUTCOME_COLUMNS = ["run_id", "case_id", "outcome", "output_path", "note"]
-OUTCOMES = ("annotated", "failed", "missing")
+OUTCOMES = ("annotated", "abstained", "failed", "missing")
 
 COLUMNS = [
     "run_id",
@@ -546,12 +547,36 @@ def check_row(row: dict[str, str], line: int, ctx: Context, report: Report) -> N
     check_review(row, line, report)
 
 
+def check_abstention(
+    item: dict[str, str], where: str, run_id: str, ctx: Context, report: Report
+) -> None:
+    """An abstained case produced a report with no claim to annotate. Its output_path must be
+    that report, inside the case's own folder of the run, and the report's exact bytes must be
+    listed with the same digest in the run receipt, like the reports of annotated claims."""
+    prefix = f"{RUNS_DIR}/{run_id}/"
+    path = item["output_path"]
+    target = ctx.path(path) if path.startswith(f"{prefix}{item['case_id']}/") else None
+    if target is None:
+        report.errors.append(
+            f"{where}: an abstained case needs output_path to its own report in the run"
+        )
+        return
+    inner = path[len(prefix) :]
+    receipt = ctx.receipt(run_id)
+    if receipt is None or receipt.get(inner) != file_sha256(target, "exact"):
+        report.errors.append(
+            f"{where}: {inner} is not listed with its exact digest in the run receipt"
+        )
+
+
 def check_outcomes(
     outcomes: list[dict[str, str]], run_id: str, ctx: Context, report: Report
 ) -> None:
-    """Each of the 20 cases is declared once: annotated (it has claims), failed (no usable
-    output; output_path points to the run's record of the failure) or missing (no output at
-    all; note says why). Failed and missing cases must have no claim: none is invented."""
+    """Each of the 20 cases is declared once: annotated (it has claims), abstained (its report
+    has no claim to annotate, for example a report-level abstention; output_path is that
+    report, listed in the run receipt), failed (no usable output; output_path points to the
+    run's record of the failure) or missing (no output at all; note says why). Only annotated
+    cases have claims: none is invented."""
     seen: Counter[str] = Counter()
     for line, raw in enumerate(outcomes, start=2):
         item = {name: (raw.get(name) or "").strip() for name in OUTCOME_COLUMNS}
@@ -576,6 +601,8 @@ def check_outcomes(
                 report.errors.append(f"{where}: a failed case needs output_path in the run")
         if outcome == "missing" and not item["note"]:
             report.errors.append(f"{where}: a missing case needs a note")
+        if outcome == "abstained":
+            check_abstention(item, where, run_id, ctx, report)
     for case in ALL_CASES:
         if seen[case] != 1:
             report.errors.append(f"outcomes: {case} must be declared exactly once")
