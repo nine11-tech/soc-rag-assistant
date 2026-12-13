@@ -15,9 +15,9 @@ safe abstention through the final endpoint are pending.
 - Use the exact clean PR commit listed in the latest image attestation when
   proposing the candidate for #64. A new PR revision requires a new attestation.
 - [S6-02](../infra/README.md) maps to closed #57. [Model freeze #64](https://github.com/nine11-tech/soc-rag-assistant/issues/64)
-  was open. Abdelhak and Khalid must confirm machine, operator, revision,
+  remains open. Abdelhak and Khalid must confirm machine, operator, revision,
   settings, cases, attempt budget and private evidence location.
-- Docker Desktop 29.4.0 with Compose 5.1.2 answered `docker info` and `docker ps`;
+- Historical WSL observations: Docker Desktop 29.4.0 with Compose 5.1.2 answered `docker info` and `docker ps`;
   the pinned llama.cpp image is present. The model at
   `models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf` has the expected SHA-256,
   3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597.
@@ -35,10 +35,12 @@ safe abstention through the final endpoint are pending.
   merged /analyze endpoint. The original procedure pins an older deployment
   and permits one specific request. Its claim cannot authorize this campaign.
 
-### Candidate preflight record — 2026-12-13
+### Historical WSL preflight record — 2026-12-13
 
-This record is for #64 review. The original measurements below are preflight
-values. The build attestation must record the full candidate commit and
+This record is for #64 review. The values below are historical WSL observations,
+including that host's index-manifest hash; they do not describe the selected
+Linux host. Record its actual manifest hash and resource measurements in the
+final receipt. The build attestation must record the full candidate commit and
 resulting application image ID together, outside the candidate's tracked files,
 so recording the commit does not change the tree that was built. #64 approval,
 including host suitability, is still required.
