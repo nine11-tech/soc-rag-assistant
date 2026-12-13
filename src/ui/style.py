@@ -49,32 +49,34 @@ PALETTE = {
         "unknown_text": "#d4d4d8",
         "error_bg": "#32191d",
         "error_text": "#fecaca",
+        "card_shadow": "#000000",
     },
     "light": {
-        "bg": "#f6f7fb",
-        "surface": "#ffffff",
-        "raised": "#edf0f7",
-        "border": "#d7dce7",
-        "input_border": "#828ba2",
-        "text": "#171925",
-        "muted": "#535c72",
+        "bg": "#ece9e5",
+        "surface": "#f8f6f3",
+        "raised": "#e2ded9",
+        "border": "#c0b9b0",
+        "input_border": "#736c64",
+        "text": "#241f1b",
+        "muted": "#554e47",
         "pink": "#be185d",
-        "violet": "#6d28d9",
+        "violet": "#8b5cf6",
         "blue": "#1d4ed8",
         "accent_text": "#5b21b6",
         "primary_bg": "#6d28d9",
         "primary_text": "#ffffff",
         "critical": "#b91c1c",
         "high": "#9a3412",
-        "medium": "#92400e",
+        "medium": "#a0440c",
         "low": "#15803d",
         "unknown": "#52525b",
         "critical_text": "#991b1b",
         "medium_text": "#78350f",
-        "low_text": "#166534",
+        "low_text": "#11512b",
         "unknown_text": "#3f3f46",
         "error_bg": "#fff1f2",
         "error_text": "#881337",
+        "card_shadow": "#34291f",
     },
 }
 
@@ -885,9 +887,23 @@ _LIGHT_CODE = f"""
 }}
 """
 
+_LIGHT_CARDS = f"""
+[data-testid="stChatMessage"],
+[class*="st-key-history-card-"],
+[class*="st-key-qrow-"] {{
+    box-shadow: 0 2px 5px {tint("card_shadow", 9)};
+}}
+[class*="st-key-history-card-"]:not([class*="-selected-"]) {{
+    background: {P["surface"]};
+}}
+[class*="st-key-history-card-"]:has(button:enabled):hover {{
+    background: {P["raised"]};
+}}
+"""
+
 STYLESHEETS = {
     theme: f"<style>\n{_variables(theme, palette)}\n{CSS}\n"
-    f"{_LIGHT_CODE if theme == 'light' else ''}</style>"
+    f"{_LIGHT_CODE + _LIGHT_CARDS if theme == 'light' else ''}</style>"
     for theme, palette in PALETTE.items()
 }
 
