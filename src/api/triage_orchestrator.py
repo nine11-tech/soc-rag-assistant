@@ -21,7 +21,7 @@ from ingestion.models import NormalizedAlert
 from ingestion.query_builder import ArtifactKind, QueryArtifact, build_retrieval_query
 from ingestion.query_builder import _render as render_artifact
 from ingestion.sysmon import parse_sysmon_event
-from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
+from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate, observes_schtasks_create
 
 from . import normalized
 from .retriever import Retriever
@@ -174,6 +174,11 @@ def triage(
         retrieved,
         retriever.score_semantics,
         evidence_text=behavior_evidence_text(evidence_artifacts),
+        schtasks_create_observed=(
+            "image" not in omitted
+            and "command_line" not in omitted
+            and observes_schtasks_create(alert.event_id, alert.image, alert.command_line)
+        ),
     )
     techniques = tuple(
         CandidateTechnique(mitre_id=r.id, mitre_name=r.title, score=r.score, description=r.snippet)

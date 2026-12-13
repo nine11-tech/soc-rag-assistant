@@ -21,7 +21,7 @@ from api.analyze import GroundedAnalysis, SearchContext
 from api.errors import ApiTimeoutError, error_body
 from api.real_runtime import RealRuntime
 from api.retriever import Retriever
-from api.schemas import AnalyzeRequest, IncidentReport, RetrieveResult
+from api.schemas import AlertSource, AnalyzeRequest, IncidentReport, RetrieveResult
 from api.settings import ReportGeneration, Settings
 from generation import provider as generation_provider
 from generation.provider import (
@@ -121,6 +121,78 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> OfflineAnalysis:
 def expected_input_hash(alert: dict[str, Any]) -> str:
     canonical = json.dumps(alert, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+@pytest.mark.parametrize("source", ["normalized", "sysmon"])
+@pytest.mark.parametrize(
+    ("image", "command", "score", "fits", "supported"),
+    [
+        pytest.param(None, "schtasks /create", 0.51, True, True, id="create"),
+        pytest.param(
+            None,
+            r'"C:\Windows\System32\schtasks.exe" /CREATE',
+            0.51,
+            True,
+            True,
+            id="quoted-executable",
+        ),
+        pytest.param(None, 'schtasks /query "/create"', 0.51, True, False, id="query"),
+        pytest.param(None, "schtasks /createx", 0.51, True, False, id="different-switch"),
+        pytest.param(None, "echo schtasks /create", 0.51, True, False, id="embedded-text"),
+        pytest.param(
+            r"C:\Temp\schtasks.exe", "schtasks /create", 0.51, True, False, id="lookalike"
+        ),
+        pytest.param(None, "schtasks /create", 0.49, True, False, id="below-threshold"),
+        pytest.param(None, "schtasks /create", 0.51, False, False, id="command-omitted"),
+    ],
+)
+def test_scheduled_task_reference_requires_fitted_creation_evidence(
+    source: AlertSource,
+    image: str | None,
+    command: str,
+    score: float,
+    fits: bool,
+    supported: bool,
+) -> None:
+    offline = OfflineAnalysis(fits=lambda query: fits or command not in query)
+    offline.search.rows = [
+        RetrieveResult(
+            rank=1,
+            type="sigma",
+            id="scheduled-task-reference",
+            version="test",
+            title="Scheduled Task Creation Via Schtasks.EXE",
+            score=0.55,
+            snippet="Indexed detection description.",
+            tags=[],
+            verification_status="verified",
+        ),
+        RetrieveResult(
+            rank=2,
+            type="attack",
+            id="T1053.005",
+            version="20.0",
+            title="Scheduled Task",
+            score=score,
+            snippet="Adversaries may use the task scheduler to execute programs.",
+            tags=[],
+        ),
+    ]
+    image = image or r"C:\Windows\System32\schtasks.exe"
+    alert = (
+        {
+            "time": "2026-01-14T21:07:33Z",
+            "event_id": 1,
+            "image": image,
+            "command_line": command,
+        }
+        if source == "normalized"
+        else {"EventID": "1", "Image": image, "CommandLine": command}
+    )
+    context = offline.service._search(AnalyzeRequest(source=source, alert=alert))
+
+    assert context.decision is not None and context.decision.sufficient is supported
+    assert [hit.id for hit in context.references] == (["T1053.005"] if supported else [])
 
 
 @pytest.mark.parametrize("source", ["sysmon", "json"])
