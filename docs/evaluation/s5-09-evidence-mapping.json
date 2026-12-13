@@ -1,0 +1,684 @@
+{
+  "schema": "s5-09-evidence-mapping/1",
+  "status": "proposed for review (PR #146): essential fields follow the rule below; SecOps and benchmark owners decide",
+  "request": "POST /analyze, source normalized, language both, one event per request, built by ingestion.sysmon.parse_sysmon_event",
+  "essential_rule": "An omitted field is essential when the case's gold min_evidence names it or the value it carries; referenced_omitted lists other omitted fields that the reference's evidence checks cite (information only).",
+  "baseline_sha": "85f081ba8e5312ad15a48e24eded7a6c115d2ec0",
+  "cases": {
+    "BM-001": {
+      "alert_file": "data/benchmark/alerts/BM-001.json",
+      "alert_sha256": "bed82ad4c251d2a2333e9b5d6e809566bcd20e8e32772393e2551110bba11758",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.Hashes",
+            "EventData.IntegrityLevel",
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [
+        "EventData.IntegrityLevel"
+      ],
+      "essential_basis": "Gold min_evidence (data/benchmark/manifest.csv) names \"IntegrityLevel=Medium\"; the reference checks /Event/EventData/IntegrityLevel = Medium.",
+      "referenced_omitted": [],
+      "decision": "blocked_evidence_loss"
+    },
+    "BM-002": {
+      "alert_file": "data/benchmark/alerts/BM-002.json",
+      "alert_sha256": "edd2474ba264162855da6c2ca5acb19c772e86312fcb5a82b98c0ef8ec62d481",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.Hashes",
+            "EventData.IntegrityLevel",
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [
+        "EventData.Hashes"
+      ],
+      "essential_basis": "Gold min_evidence (data/benchmark/manifest.csv) names \"a synthetic hash placeholder\"; the reference checks /Event/EventData/Hashes against the approved package.",
+      "referenced_omitted": [
+        "EventData.IntegrityLevel"
+      ],
+      "decision": "blocked_evidence_loss"
+    },
+    "BM-003": {
+      "alert_file": "data/benchmark/alerts/BM-003.json",
+      "alert_sha256": "1f833fce1b25b3da75b021e8bea5b5011372d2aad7c49bdd90fee5eb2989dfbf",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.IntegrityLevel",
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [
+        "EventData.IntegrityLevel"
+      ],
+      "decision": "eligible"
+    },
+    "BM-004": {
+      "alert_file": "data/benchmark/alerts/BM-004.json",
+      "alert_sha256": "6a7b331c195e5b3acea46390c09957beea697d7bf88c23d3ae9ce590b8aa485e",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.IntegrityLevel",
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [
+        "EventData.IntegrityLevel"
+      ],
+      "decision": "eligible"
+    },
+    "BM-005": {
+      "alert_file": "data/benchmark/alerts/BM-005.json",
+      "alert_sha256": "a3caef90a73162212dbf5243654f566c4969cb193c8b8f93810668a608216d49",
+      "event_count": 2,
+      "events": [
+        {
+          "event_id": 10,
+          "submitted": {
+            "EventData.CallTrace": "alert.call_trace",
+            "EventData.GrantedAccess": "alert.granted_access",
+            "EventData.SourceImage": "alert.image",
+            "EventData.SourceUser": "alert.user",
+            "EventData.TargetImage": "alert.target_image",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        },
+        {
+          "event_id": 11,
+          "submitted": {
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.TargetFilename",
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [
+        "EventData.TargetFilename"
+      ],
+      "essential_basis": "Gold min_evidence (data/benchmark/manifest.csv) names \"EID11 records lsass.dmp creation\"; the reference checks /Event/EventData/TargetFilename = C:\\Temp\\lsass.dmp (second event).",
+      "referenced_omitted": [],
+      "decision": "blocked_multi_event"
+    },
+    "BM-006": {
+      "alert_file": "data/benchmark/alerts/BM-006.json",
+      "alert_sha256": "673e24de7e695f7fb3692f6d018f354fe6c48e3977cd2caca0e10a6cc33d3a4c",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 10,
+          "submitted": {
+            "EventData.GrantedAccess": "alert.granted_access",
+            "EventData.SourceImage": "alert.image",
+            "EventData.SourceUser": "alert.user",
+            "EventData.TargetImage": "alert.target_image",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    },
+    "BM-007": {
+      "alert_file": "data/benchmark/alerts/BM-007.json",
+      "alert_sha256": "4a3700802eb5d7fe54bf799d7e6ec77f6db5cbdb4627de5caab2870ea789ab26",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 10,
+          "submitted": {
+            "EventData.GrantedAccess": "alert.granted_access",
+            "EventData.SourceImage": "alert.image",
+            "EventData.SourceUser": "alert.user",
+            "EventData.TargetImage": "alert.target_image",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    },
+    "BM-008": {
+      "alert_file": "data/benchmark/alerts/BM-008.json",
+      "alert_sha256": "b09b3292c42404bb9b21d71214a557916f5b965cd6dc6d62da381ab6e32d4ea4",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 10,
+          "submitted": {
+            "EventData.GrantedAccess": "alert.granted_access",
+            "EventData.TargetImage": "alert.target_image",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [
+            "EventData.SourceImage",
+            "EventData.SourceUser"
+          ],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    },
+    "BM-009": {
+      "alert_file": "data/benchmark/alerts/BM-009.json",
+      "alert_sha256": "cb450b3d24e1fc67421398361a5463807f4b7414ba21ebc88af02168ccb42032",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.IntegrityLevel",
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [
+        "EventData.IntegrityLevel"
+      ],
+      "decision": "eligible"
+    },
+    "BM-010": {
+      "alert_file": "data/benchmark/alerts/BM-010.json",
+      "alert_sha256": "10ca28e6beb114fdbfa04d0fd83cf4f62d906cba2a39753a66cb5d2fde0718c1",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    },
+    "BM-011": {
+      "alert_file": "data/benchmark/alerts/BM-011.json",
+      "alert_sha256": "faae095b0e35c300881e34b48a9f7f89b9c55b01f4357640f83fcb638817610b",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    },
+    "BM-012": {
+      "alert_file": "data/benchmark/alerts/BM-012.json",
+      "alert_sha256": "d364a141a77ab24111fde863378ea7889a2efacd2380d06a6a8ce7add39bc8f4",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [
+            "EventData.ParentImage",
+            "EventData.User"
+          ],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    },
+    "BM-013": {
+      "alert_file": "data/benchmark/alerts/BM-013.json",
+      "alert_sha256": "ff1e7169743ddbf0649dd53793bac2e34f90d5f2807a37a9bcf3fabc76704426",
+      "event_count": 2,
+      "events": [
+        {
+          "event_id": 3,
+          "submitted": {
+            "EventData.DestinationIp": "alert.network.destination_ip",
+            "EventData.DestinationPort": "alert.network.destination_port",
+            "EventData.Image": "alert.image",
+            "EventData.Initiated": "alert.network.initiated",
+            "EventData.Protocol": "alert.network.protocol",
+            "EventData.SourceIp": "alert.network.source_ip",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        },
+        {
+          "event_id": 3,
+          "submitted": {
+            "EventData.DestinationIp": "alert.network.destination_ip",
+            "EventData.DestinationPort": "alert.network.destination_port",
+            "EventData.Image": "alert.image",
+            "EventData.Initiated": "alert.network.initiated",
+            "EventData.Protocol": "alert.network.protocol",
+            "EventData.SourceIp": "alert.network.source_ip",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "blocked_multi_event"
+    },
+    "BM-014": {
+      "alert_file": "data/benchmark/alerts/BM-014.json",
+      "alert_sha256": "134b6eaaae075e03c49b871ff18dec144712355ef9aa08a1f4487c0ad16325b8",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 3,
+          "submitted": {
+            "EventData.DestinationPort": "alert.network.destination_port",
+            "EventData.Image": "alert.image",
+            "EventData.Initiated": "alert.network.initiated",
+            "EventData.Protocol": "alert.network.protocol",
+            "EventData.SourceIp": "alert.network.source_ip",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.SourceHostname",
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [
+        "EventData.SourceHostname"
+      ],
+      "essential_basis": "Gold min_evidence (data/benchmark/manifest.csv) names \"from SourceHostname BASTION-01\"; the reference checks /Event/EventData/SourceHostname = BASTION-01.",
+      "referenced_omitted": [],
+      "decision": "blocked_evidence_loss"
+    },
+    "BM-015": {
+      "alert_file": "data/benchmark/alerts/BM-015.json",
+      "alert_sha256": "58e33e755c4bc0f95fcbe8dff410e6965c7e09cf0b1f8a21c611228867ec1c6d",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 3,
+          "submitted": {
+            "EventData.DestinationIp": "alert.network.destination_ip",
+            "EventData.DestinationPort": "alert.network.destination_port",
+            "EventData.Image": "alert.image",
+            "EventData.Initiated": "alert.network.initiated",
+            "EventData.Protocol": "alert.network.protocol",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [
+            "EventData.User"
+          ],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    },
+    "BM-016": {
+      "alert_file": "data/benchmark/alerts/BM-016.json",
+      "alert_sha256": "7d30b97b66696e89b2957d0b840ecbf086ecb8c6cd7ed652a3f3ca3deb9d5e2c",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 3,
+          "submitted": {
+            "EventData.DestinationHostname": "alert.network.destination_hostname",
+            "EventData.DestinationIp": "alert.network.destination_ip",
+            "EventData.DestinationPort": "alert.network.destination_port",
+            "EventData.Image": "alert.image",
+            "EventData.Initiated": "alert.network.initiated",
+            "EventData.Protocol": "alert.network.protocol",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    },
+    "BM-017": {
+      "alert_file": "data/benchmark/alerts/BM-017.json",
+      "alert_sha256": "92984ead98bb0b544c4fa0a7ac4b77311d692e2bc15d973c6a20af0b256a906b",
+      "event_count": 2,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        },
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "blocked_multi_event"
+    },
+    "BM-018": {
+      "alert_file": "data/benchmark/alerts/BM-018.json",
+      "alert_sha256": "0f61ad59b32800842816c32a19b186ebff507d00f47e227f5b901e75744a23c7",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 13,
+          "submitted": {
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.Details",
+            "EventData.EventType",
+            "EventData.TargetObject",
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [
+        "EventData.Details",
+        "EventData.TargetObject"
+      ],
+      "essential_basis": "Gold min_evidence (data/benchmark/manifest.csv) names \"DisableAntiSpyware registry value DWORD (1)\": TargetObject holds the DisableAntiSpyware key and Details the DWORD (1) value.",
+      "referenced_omitted": [],
+      "decision": "blocked_evidence_loss"
+    },
+    "BM-019": {
+      "alert_file": "data/benchmark/alerts/BM-019.json",
+      "alert_sha256": "7c37af06ac55367f7c69413e0c8b9185f861efecec494a4dce7a3c851ad47a65",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    },
+    "BM-020": {
+      "alert_file": "data/benchmark/alerts/BM-020.json",
+      "alert_sha256": "f3fe43bf84e90cd24ef651ee64e1f1d744bad252c4997cf7b2e3d15003656821",
+      "event_count": 1,
+      "events": [
+        {
+          "event_id": 1,
+          "submitted": {
+            "EventData.CommandLine": "alert.command_line",
+            "EventData.Image": "alert.image",
+            "EventData.ParentImage": "alert.parent_image",
+            "EventData.User": "alert.user",
+            "System.Computer": "alert.host",
+            "System.EventID": "alert.event_id",
+            "System.TimeCreated": "alert.time"
+          },
+          "absent_as_null": [],
+          "omitted": [
+            "EventData.UtcTime",
+            "System.Channel",
+            "System.Provider"
+          ]
+        }
+      ],
+      "essential_omitted": [],
+      "essential_basis": "",
+      "referenced_omitted": [],
+      "decision": "eligible"
+    }
+  }
+}
