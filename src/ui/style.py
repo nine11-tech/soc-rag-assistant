@@ -51,14 +51,17 @@ PALETTE = {
         "error_text": "#fecaca",
         "card_shadow": "#000000",
     },
+    # Light: near-white page, white cards with a thin neutral border and a soft
+    # shadow. No warm or violet tints on surfaces. Text and muted text are
+    # >= 4.5:1 on both #ffffff and #f7f7fa; input borders >= 3:1.
     "light": {
-        "bg": "#ece9e5",
-        "surface": "#f8f6f3",
-        "raised": "#e2ded9",
-        "border": "#c0b9b0",
-        "input_border": "#736c64",
-        "text": "#241f1b",
-        "muted": "#554e47",
+        "bg": "#f7f7fa",
+        "surface": "#ffffff",
+        "raised": "#ffffff",
+        "border": "#e4e4ea",
+        "input_border": "#868b98",
+        "text": "#1f2430",
+        "muted": "#5a6070",
         "pink": "#be185d",
         "violet": "#8b5cf6",
         "blue": "#1d4ed8",
@@ -76,7 +79,7 @@ PALETTE = {
         "unknown_text": "#3f3f46",
         "error_bg": "#fff1f2",
         "error_text": "#881337",
-        "card_shadow": "#34291f",
+        "card_shadow": "#111827",
     },
 }
 
@@ -900,26 +903,69 @@ body:has([data-testid="stChatInputFileUploadButton"]:is(:hover, :focus-within))
 {_severity_rules()}
 """
 
-# Streamlit picks code token colours from its native theme. Provide a legible
-# foreground on the app's light code surface when the native theme is dark.
+# Streamlit picks code text colours from its native theme (dark in config.toml).
+# Code lines are bare text nodes in <code>, so set the colour on pre/code too.
 _LIGHT_CODE = f"""
+[data-testid="stCode"] :is(pre, code),
 [data-testid="stCode"] code :is(span, div) {{ color: {P["text"]} !important; }}
+[class*="st-key-blocking-notice-"] [data-testid="stCode"] :is(pre, code),
 [class*="st-key-blocking-notice-"] [data-testid="stCode"] code :is(span, div) {{
     color: {P["error_text"]} !important;
 }}
+[data-testid="stCode"] pre {{
+    border: 1px solid {P["border"]};
+}}
+[class*="st-key-blocking-notice-"] [data-testid="stCode"] pre {{
+    border: none;
+}}
 """
 
+# Light surfaces: white cards on the near-white page, soft neutral shadow.
+# Hover uses the page colour (raised is white here), and the selected history
+# card keeps a white surface with the violet accent instead of a violet tint.
+_CARD_SHADOW = f"0 1px 2px {tint('card_shadow', 6)}, 0 2px 8px {tint('card_shadow', 5)}"
 _LIGHT_CARDS = f"""
+[data-testid="stSidebar"] {{
+    background: {P["bg"]};
+}}
 [data-testid="stChatMessage"],
 [class*="st-key-history-card-"],
-[class*="st-key-qrow-"] {{
-    box-shadow: 0 2px 5px {tint("card_shadow", 9)};
+[class*="st-key-qrow-"],
+[data-testid="stSidebar"] [data-testid="stExpander"] details {{
+    box-shadow: {_CARD_SHADOW};
 }}
-[class*="st-key-history-card-"]:not([class*="-selected-"]) {{
+[class*="st-key-history-card-"],
+[class*="st-key-history-card-"]:has(button:active:enabled),
+[data-testid="stSidebar"] [data-testid="stExpander"] details {{
     background: {P["surface"]};
 }}
-[class*="st-key-history-card-"]:has(button:enabled):hover {{
-    background: {P["raised"]};
+[class*="st-key-history-card-"][class*="-selected-"] {{
+    background: {P["surface"]};
+    border-color: {P["violet"]};
+    box-shadow: inset 3px 0 0 {P["violet"]}, {_CARD_SHADOW};
+}}
+[class*="st-key-history-card-"]:has(button:enabled):hover,
+[class*="st-key-qrow-"]:hover,
+.st-key-qhead,
+[data-testid="stSelectboxVirtualDropdown"] [role="option"]:is(
+    [data-focused], [data-hovered], [aria-selected="true"]
+) {{
+    background: {P["bg"]};
+}}
+/* Streamlit's native :disabled:hover colour (from the dark config theme) is
+   near-white; the selected history card's button is disabled. */
+[class*="st-key-history-card-"] button:is(:hover, :focus-visible, :active, :disabled) {{
+    color: {P["text"]} !important;
+}}
+[class*="st-key-mitre-"] a {{
+    background: {P["surface"]};
+}}
+[data-testid="stExpander"] details[open] > summary {{
+    border-bottom: 1px solid {P["border"]};
+}}
+[data-testid="stExpander"] summary:focus-visible {{
+    outline: 2px solid {P["violet"]};
+    outline-offset: -2px;
 }}
 """
 

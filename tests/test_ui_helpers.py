@@ -799,6 +799,63 @@ def test_css_uses_only_palette_colours() -> None:
         assert hex_colours == {c.lower() for c in style.PALETTE[theme].values()}
 
 
+def test_dark_palette_is_unchanged() -> None:
+    """Light-theme work must never change Dark: these are the reviewed Dark values."""
+    from ui import style
+
+    assert style.PALETTE["dark"] == {
+        "bg": "#0a0a0b",
+        "surface": "#111113",
+        "raised": "#18181b",
+        "border": "#26262b",
+        "input_border": "#686873",
+        "text": "#f4f4f5",
+        "muted": "#a1a1aa",
+        "pink": "#ec4899",
+        "violet": "#8b5cf6",
+        "blue": "#3b82f6",
+        "accent_text": "#c4b5fd",
+        "primary_bg": "#6d28d9",
+        "primary_text": "#ffffff",
+        "critical": "#ef4444",
+        "high": "#f97316",
+        "medium": "#f59e0b",
+        "low": "#22c55e",
+        "unknown": "#71717a",
+        "critical_text": "#fca5a5",
+        "medium_text": "#fcd34d",
+        "low_text": "#86efac",
+        "unknown_text": "#d4d4d8",
+        "error_bg": "#32191d",
+        "error_text": "#fecaca",
+        "card_shadow": "#000000",
+    }
+
+
+def test_light_palette_contrast() -> None:
+    """Light text is >= 4.5:1 and input borders >= 3:1 on both light surfaces."""
+    from ui import style
+
+    def luminance(colour: str) -> float:
+        channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def ratio(a: str, b: str) -> float:
+        high, low = sorted([luminance(a), luminance(b)], reverse=True)
+        return (high + 0.05) / (low + 0.05)
+
+    light = style.PALETTE["light"]
+    assert light["bg"] == "#f7f7fa" and light["surface"] == "#ffffff"
+    for background in (light["bg"], light["surface"]):
+        for name in ("text", "muted", "accent_text", "critical_text", "medium_text", "low_text"):
+            assert ratio(light[name], background) >= 4.5, name
+        assert ratio(light["unknown_text"], background) >= 4.5
+        assert ratio(light["input_border"], background) >= 3
+    assert ratio(light["primary_text"], light["primary_bg"]) >= 4.5
+    assert ratio(light["error_text"], light["error_bg"]) >= 4.5
+
+
 def test_file_chip() -> None:
     assert helpers.file_chip({"name": "alert.json", "size": 2150}) == "alert.json · 2.1 KB"
     assert helpers.file_chip({"name": "a.json", "size": 512}) == "a.json · 512 B"
