@@ -538,15 +538,32 @@ with st.container(key="review-notice"):
     st.text(L["review_notice"])
 
 
+class LoadingApi:
+    """Show a spinner at each API call while keeping the conversation logic UI-free."""
+
+    def analyze(self, alert: dict[str, Any], source: str, language: str) -> dict[str, Any]:
+        with st.spinner(L["working_analyze"]):
+            return helpers.analyze(alert, source, language)
+
+    def chat(
+        self,
+        conversation_id: str,
+        report: dict[str, Any],
+        question: str,
+        language: str,
+        history: list[dict[str, str]],
+    ) -> dict[str, Any]:
+        with st.spinner(L["working_chat"]):
+            return helpers.chat(conversation_id, report, question, language, history)
+
+
 def render_pending_request() -> None:
     pending = state["pending"]
-    # Show what the analyst sent right away, with a "working" bubble.
     render_message("pending", conversation.analyst_message(pending))
     with st.chat_message("assistant"):
         with st.container(key="role-assistant-pending"):
             st.text(L["role_assistant"])
-        with st.spinner(L["working"]):
-            conversation.process(state, helpers)
+        conversation.process(state, LoadingApi())
 
 
 def render_transcript() -> None:
@@ -558,12 +575,12 @@ def render_transcript() -> None:
     # Streamlit enables its scroll hook with a pixel height. The stylesheet
     # sizes this scrollport to the space left by the header and composer.
     with st.container(key=key, height=1, border=False, autoscroll=True):
-        if state["report"] is None and not busy:
+        if state["report"] is None:
             render_queue()
 
         last_index = len(messages) - 1
         for index, message in enumerate(messages):
-            render_message(index, message, is_last=(index == last_index and not busy))
+            render_message(index, message, is_last=(index == last_index))
 
         if busy:
             render_pending_request()

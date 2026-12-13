@@ -4,10 +4,13 @@ that no interface label of the OTHER language appears.
 The page's HTTP calls go to our FastAPI app in memory (no server needed).
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx2
 import pytest
+import streamlit as st
 from fastapi.testclient import TestClient
 from streamlit.testing.v1 import AppTest
 
@@ -17,8 +20,8 @@ UI_DIR = Path(__file__).resolve().parent.parent / "src" / "ui"
 APP_PATH = str(UI_DIR / "app.py")
 
 # The page imports `from ui import helpers`: the same module object as here.
+from ui import conversation, style  # noqa: E402
 from ui import helpers as page_helpers  # noqa: E402
-from ui import style  # noqa: E402
 
 # Language names are written in their own language on purpose.
 NATIVE_NAMES = {"Français", "English"}
@@ -134,6 +137,88 @@ def test_theme_switch_is_localized_and_survives_language_change(page: AppTest) -
             style.STYLESHEETS["light"]
         ]
         assert not at.exception
+
+
+def pause_pending_request(_state: conversation.State, _api: conversation.Api) -> None:
+    """Stop after rendering busy widgets so AppTest can inspect the pending run."""
+    st.stop()
+
+
+def test_pending_triage_disables_actions_and_clears_after_failure(
+    page: AppTest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = page.run()
+    at.button(key="qbtn-0").click().run()
+    history_key = f"history-open-{at.session_state['conversation_id']}"
+    at.button(key="new-triage").click().run()
+    assert not at.sidebar.button(key=history_key).proto.disabled
+
+    with monkeypatch.context() as paused:
+        paused.setattr(conversation, "process", pause_pending_request)
+        at.button(key="qbtn-3").click().run()
+        assert at.session_state["pending"]["kind"] == "alert"
+        assert at.chat_input(key="chat_box").proto.disabled
+        assert at.sidebar.button(key=history_key).proto.disabled
+        assert at.sidebar.button(key="new-triage").proto.disabled
+        for index in range(len(page_helpers.list_samples())):
+            assert at.button(key=f"qbtn-{index}").proto.disabled
+
+    monkeypatch.setattr(page_helpers, "analyze", lambda *_args: {"ok": False, "error": "timeout"})
+    at.run()
+    assert not at.exception
+    assert at.session_state["pending"] is None
+    assert at.error[0].value == page_helpers.load_labels("fr")["error_timeout"]
+    assert not at.chat_input(key="chat_box").proto.disabled
+    assert not at.sidebar.button(key=history_key).proto.disabled
+    assert not at.sidebar.button(key="new-triage").proto.disabled
+    assert not at.button(key="qbtn-3").proto.disabled
+
+
+def test_pending_follow_up_disables_suggestions_until_the_reply(
+    page: AppTest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = page.run()
+    at.button(key="qbtn-3").click().run()
+
+    with monkeypatch.context() as paused:
+        paused.setattr(conversation, "process", pause_pending_request)
+        at.chat_input(key="chat_box").set_value("Que manque-t-il ?").run()
+        assert at.session_state["pending"]["kind"] == "question"
+        assert at.chat_input(key="chat_box").proto.disabled
+        suggestions = [button for button in at.button if (button.key or "").startswith("sugg-")]
+        assert suggestions and all(button.proto.disabled for button in suggestions)
+
+    at.run()
+    assert not at.exception
+    assert at.session_state["pending"] is None
+    assert at.session_state["messages"][-1]["kind"] == "answer"
+    assert not at.chat_input(key="chat_box").proto.disabled
+
+
+@pytest.mark.parametrize(
+    ("language", "question"), [("fr", "Que manque-t-il ?"), ("en", "What is missing?")]
+)
+def test_only_api_calls_show_localized_spinners(
+    page: AppTest, monkeypatch: pytest.MonkeyPatch, language: str, question: str
+) -> None:
+    stages: list[str] = []
+
+    @contextmanager
+    def record_spinner(label: str) -> Iterator[None]:
+        stages.append(label)
+        yield
+
+    monkeypatch.setattr(st, "spinner", record_spinner)
+    at = page.run()
+    at.sidebar.radio(key="ui_language").set_value(language).run()
+    at.chat_input(key="chat_box").set_value('{"EventID":}').run()
+    assert at.error and stages == []
+
+    at.button(key="qbtn-3").click().run()
+    at.chat_input(key="chat_box").set_value(question).run()
+    assert not at.exception
+    labels = page_helpers.load_labels(language)
+    assert stages == [labels["working_analyze"], labels["working_chat"]]
 
 
 @pytest.mark.parametrize("language", ["en", "fr"])

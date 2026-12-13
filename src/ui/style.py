@@ -469,6 +469,9 @@ button, a, [data-testid="stChatInput"] {{
 [class*="st-key-role-analyst-"] [data-testid="stText"] {{
     color: {P["accent_text"]} !important;
 }}
+[data-testid="stSpinner"] [data-testid="stMarkdownContainer"] p {{
+    color: {P["text"]};
+}}
 [class*="st-key-alert-card-"] {{
     background: {P["bg"]};
     border: 1px solid {P["border"]};
@@ -501,6 +504,9 @@ button, a, [data-testid="stChatInput"] {{
 }}
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary:hover p {{
     color: {P["text"]} !important;
+}}
+[data-testid="stExpander"] details[open] > summary {{
+    background: {P["raised"]};
 }}
 
 /* ======================= Persistent error panels ======================= */
