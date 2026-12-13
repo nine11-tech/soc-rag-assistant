@@ -49,7 +49,7 @@
   "rejected_input": "Saisie refusée.",
   "input_empty": "Saisissez ou joignez une alerte JSON.",
   "input_too_large": "La saisie fait {size} octets. La limite est de {limit} octets.",
-  "input_invalid_json": "L’alerte contient du JSON mal formé.",
+  "input_invalid_json": "L’alerte contient du JSON mal formé (ligne {line}, colonne {column}).",
   "input_not_object": "L’alerte doit être un objet JSON.",
   "input_too_deep": "Le JSON dépasse la limite de {limit} niveaux d’imbrication, en comptant l’objet de requête.",
   "input_decoder_depth": "Le JSON est trop imbriqué pour être lu en toute sécurité.",

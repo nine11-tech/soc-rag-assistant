@@ -1,0 +1,1 @@
+run_id,case_id,alert_sha256,report_path,report_sha256,claim_id,claim_pointer,claim_text,claim_kind,evidence_pointers,corpus_version,reported_mitre,gold_mitre,mitre_comparison,annotator_a,label_a,rationale_a,annotator_b,label_b,rationale_b,agreement,status,final_label,adjudicator,adjudication_rationale

@@ -141,7 +141,7 @@
     "data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/manifest.yml": "10690177ae5d9aa4ba146b2c2f8ff8d40f6b1a86a044d534d6876bfc63127704",
     "docs/evaluation/protocole-evaluation.md": "2e3af7e9a770e2ed983224974b0412ded1b2599b86ea7ae16ff20b6066d382b7",
     "docs/evaluation/annotation-guide.md": "26ba3b40fd8e05bdadbefcf11b6042188c23b9ff5e96a2d4014071e6cd738a0b",
-    "docs/runbooks/real-deployment.md": "b7eea7924eccaf7a4cb8b185424de0fc6f8dec92eb75f3ef8108268830399175",
+    "docs/runbooks/real-deployment.md": "134654ba0efb4e1b1adfe779ad190b234728ed97d00f65c748c1f2095bb279f2",
     "src/api/schemas.py": "3d419f2777e5a1f07c1f05a3fa699032c23483f0231fefbf46892fca89251e59",
     "src/generation/compact.py": "9351522d3f24e629e134636c40478425923a4b40db3e30ce109e20182d764716",
     "src/generation/prompts/report.py": "1f029cc88a06d2e41c5d96cec47616defeaa3803c05fe8044f2770e3e1c4aa18",

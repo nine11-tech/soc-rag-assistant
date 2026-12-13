@@ -1,5 +1,6 @@
 """Tests for src/ui/conversation.py: one request at a time, every question answered."""
 
+import re
 from typing import Any, Never
 
 import httpx2
@@ -141,7 +142,9 @@ def test_every_analyst_message_gets_an_answer_or_an_error(
     send(
         state,
         api,
-        conversation.file_error_request("bad.json", {"code": "invalid_json", "params": {}}),
+        conversation.file_error_request(
+            "bad.json", {"code": "invalid_json", "params": {"line": 1, "column": 2}}
+        ),
     )
 
     monkeypatch.setattr(helpers, "get_api_url", lambda: "http://127.0.0.1:1")  # API down
@@ -231,21 +234,23 @@ def test_file_plus_question_answers_about_the_new_report(api: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    "data, expected",
+    "data, expected, params",
     [
-        (b"{not json", "invalid_json"),
-        (b"[1, 2, 3]", "not_object"),
-        (b"\xff\xfe\x00bad", "invalid_utf8"),
+        (b"{not json", "invalid_json", {"line": 1, "column": 2}),  # position only (#127)
+        (b"[1, 2, 3]", "not_object", {}),
+        (b"\xff\xfe\x00bad", "invalid_utf8", {}),
     ],
     ids=["broken-json", "not-an-object", "not-utf8"],
 )
-def test_invalid_file_gives_a_clear_error(api: Any, data: bytes, expected: str) -> None:
+def test_invalid_file_gives_a_clear_error(
+    api: Any, data: bytes, expected: str, params: dict[str, int]
+) -> None:
     state = new_state()
     attach(state, api, "bad.json", data)
     chip_msg, reply = state["messages"]
     assert chip_msg["kind"] == "attachment" and chip_msg["file"]["name"] == "bad.json"
     assert reply["label"] == "file_error" and reply["error"]
-    assert reply["validation"] == {"code": expected, "params": {}}
+    assert reply["validation"] == {"code": expected, "params": params}
     assert reply["details"] is None
     assert state["report"] is None
 
@@ -440,3 +445,61 @@ def test_slow_api_gives_a_timeout_message(api: Any, monkeypatch: pytest.MonkeyPa
     send(state, api, conversation.alert_request({"EventID": 1}, None, "sysmon", "en"))
     assert state["messages"][-1]["label"] == "error_timeout"
     assert conversation.every_analyst_message_is_answered(state["messages"])
+
+
+# ---------------------------------------------------------------------------
+# #128 R1-F2: a follow-up after reopening a conversation uses ITS report
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("language", "question", "expected_gap"),
+    [
+        ("fr", "Quelles preuves manquent ?", "Contenu décodé de l'EncodedCommand"),
+        ("en", "What evidence is missing?", "Decoded content of the EncodedCommand"),
+    ],
+)
+def test_reopened_conversation_follow_up_uses_its_own_report(
+    api: Any, language: str, question: str, expected_gap: str
+) -> None:
+    """Runbook steps 2-5: PowerShell, benign file, network paste, reopen PowerShell, ask."""
+    sent_reports: list[dict[str, Any]] = []
+
+    class Spy:
+        """helpers, but records the report each /chat call is about."""
+
+        analyze = staticmethod(helpers.analyze)
+
+        @staticmethod
+        def chat(*args: Any) -> dict[str, Any]:
+            sent_reports.append(args[1])
+            result: dict[str, Any] = helpers.chat(*args)
+            return result
+
+    state = new_state()
+    ps_alert = helpers.load_sample_alert("sysmon_suspicious_powershell.json")
+    send(state, Spy, conversation.alert_request(ps_alert, "ps.json", "sysmon", language))
+    powershell_id, powershell_report = state["conversation_id"], state["report"]
+    assert not powershell_report["abstained"]
+
+    assert conversation.start_new(state)
+    benign = helpers.SAMPLES_DIR.joinpath("sysmon_benign_admin.json").read_bytes()
+    send(state, Spy, conversation.request_from_submission("", "b.json", benign, "sysmon", language))
+    assert conversation.start_new(state)
+    network = helpers.SAMPLES_DIR.joinpath("sysmon_network_unknown.json").read_text("utf-8")
+    send(state, Spy, conversation.request_from_text(network, "sysmon", language))
+    assert state["report"]["abstained"]  # the last triaged report is the abstention
+
+    assert conversation.switch_to(state, powershell_id)
+    assert state["report"] == powershell_report
+    send(state, Spy, conversation.request_from_text(question, "sysmon", language))
+
+    assert sent_reports == [powershell_report]  # never the network abstention report
+    answer = state["messages"][-1]
+    assert answer["kind"] == "answer" and answer["topic"] == "missing"
+    text = answer["answer"][language]
+    assert expected_gap in text
+    # The fields this report observed are never listed as missing.
+    observed = {fact["field"] for fact in powershell_report["observed_facts"]}
+    assert {"Image", "CommandLine", "ParentImage"} <= observed
+    assert not [field for field in observed if re.search(rf"\b{field}\b", text)]
