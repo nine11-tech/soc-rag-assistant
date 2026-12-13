@@ -75,12 +75,18 @@ A zero denominator yields null, never zero. Counts and exact numerator/denominat
 are preserved; displayed numeric values are convenience approximations.
 
 H_alert is affected scorable responses / scorable responses, counting each case
-once. An affected response has U or C, and under `count_as_error` also D; when D
-is excluded, a D-only reviewed response remains in the alert denominator. The
-supplement distinguishes reviewed abstentions, failed cases, blocked cases,
-missing outputs and exclusions. It reports their counts and fixed-20 frequency
-for abstentions and technical failures, not abstention quality. The current
-[#146 technical plan](s5-09-evidence-inventory.md) has 20 planned cases, 13
+once. Under the current input contract, only `annotated` cases count as scorable;
+`abstention` cases are excluded because neither the coverage supplement nor the
+checker records a review of abstention quality. Checker validation of the report
+and receipt is not a quality judgment. `abstention_quality` is `not_assessed`;
+no justified/excessive/unresolved classification is inferred. If there are no
+annotated cases, H_alert is not calculable. An affected response has U or C, and
+under `count_as_error` also D; when D is excluded, a D-only reviewed response
+remains in the alert denominator. The supplement distinguishes abstentions,
+failed cases, blocked cases, missing outputs and exclusions. It reports their
+counts and abstention frequency over the fixed 20 planned cases, not abstention
+quality. A future reviewed-abstention contract and policy would require review.
+The current [#146 technical plan](s5-09-evidence-inventory.md) has 20 planned cases, 13
 technically eligible and seven blocked: BM-005, BM-013 and BM-017 are
 multi-event; BM-001, BM-002, BM-014 and BM-018 lose essential evidence in the
 submitted representation. This plan is not a record of execution or a freeze

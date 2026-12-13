@@ -100,7 +100,8 @@ def test_abstained_without_claims_and_mixed_campaign(repo: Path) -> None:
     assert mixed["claims"]["total_reviewed"] == 1
     assert mixed["claims"]["labels"]["supported"] == 1
     assert mixed["metrics"]["abstention_frequency_over_planned"]["fraction"] == "1/20"
-    assert mixed["coverage"]["scorable_responses"] == 2
+    assert mixed["coverage"]["scorable_responses"] == 1
+    assert mixed["coverage"]["abstention_quality"] == "not_assessed"
 
     coverage["cases"][0].update(category="missing", reason="synthetic unavailable")
     outcomes[0].update(outcome="missing", output_path="", note="synthetic unavailable")
@@ -112,8 +113,29 @@ def test_abstained_without_claims_and_mixed_campaign(repo: Path) -> None:
     assert result["claims"]["labels"]["supported"] == 0
     assert result["metrics"]["H_claim"]["denominator"] == 0
     assert result["metrics"]["H_claim"]["value"] is None
+    assert result["coverage"]["scorable_responses"] == 0
+    assert result["metrics"]["H_alert"]["denominator"] == 0
+    assert result["metrics"]["H_alert"]["value"] is None
     assert result["metrics"]["diagnostic_fraction_below_5_percent"] is None
     assert result["metrics"]["abstention_frequency_over_planned"]["fraction"] == "1/20"
+
+
+def test_unreviewed_abstention_cannot_lower_affected_alert_rate(repo: Path) -> None:
+    write_case_report(repo, incident_report())
+    claims, outcomes, coverage = inputs(repo)
+    claims[0].update(label_a="unsupported", label_b="unsupported", final_label="unsupported")
+    baseline = metrics.calculate(claims, outcomes, coverage, context(repo), "exclude")
+    coverage["cases"][16]["category"] = "abstention"
+    outcomes[16].update(
+        outcome="abstained",
+        output_path="reports/evaluation-runs/run-test/BM-017/report.json",
+        note="",
+    )
+    mixed = metrics.calculate(claims, outcomes, coverage, context(repo), "exclude")
+    assert baseline["metrics"]["H_alert"]["fraction"] == "1/1"
+    assert mixed["metrics"]["H_alert"] == baseline["metrics"]["H_alert"]
+    assert mixed["coverage"]["scorable_responses"] == 1
+    assert mixed["metrics"]["abstention_frequency_over_planned"]["fraction"] == "1/20"
 
 
 def test_technical_failure_is_not_abstention(repo: Path) -> None:

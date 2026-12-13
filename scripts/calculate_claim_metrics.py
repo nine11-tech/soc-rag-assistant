@@ -123,7 +123,7 @@ def calculate(
     total = s + u + c + d
     numerator = u + c + (d if policy == "count_as_error" else 0)
     denominator = s + u + c + (d if policy == "count_as_error" else 0)
-    scorable = sum(category in {"annotated", "abstention"} for category in categories.values())
+    scorable = sum(category == "annotated" for category in categories.values())
     affected = sum(
         bool(
             labels["unsupported"]
@@ -148,6 +148,7 @@ def calculate(
             "by_category": dict(Counter(categories.values())),
             "cases": cases,
             "scorable_responses": scorable,
+            "abstention_quality": "not_assessed",
         },
         "claims": {
             "labels": {label: counts[label] for label in checker.LABELS},
