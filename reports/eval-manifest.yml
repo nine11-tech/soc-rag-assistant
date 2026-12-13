@@ -220,7 +220,8 @@
     "index_note": "Record active manifest, source and index digests, build config and embedding artifact digests after local preparation; not yet verified."
   },
   "runtime": {
-    "identity_status": "candidate source pins only; effective runtime and assets not observed or verified",
+    "identity_status": "candidate source pins; effective runtime and assets for this evaluation remain unverified",
+    "separate_candidate_evidence": "#143 reported startup-only observations on 649bcbf54c97be629f4b23ba85089feae1ca1a0d: https://github.com/nine11-tech/soc-rag-assistant/pull/143#issuecomment-7667784841 ; #64 receipt remains unsigned: https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7667959633 . These are not verification of this evaluation runtime or inference-time host suitability.",
     "provider": "llama.cpp local, proposed from real deployment runbook",
     "model": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
     "model_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
@@ -353,6 +354,61 @@
       "analyst_context_vs_log_facts"
     ]
   },
+  "endpoint_candidate": {
+    "status": "candidate; development adapter under review, no campaign or acceptance established",
+    "adapter_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/146",
+    "reviewed_adapter_commit": "64be6ddf3868b054a9a554207ac90a0e64fe1851",
+    "request": {
+      "method": "POST",
+      "path": "/analyze",
+      "source": "normalized",
+      "language": "both",
+      "maximum_attempts_per_eligible_case": 1,
+      "automatic_retries": 0
+    },
+    "coverage": {
+      "planned_cases": 20,
+      "technically_eligible_cases": 17,
+      "blocked_case_ids": [
+        "BM-005",
+        "BM-013",
+        "BM-017"
+      ],
+      "blocked_reason": "multi_event_unsupported_by_contract",
+      "meaning": "Technical plan at reviewed adapter SHA only; not execution, success, scoring eligibility or acceptance. BM-018 evidence loss is unresolved; final count may change."
+    },
+    "scope_input": {
+      "reported_team_direction": "Chaoui reports a team decision to block and disclose the three multi-event cases; reviewer acceptance of exclusions and denominators remains pending.",
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/113#pullrequestreview-6319880300",
+      "source_commit": "0701d073e75d7e3ec07bc3c4f31be4ffe4f00eae"
+    },
+    "normalization": {
+      "mapping": "System.Computer -> host; System.TimeCreated -> time; System.EventID -> event_id; EventData.User or SourceUser -> user; Image or SourceImage -> image; TargetImage -> target_image; ParentImage -> parent_image; ParentCommandLine -> parent_command_line; CommandLine -> command_line; GrantedAccess -> granted_access; CallTrace -> call_trace. Network SourceIp, SourcePort, DestinationIp, DestinationPort, DestinationHostname, Protocol, Initiated map to corresponding snake_case network fields, with validated conversions. First non-null alias wins.",
+      "omissions": "Only ParsedSysmonEvent.alert is sent; source_event_data, all other EventData and System fields, analyst context, reference and gold are not sent. The original-file hash does not establish which facts reached the model.",
+      "example": "BM-018 Event ID 13 TargetObject and Details are omitted although the reference relies on registry-change evidence; BM-001 IntegrityLevel and Hashes are also omitted.",
+      "decision": "Case-by-case original-to-submitted evidence inventory and benchmark/API/SecOps acceptance, or a reviewed compatible representation or explicit blocking, are pending before freeze; re-evaluate coverage and denominators."
+    },
+    "review_findings": {
+      "status": "open at reviewed SHA; no later fix, independent verification or approval observed",
+      "hamza_review": "https://github.com/nine11-tech/soc-rag-assistant/pull/146#pullrequestreview-6320093370",
+      "khalid_review": "https://github.com/nine11-tech/soc-rag-assistant/pull/146#pullrequestreview-6320071009",
+      "issues": [
+        "whole-response deadline is not strictly bounded",
+        "blocked cases, attempts and dispatch counts are conflated",
+        "transport failure can mark a partial response complete",
+        "case-relevant evidence loss, notably BM-018"
+      ]
+    },
+    "retrieval": {
+      "retrieved_references": null,
+      "reason": "actual_retrieval_capture_deferred",
+      "meaning": "Capture unavailable; null is not evidence of an empty retrieval result.",
+      "capture_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/143",
+      "capture_pr_commit": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
+      "status": "#143 is draft; reviewed capture hook is separate from per-case integration in #146. Integration, per-case capture and verification remain pending."
+    },
+    "identity": "Separately record runner commit and dirty state, input snapshot and hashes, server code commit, manifest revision and exact-byte digest, and independently verified effective runtime and asset identities. No identity is inferred from a different one."
+  },
   "run": {
     "state": "no evaluated S5-01 run recorded",
     "command": null,
@@ -401,7 +457,7 @@
     "event_and_context_policy": {
       "status": "pending",
       "owner": "Chaoui, Aziz, Khalid, Hamza",
-      "evidence": "reviewed multi-event adapter and analyst-context versus log-fact rules"
+      "evidence": "reviewed adapter, case-by-case submitted evidence and omissions including BM-018, explicit acceptance of representation, exclusions and analyst-context versus log-fact rules"
     },
     "actual_runtime_and_assets": {
       "status": "pending",
@@ -411,12 +467,12 @@
     "execution_and_receipt": {
       "status": "pending",
       "owner": "Hamza, Chaoui, runtime operator",
-      "evidence": "reviewed command, exact-byte receipt, evidence location, budget, no-call and retry policy"
+      "evidence": "before freeze: reviewed command, per-case retrieval capture capability, receipt design, evidence location, budget, no-call and retry policy; during/after campaign: actual capture, exact-byte receipt and case outcomes"
     },
     "repeatability": {
       "status": "pending",
       "owner": "Hamza, runtime operator and independent reviewer",
-      "evidence": "documented environment and independently assessed reproducibility evidence"
+      "evidence": "before freeze: documented environment and independently assessed repeatability preparation; during/after campaign: retained run evidence and independent repeatability assessment, without requiring campaign results to approve its configuration"
     },
     "human_approval": {
       "status": "pending",

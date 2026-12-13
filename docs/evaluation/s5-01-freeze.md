@@ -22,7 +22,8 @@ Local paths are location hints, not asset identities.
    using `docs/runbooks/real-deployment.md`. Record actual asset digests, index
    manifest, embedding, prompt and dynamic schema hashes, runtime and hardware.
    Document the exact executable campaign command only when an approved real
-   adapter exists. PR #130 currently supplies fixture mode only.
+   adapter exists. PR #130 supplies fixture mode; #146 proposes a separate
+   development endpoint adapter, still under review as detailed below.
 4. Record the approvals and all effective values in a reviewed manifest revision.
    No checker result alone constitutes human approval. Ensure the selected
    code commit and referenced files still match after any intervening changes.
@@ -85,3 +86,60 @@ Abdelhak and the operator must verify actual settings and assets; Chaoui and
 the team must decide complete multi-event handling; Aziz, Anass and Khalid must
 review scoring, benchmark and corpus decisions. Each outstanding requirement,
 owner and expected evidence is listed in `freeze_requirements` in the manifest.
+
+## Candidate endpoint and evidence representation
+
+At [#146 `64be6ddf3868b054a9a554207ac90a0e64fe1851`](https://github.com/nine11-tech/soc-rag-assistant/pull/146),
+the candidate sends `POST /analyze` with `source=normalized`, `language=both`,
+and at most one attempt per technically eligible case, with no retry. Its
+plan has 20 cases: BM-005, BM-013 and BM-017 are blocked before a request with
+`multi_event_unsupported_by_contract`; 17 are technically eligible. This is a
+plan, not 17 executions or successes, and not an accepted 20-case evaluation.
+[Chaoui's #113 review](https://github.com/nine11-tech/soc-rag-assistant/pull/113#pullrequestreview-6319880300)
+on `0701d073e75d7e3ec07bc3c4f31be4ffe4f00eae` reports the team direction to
+block and disclose these cases. Reviewer acceptance of exclusions and scoring
+denominators is still pending. Actual attempts, dispatch uncertainty, recorded
+outcomes, successes and blocked cases must be reported separately.
+
+The candidate maps System Computer, TimeCreated and EventID to host, time and
+event_id; EventData User/SourceUser and Image/SourceImage use the first non-null
+alias. TargetImage, ParentImage, ParentCommandLine, CommandLine, GrantedAccess
+and CallTrace map to their corresponding normalized fields. SourceIp, SourcePort,
+DestinationIp, DestinationPort, DestinationHostname, Protocol and Initiated map
+to the corresponding network fields with validated type conversions. Only the
+parsed `alert` is submitted: `source_event_data`, other System and EventData
+fields, analyst context, references and gold are excluded. For example BM-018
+loses `TargetObject` and `Details`, the registry-change evidence used by its
+reference; BM-001 loses `IntegrityLevel` and `Hashes`. Hashing original inputs
+does not prove their facts reached the model. Missing facts can invalidate a
+comparison against gold. [Khalid's review](https://github.com/nine11-tech/soc-rag-assistant/pull/146#pullrequestreview-6320071009)
+requests a case-by-case inventory and a decision by benchmark/API owners on a
+compatible representation or explicit blocking. Representation acceptability,
+coverage and scoring require independent review; the technical 17 may change.
+No gold or API contract is changed by this proposal.
+
+At the same SHA, [Hamza's review](https://github.com/nine11-tech/soc-rag-assistant/pull/146#pullrequestreview-6320093370)
+requests correction of the total deadline, counters and transport-error response
+completeness. These findings remain open; no later correction, independent
+verification or approval was observed. A green CI or fixture run is not a real
+campaign or approval.
+
+`retrieved_references: null` with `actual_retrieval_capture_deferred` means
+capture is unavailable, not that retrieval returned an empty list. #143 at
+`649bcbf54c97be629f4b23ba85089feae1ca1a0d` is draft: its opt-in capture hook
+received scoped code reviews, but per-case integration in #146 is still absent.
+The [reported exact-head startup attestation](https://github.com/nine11-tech/soc-rag-assistant/pull/143#issuecomment-7667784841)
+concerns that separate candidate, not the effective runtime of this evaluation;
+startup figures do not establish inference peak. The [#64 proposal](https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7667959633)
+is unsigned and host/candidate and execution approvals remain pending.
+
+Before freeze, obtain reviewed input representation and scoring decisions,
+verified candidate runtime/assets, an agreed command and receipt design,
+preparation for repeatability, and the required human approvals. Record the
+runner SHA/dirty state, input snapshot, server code SHA, manifest revision and
+exact-byte manifest hash, and effective runtime/assets as distinct identities.
+During and after the approved campaign, retain per-case requests and raw
+responses, retrieval captures or explicit unavailability, errors and exact-byte
+receipts; independently assess repeatability and complete #46 against the
+frozen outputs. Do not require those future campaign results as a prerequisite
+to approving the configuration that permits the campaign.
