@@ -116,8 +116,9 @@ docker compose down -v
 
 ## Git
 
-- Branch from `dev` for each ticket (current: `docs/S6-12-real-mode-fixes`). Close the linked issues by hand
-  after the merge into `dev`.
+- Branch from `dev` for each ticket (current: `docs/S6-12-real-mode-fixes`). Close a linked issue by hand only
+  after its acceptance criteria are met and its owner or the team has approved it. A documentation PR does not
+  close #67; that needs the independent fresh-clone reproduction.
 - PRs target `dev`, carry every ticket ID in the title and follow `.github/pull_request_template.md`.
 - Never commit `.venv` (ignored in `.gitignore`).
 - No `Co-Authored-By` or "Generated with Claude Code" lines in commits, PRs or files.

@@ -51,20 +51,36 @@ Real-mode analysis uses dense retrieval and one local llama.cpp inference slot.
   index build downloads MiniLM through ChromaDB to its default cache,
   `$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2`, not to the path above.
   After the build, copy the extracted `onnx` directory (the archive is not
-  needed):
+  needed). The copy refuses an existing destination `onnx` directory, because
+  copying into it would keep stale files. Nothing is deleted automatically:
+  move an existing directory aside yourself, then rerun the block.
 
   ```bash
-  mkdir -p "$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2"
-  cp -R "$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx" \
-    "$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2/"
+  src="$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2"
+  dest="$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2"
+  [ ! -e "$dest/onnx" ] || { echo "Move $dest/onnx aside first" >&2; false; } &&
+    mkdir -p "$dest" && cp -R "$src/onnx" "$dest/"
   ```
 
-  The deployment does not pin these files. For reference, the SHA-256 values
-  observed on the development host on 2026-12-13 were as follows. Reference
-  only. The authoritative values are the ones recorded in the #64/#134 freeze
-  receipt.
+  Then verify the copy in the same shell. `diff -r` reports any extra,
+  missing, or different file, and `sha256sum -c` compares the six required
+  files of the source against the destination. Both must succeed before use.
 
-  | File | Observed SHA-256 |
+  ```bash
+  diff -r "$src/onnx" "$dest/onnx" &&
+    sums=$(cd "$src/onnx" && sha256sum config.json model.onnx \
+      special_tokens_map.json tokenizer_config.json tokenizer.json vocab.txt) &&
+    printf '%s\n' "$sums" | (cd "$dest/onnx" && sha256sum -c -)
+  ```
+
+  The deployment does not pin these files, and the values below are not a
+  freeze. They were observed on a development host on 2026-12-13, for
+  information only. A campaign host must verify its own copy with the check
+  above. The authoritative values will come from a future approved freeze
+  receipt: #64 is an unsigned proposal and #134 is a draft, so neither is
+  approved yet.
+
+  | File | SHA-256 observed on a development host on 2026-12-13, for information only |
   | --- | --- |
   | `onnx/config.json` | `b567c7d5a55b636c95186aaf993f9a8920842b7e05a9e703e68b23cab2c3a670` |
   | `onnx/model.onnx` | `4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6` |
@@ -73,7 +89,6 @@ Real-mode analysis uses dense retrieval and one local llama.cpp inference slot.
   | `onnx/tokenizer.json` | `da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0` |
   | `onnx/vocab.txt` | `07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3` |
 
-  Compare with `sha256sum "$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2/onnx/"*`.
 - Provision `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` at
   `$HOME/.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf`
   using the [pinned provider assets](../generation/provider.md). Its SHA-256
