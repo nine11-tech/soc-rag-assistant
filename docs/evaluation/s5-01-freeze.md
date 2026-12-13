@@ -52,6 +52,19 @@ In the pinned ATT&CK Enterprise v20.0 corpus, Anass identifies
 Case-level evidence and team review remain pending; this does not approve a
 scoring policy or change gold-v1.
 
+[Aziz's corpus check](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7662824870)
+reports SHA-256 `2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278`
+for the `mitre-attack/attack-stix-data` v20.0 bundle
+`enterprise-attack/enterprise-attack-20.0.json` and these `revoked-by` links:
+
+- `T1562` -> `T1685`: `relationship--87571e4c-85c4-4c7a-9c7b-ef9aface8728`.
+- `T1070.001` -> `T1685.005`: `relationship--d0622b0a-96bd-4472-9c3c-c7992495dbe8`.
+
+The SHA matches `data/sources/mitre_attack/v20.0/manifest.yml` and
+`data/manifest.yml`. For this update the local bundle was absent, so its bytes
+and relationship objects were not independently checked. These links remain
+comparison candidates, not proof of case-level behavioral equivalence.
+
 The case-level record should retain historical gold ID and reported ID, corpus
 version and exact digest, active/revoked status and source, behavior evidence
 pointers, reviewer rationales, identities, decisions and disagreements. The

@@ -281,6 +281,18 @@
       "comparison": "T1070.001 -> T1685.005",
       "status": "candidate comparison; case-level evidence and team review pending; not an approved scoring policy"
     },
+    "aziz_revoked_by_evidence": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7662824870",
+      "author": "aziz-benihya",
+      "reported_verification": "Aziz reports hashing the official ATT&CK Enterprise v20.0 bundle and inspecting its revoked-by relationships. The manifest update checked the repository pins, not the absent local bundle.",
+      "corpus_reference": "mitre-attack/attack-stix-data tag v20.0 (commit 5bbae6aa5bf4197aa7abd44b4864d8043d4fed98), enterprise-attack/enterprise-attack-20.0.json; data/sources/mitre_attack/v20.0/manifest.yml",
+      "bundle_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+      "relations": [
+        {"historical_id": "T1562", "candidate_id": "T1685", "relationship_id": "relationship--87571e4c-85c4-4c7a-9c7b-ef9aface8728"},
+        {"historical_id": "T1070.001", "candidate_id": "T1685.005", "relationship_id": "relationship--d0622b0a-96bd-4472-9c3c-c7992495dbe8"}
+      ],
+      "status": "candidate comparisons only; case-level behavioral evidence and team review pending; no approved scoring policy"
+    },
     "denominator_abstention_and_exclusions": "pending approval before campaign",
     "policy_status": "pending_team_decision",
     "proposals": [
