@@ -695,7 +695,7 @@ def test_history_entry_keeps_successful_alert_after_second_alert_fails() -> None
     first = dict(helpers.load_sample_alert(sample), Computer="host-success")
     second = {"EventID": 1, "Computer": "host-failed"}
     report = _sample_report(sample)
-    messages = [
+    messages: list[dict[str, Any]] = [
         {"role": "analyst", "kind": "alert", "alert": first},
         {"role": "assistant", "kind": "report", "report": report},
         {"role": "analyst", "kind": "alert", "alert": second},
