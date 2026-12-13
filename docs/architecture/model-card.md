@@ -14,17 +14,20 @@ does not claim ARM64 performance or a completed endpoint campaign.
 
 ## Candidate settings
 
-Context 8192, one slot, six CPU threads, 5 GiB memory limit, temperature 0,
-seed 42, maximum 1200 output tokens, shared 300-second provider deadline,
-offline networking and loopback-only access. API and deployment defaults are
-not changed by this document.
+Both modes use an 8192-token context, one slot, six CPU threads, a 5 GiB
+container memory limit, temperature 0, seed 42, offline networking and
+loopback-only access. Compact mode uses a maximum of 1,200 output tokens; the
+documented full-mode default is 2,048. The shared provider deadline is 300
+seconds. API and deployment defaults are not changed by this document.
 
 ## Re-execution record
 
 For a stable run, record the application commit, model and corpus hashes, prompt
-version, effective settings, input/request/response hashes, timestamps, outcome,
-and machine/OS. Use one request per synthetic scenario, no automatic retries,
-and preserve interrupted artifacts. A run is not accepted merely because JSON
+version, effective prompt and response-schema hashes, settings, input/request/
+response hashes, timestamps, outcome, and machine/OS. Record the exact clean
+application commit, selected full/compact mode and effective output limit.
+Record the exact execution command and output locations (including the private
+request/response evidence directory). A run is not accepted merely because JSON
 schema validation succeeds: bilingual wording and evidence grounding require
 human review.
 
@@ -50,10 +53,12 @@ record must attach one immutable receipt containing:
   fingerprints;
 - host OS/WSL and runtime versions, CPU count, total RAM, container limits,
   operator and private evidence location;
-- one-request-per-scenario budget, the SC-03 insufficient-evidence no-call
-  decision, timeout, and an explicit no-retry policy.
+- at most one model call per eligible scenario, the SC-03 insufficient-evidence
+  no-call decision, timeout, and an explicit no-retry policy. If SC-03 remains
+  a no-call control, five inputs permit at most four model calls; the final
+  budget still requires team agreement;
+- effective prompt/schema hashes, the execution command, and output locations.
 
 The 5 GiB LLM container limit is only one process limit; it is not a statement
 of the total RAM required by the host or by other services. Khalid's SecOps
 review and the operator's machine check must be recorded with the receipt.
-
