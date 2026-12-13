@@ -50,44 +50,25 @@ Real-mode analysis uses dense retrieval and one local llama.cpp inference slot.
   `tokenizer.json` and `vocab.txt`. The loader warms up locally. The initial
   index build downloads MiniLM through ChromaDB to its default cache,
   `$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2`, not to the path above.
-  After the build, copy the extracted `onnx` directory (the archive is not
-  needed) and verify it with the block below, run as one command. It refuses
-  an existing destination `onnx` directory, because copying into it would keep
-  stale files. Nothing is deleted automatically: move an existing directory
-  aside yourself, then rerun the block. `diff -r` reports any extra, missing,
-  or different file, and `sha256sum -c` compares the six required files of the
-  source against the destination. The block stops at the first failure.
-
-  ```bash
-  bash -euo pipefail <<'EOF' || { echo "Stop: MiniLM cache not verified; do not run later steps" >&2; false; }
-  src="$HOME/.cache/chroma/onnx_models/all-MiniLM-L6-v2"
-  dest="$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2"
-  if [ -e "$dest/onnx" ]; then
-    echo "Refusing: $dest/onnx exists. Move it aside, then rerun this block." >&2
-    exit 1
-  fi
-  mkdir -p "$dest"
-  cp -R "$src/onnx" "$dest/"
-  diff -r "$src/onnx" "$dest/onnx"
-  sums=$(cd "$src/onnx" && sha256sum config.json model.onnx \
-    special_tokens_map.json tokenizer_config.json tokenizer.json vocab.txt)
-  printf '%s\n' "$sums" | (cd "$dest/onnx" && sha256sum -c -)
-  echo "MiniLM cache copied and verified"
-  EOF
-  ```
-
-  Continue only if the last line printed is `MiniLM cache copied and
-  verified`. On any failure the block prints the `Stop:` line and returns a
-  non-zero status, so a later step chained after it with `&&` does not run.
-  Do not run the model provisioning, build, or start steps below until the
-  block succeeds.
+  After the build, the provisioning chain below copies the extracted `onnx`
+  directory (the archive is not needed) with `scripts/copy_minilm_cache.sh`
+  and verifies it. The script refuses an existing destination `onnx`
+  directory, because copying into it would keep stale files. Nothing is
+  deleted automatically: move an existing directory aside yourself, then
+  rerun the chain. The script checks that the source has the six required
+  files, copies them, then `diff -r` reports any extra, missing, or different
+  file, and `sha256sum -c` compares the six files of the source against the
+  destination. On success it prints `MiniLM cache copied and verified`; on
+  any failure it prints a `Stop:` line and exits non-zero.
+  `scripts/copy_minilm_cache.sh --help` lists the source and destination
+  overrides.
 
   The deployment does not pin these files, and the values below are not a
   freeze. They were observed on a development host on 2026-12-13, for
   information only. A campaign host must verify its own copy with the check
-  above. The authoritative values will come from a future approved freeze
-  receipt: #64 is an unsigned proposal and #134 is a draft, so neither is
-  approved yet.
+  in the script. The authoritative values will come from a future approved
+  freeze receipt: #64 is an unsigned proposal and #134 is a draft, so neither
+  is approved yet.
 
   | File | SHA-256 observed on a development host on 2026-12-13, for information only |
   | --- | --- |
@@ -102,26 +83,49 @@ Real-mode analysis uses dense retrieval and one local llama.cpp inference slot.
   `$HOME/.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf`
   using the [pinned provider assets](../generation/provider.md). Its SHA-256
   must be `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597`.
+  The provisioning chain below runs the download, `chmod`, and checksum
+  commands of the provider guide; do not run them separately here.
   The non-root operator must own and be able to read the file. Owner-only
   permissions such as `0600` work. Keep the model, corpus, index, and cache
   under trusted ownership and stable throughout preparation and service.
   Optional `SOC_REAL_MODEL_FILE` and `SOC_REAL_EMBEDDING_CACHE` overrides
   must name existing absolute, symlink-free paths.
 
-Build and pull during intentional provisioning. Both commands use the local
-daemon. The application Dockerfile pins Python 3.12.16 and installs with
-`constraints.txt`.
+## Provision, build, and start
+
+Build and pull during intentional provisioning. Both Docker commands use the
+local daemon. The application Dockerfile pins Python 3.12.16 and installs with
+`constraints.txt`. From the checkout root, with the virtual environment above
+active, run the whole block below as one command. It is a single `&&` chain:
+if any step fails, nothing after it runs. Fix the cause and rerun the whole
+chain, never a later step on its own. This chain is the only documented way
+to provision the model, build, pull, and first start the real project.
 
 ```bash
-docker --host unix:///var/run/docker.sock build --tag soc-rag-assistant-real:local .
-docker --host unix:///var/run/docker.sock pull \
-  ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280
+./scripts/copy_minilm_cache.sh && \
+  hf download unsloth/Qwen3-4B-Instruct-2507-GGUF Qwen3-4B-Instruct-2507-Q4_K_M.gguf --revision a06e946bb6b655725eafa393f4a9745d460374c9 --local-dir "$HOME/.cache/soc-rag-assistant/models" && \
+  chmod 600 "$HOME/.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf" && \
+  python -c "import hashlib; from pathlib import Path; f=(Path.home()/'.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf').open('rb'); actual=hashlib.file_digest(f, 'sha256').hexdigest(); f.close(); print(actual); assert actual == '3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597'" && \
+  docker --host unix:///var/run/docker.sock build --tag soc-rag-assistant-real:local . && \
+  docker --host unix:///var/run/docker.sock pull \
+    ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280 && \
+  ./scripts/real_runtime.sh start && \
+  ./scripts/real_runtime.sh status && \
+  curl --fail http://127.0.0.1:8000/health && \
+  curl --fail http://127.0.0.1:8000/version && \
+  curl --fail http://127.0.0.1:8501/_stcore/health
 ```
 
-## Start, inspect, and stop
+After a failure later in the chain, the verified `onnx` copy from that run
+already exists and the script refuses it: move it aside, then rerun the whole
+chain. If the stack had started, run coordinated recovery first.
+
+## Inspect and stop
+
+These commands do not provision or start anything. Use them on a stack
+already started by the chain above or by coordinated recovery.
 
 ```bash
-./scripts/real_runtime.sh start
 ./scripts/real_runtime.sh status
 curl --fail http://127.0.0.1:8000/health
 curl --fail http://127.0.0.1:8000/version
@@ -204,8 +208,11 @@ ordinary shutdown. API-only restart or recreation with retained state fails
 closed. The marker protects against accidental independent restarts. A
 privileged Docker administrator can bypass it.
 
-To prepare fresh state after downtime, startup failure, or an asset change,
-run the following commands in order.
+To prepare fresh state after downtime or startup failure on a host where the
+provisioning chain has already succeeded, run the following commands in
+order. After an asset change, such as a new MiniLM cache or model, run
+`./scripts/real_runtime.sh recover`, move the old asset aside, and rerun the
+whole provisioning chain instead.
 
 ```bash
 ./scripts/real_runtime.sh status

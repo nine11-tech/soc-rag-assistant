@@ -60,6 +60,10 @@ Verify it before starting the server; this command works in Bash and PowerShell:
 python -c "import hashlib; from pathlib import Path; f=(Path.home()/'.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf').open('rb'); actual=hashlib.file_digest(f, 'sha256').hexdigest(); f.close(); print(actual); assert actual == '3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597'"
 ```
 
+For the real Docker deployment, do not run these commands on their own: the
+[real deployment provisioning chain](../runbooks/real-deployment.md#provision-build-and-start)
+runs them only after the MiniLM cache copy is verified, then builds and starts.
+
 The model folder is outside the checkout. GGUF weights and a repository `models/`
 folder are also ignored by Git and Docker. The provider never
 downloads files, spawns processes or starts a server.
