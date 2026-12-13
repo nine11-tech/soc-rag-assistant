@@ -537,18 +537,8 @@ with st.container(
 with st.container(key="review-notice"):
     st.text(L["review_notice"])
 
-if state["report"] is None and not busy:
-    render_queue()
 
-last_index = len(state["messages"]) - 1
-for index, message in enumerate(state["messages"]):
-    render_message(index, message, is_last=(index == last_index and not busy))
-
-# ---------------------------------------------------------------------------
-# Answer the pending request (if any), then redraw the page
-# ---------------------------------------------------------------------------
-
-if busy:
+def render_pending_request() -> None:
     pending = state["pending"]
     # Show what the analyst sent right away, with a "working" bubble.
     render_message("pending", conversation.analyst_message(pending))
@@ -557,4 +547,28 @@ if busy:
             st.text(L["role_assistant"])
         with st.spinner(L["working"]):
             conversation.process(state, helpers)
+
+
+def render_transcript() -> None:
+    messages = state["messages"]
+    # Streamlit pauses auto-scroll after the analyst scrolls back. Start a new
+    # scrollport for a submitted turn and its response, and keep it for reruns
+    # such as preference changes while the analyst is reading.
+    key = f"transcript-{state['conversation_id']}-{len(messages)}-{int(busy)}"
+    # Streamlit enables its scroll hook with a pixel height. The stylesheet
+    # sizes this scrollport to the space left by the header and composer.
+    with st.container(key=key, height=1, border=False, autoscroll=True):
+        if state["report"] is None and not busy:
+            render_queue()
+
+        last_index = len(messages) - 1
+        for index, message in enumerate(messages):
+            render_message(index, message, is_last=(index == last_index and not busy))
+
+        if busy:
+            render_pending_request()
+
+
+render_transcript()
+if busy:
     st.rerun()  # redraw with the answer, suggestions and enabled inputs

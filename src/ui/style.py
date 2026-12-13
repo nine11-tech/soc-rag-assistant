@@ -223,6 +223,47 @@ button, a, [data-testid="stChatInput"] {{
 [data-testid="stMainBlockContainer"] {{
     padding-top: 0.9rem;
 }}
+/* Use Streamlit's viewport-height main column as a frame on screen. Keep the
+   header and composer at their natural heights and scroll only the transcript. */
+@media screen {{
+    .stMain {{
+        overflow: clip;
+    }}
+    [data-testid="stMainBlockContainer"] {{
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        padding-bottom: 0;
+    }}
+    [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {{
+        flex: 1;
+        min-height: 0;
+    }}
+    .stMain > div:has(+ [data-testid="stBottom"]) {{
+        flex: none;
+    }}
+    [data-testid="stBottom"] {{
+        flex-shrink: 0;
+    }}
+    [data-testid="stLayoutWrapper"]:has(> [class*="st-key-transcript-"]),
+    [class*="st-key-transcript-"] {{
+        flex: 1;
+        height: auto !important;
+        min-height: 0;
+    }}
+    [class*="st-key-transcript-"] {{
+        overflow: auto;
+    }}
+}}
+@media print {{
+    [data-testid="stLayoutWrapper"]:has(> [class*="st-key-transcript-"]),
+    [class*="st-key-transcript-"] {{
+        height: auto !important;
+        flex: none;
+        overflow: visible;
+    }}
+}}
 .stMain [data-testid="stVerticalBlock"],
 .stMain [data-testid="stHorizontalBlock"],
 .stMain [data-testid="stColumn"],
