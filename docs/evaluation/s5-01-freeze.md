@@ -5,8 +5,8 @@ partial run have been given and the team asks him to proceed. This is Hamza's
 statement, not a fabricated individual signature or GitHub approval. The
 [Khalid budget](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7678525219)
 also explicitly requires a signed receipt, exact verified runtime/assets and
-host approval before dispatch. Local preflight found no usable stack or expected
-assets, and no signed receipt was supplied. The run stopped before dispatch.
+host approval before dispatch. The earlier preflight on Hamza's local WSL found
+no usable stack; it did not inspect the selected host. No campaign was started.
 
 Anass requested a partial freeze and execution, as relayed by Hamza below. The
 manifest remains **proposed** under the current checker and other required
@@ -48,6 +48,42 @@ active ID is not wrong merely because the historical ID differs. `T1562` to
 equivalence or proof of success or malicious intent. The pinned bundle was not
 independently downloaded or verified for this preparation.
 
+## Selected host and reported preparation
+
+The team selected **Abdelhak's Linux PC**, operator **`kadir`**, as confirmed by
+Hamza. The loopback runner must run on that PC. This selection is not dispatch
+authorization or an independent assessment of host suitability.
+
+[Abdelhak's startup report](https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7678977117)
+describes an isolated startup of code `649bcbf54c97be629f4b23ba85089feae1ca1a0d`
+with local image ID `sha256:2077a80f3bd05621dc2895a9608625dad2ad6437f8f9eedcad65dfa07553dab7`
+(an image ID, not a registry digest), real/dense and compact-0.6.4. The reported
+index `idx-17e1ba32b830ce09` has 2,035 vectors and 16/16 smoke queries passed;
+its host-specific manifest SHA-256 is
+`caf66bfce30117cee3bea11603b8724460815704d21d79e232a50d699cb9c377`.
+Abdelhak reports Qwen and MiniLM hashes matching his private proposal. Exact
+MiniLM file hashes in that proposal are not available here: the development-host
+values in the runbook are reference values, not proof of this host's bytes.
+The reported startup was isolated without a published host endpoint or an
+analysis/generation request; containers were removed. Startup alone establishes
+no inference peak. The private `artifacts/alternative-host-649bcbf/` bundle is
+on Abdelhak's PC and was not accessed or verified here; its reported SHA256SUMS
+digest is `ab5f92bdbcbf2663be06d1a08418dc775e1cc2c984e3817dddcf50c00550af75`.
+
+A [later, separate resource test](https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7680757910)
+reports one completed synthetic request with 33 samples and no reported OOM.
+Its measured peaks include startup, and swap rose from 3.100 to 3.243 GiB;
+this is neither a sustained/worst-case measurement nor a #42 campaign. Its
+private bundle and hash have not been independently verified here. Review of
+that test, suitability for the final combination and the signed receipt remain
+pending. No test was run in this update.
+
+Chaoui must confirm the final server and runner/capture revisions; `649bcbf` is
+only the startup candidate. Abdelhak must provide the selected host's actual
+loopback endpoint/port, exact asset hashes and accessible evidence. If the final
+combination differs, repeat identity, image, assets/index, mapping, settings,
+capture and resource checks as applicable and reconcile the final receipt.
+
 ## Runner and population
 
 The integrated runner #146 (`2d7d74b`, merged as `c4d1fb4`) was checked offline
@@ -84,7 +120,7 @@ its automated checks prove consistency and freshness, not semantic completeness.
 | Independent benchmark and claim review; scoring rules and adjudication | Official scoring and claim-level rates are not established; reviewed results and adjudication do not yet exist. |
 | Multi-event representation and omitted essential fields | Seven cases cannot be scored in this partial run. Khalid accepts disclosure and exclusion for his limited scope only; full-target acceptance remains pending. |
 | Analyst-provided context and other omitted fields | Context is not sent and is not log evidence; it cannot establish model grounding. Hamza reports team agreement to the disclosed limited run; effects on official scoring remain to be established. |
-| Operator, model-call budget and other required decisions | Anass's direction does not specify these. The operator and responsible reviewers must agree them; #64 and the runner contract retain their own requirements. |
+| Selected host and final configuration | Operator `kadir` and Abdelhak's Linux PC are selected. The effective endpoint, final code combination, asset verification, resource review and signed receipt remain required; selection does not authorize dispatch. Khalid's bounded budget is recorded in the receipt. |
 
 The runner records client HTTP observations, not proof the server processed a
 request or called a model. A technically valid response is not semantic approval.

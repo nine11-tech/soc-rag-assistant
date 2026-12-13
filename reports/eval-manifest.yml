@@ -438,9 +438,9 @@
   },
   "run": {
     "state": "no evaluated S5-01 run recorded",
-    "command": "python scripts/run_benchmark.py --endpoint http://127.0.0.1:8000 --inputs-are-synthetic --confirm-live-endpoint --run-id s501-partial-20261213-01 --output-dir artifacts/evaluation --timeout 360",
-    "command_blocker": "before dispatch Khalid requires a signed receipt, exact verified runtime/asset identities and host approval; no usable local endpoint or expected model, MiniLM and active index found. No campaign attempted.",
-    "storage": "artifacts/evaluation/s501-partial-20261213-01/ (candidate; must not already exist; no directory created)",
+    "command": "candidate only, on selected Linux PC: python scripts/run_benchmark.py --endpoint http://127.0.0.1:<PORT-TO-CONFIRM> --inputs-are-synthetic --confirm-live-endpoint --run-id s501-partial-20261213-01 --output-dir artifacts/evaluation --timeout 360",
+    "command_blocker": "selected Linux host/operator confirmed; before dispatch Khalid requires signed receipt, exact verified runtime/asset identities, host approval, endpoint and freeze checks; final server/runner/capture revisions not confirmed",
+    "storage": "artifacts/evaluation/s501-partial-20261213-01/ on selected Linux PC (candidate; confirm unique; no directory created)",
     "receipt": "Record exact code commit, clean/dirty state, manifest commit and exact byte SHA-256, configuration, runtime and asset fingerprints, timestamps, per-case raw output and hashes, retrievals, failures, and reviewer decisions. Do not store secrets.",
     "receipt_format": {
       "status": "proposed_not_approved",
@@ -548,10 +548,10 @@
     },
     "preflight": {
       "dispatch": "blocked before dispatch; no campaign started",
-      "local_operator": "Hamza; shell account hamza observed, execution operator not attested",
-      "host": "local WSL Ubuntu, 7.7 GiB memory observed; host suitability for this run not established",
+      "local_operator": "historical inspection shell account hamza; selected operator is kadir on Abdelhak Linux PC",
+      "host": "historical inspection of Hamza local WSL only; selected campaign host is Abdelhak Linux PC and was not inspected here",
       "docker": "daemon accessible; no running containers; no application or llama.cpp image found in inspected local image list",
-      "endpoint": "no service on loopback ports 8000 or 8080 at inspection; actual endpoint unverified",
+      "endpoint": "historical Hamza local inspection; selected Linux host endpoint and port remain unknown",
       "assets": "expected WSL model and MiniLM paths absent; active index absent in audited checkout; no asset identities attested",
       "signed_receipt": "not found or provided; team confirmation recorded without invented signature",
       "runtime": "no running runtime, server/image/model settings unknown",
@@ -561,6 +561,66 @@
         "completions": 0
       },
       "mapping": "offline check: 20 planned, 13 eligible, 7 blocked"
+    },
+    "selected_host": {
+      "host": "Abdelhak Linux PC",
+      "operator": "kadir",
+      "selection_source": "team selection confirmed by Hamza in this session; runner loopback must run on this PC",
+      "dispatch_status": "not ready; explicit pre-dispatch prerequisites remain unmet",
+      "startup_report_source": "https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7678977117",
+      "startup_reported_by": "abdelhak-kadir",
+      "startup_code": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
+      "local_image_id": "sha256:2077a80f3bd05621dc2895a9608625dad2ad6437f8f9eedcad65dfa07553dab7",
+      "image_identity_note": "local image ID, not a registry digest",
+      "index": {
+        "name": "idx-17e1ba32b830ce09",
+        "vectors": 2035,
+        "smoke_queries_passed": "16/16",
+        "manifest_sha256": "caf66bfce30117cee3bea11603b8724460815704d21d79e232a50d699cb9c377"
+      },
+      "startup_settings_reported": {
+        "analysis_mode": "real",
+        "retriever": "dense",
+        "generation_strategy": "compact",
+        "prompt_version": "compact-0.6.4",
+        "context_tokens": 8192,
+        "output_tokens": 1200,
+        "temperature": 0,
+        "seed": 42,
+        "provider_timeout_seconds": 300,
+        "analysis_timeout_seconds": 330
+      },
+      "startup_scope": "isolated no published host endpoint, no warmup, no analysis or generation request; containers removed and scoped volumes retained; no inference peak from startup",
+      "assets": {
+        "qwen_expected_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+        "attack_expected_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+        "minilm": "Abdelhak reports MiniLM ONNX hashes matching the private proposal; exact proposal hashes not accessible to this reviewer. Runbook development-host values are reference only, not independently linked to this host.",
+        "verification": "reported by Abdelhak; private evidence unavailable here; no independent local hashing or host test"
+      },
+      "private_evidence": {
+        "location": "artifacts/alternative-host-649bcbf/ on Abdelhak PC, not locally accessible",
+        "sha256sums_sha256": "ab5f92bdbcbf2663be06d1a08418dc775e1cc2c984e3817dddcf50c00550af75"
+      },
+      "later_resource_test": {
+        "source": "https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7680757910",
+        "status": "reported separate single-request test; evidence not independently verified, no campaign request; host review and signed receipt remain pending",
+        "sample_count": 33,
+        "http_status": 200,
+        "min_host_available_gib": 3.679,
+        "llama_peak_gib": 2.98,
+        "api_peak_gib": 0.502,
+        "ui_peak_gib": 0.078,
+        "host_swap_baseline_gib": 3.1,
+        "host_swap_peak_gib": 3.243,
+        "limits": "peaks include startup and a single bounded request; not sustained or worst-case; swap increase disclosed",
+        "private_location": "artifacts/alt-resource-test-649bcbf-01/ on Abdelhak PC, not locally accessible",
+        "sha256sums_sha256": "eaa0a180e3f88042893126650ccf5b64c438b42c05a237d0a20d3bdc9bad9fd0"
+      },
+      "final_server_revision": null,
+      "final_runner_revision": null,
+      "final_capture_revision": null,
+      "effective_loopback_endpoint": null,
+      "pending": "Chaoui to confirm final server, runner and capture revisions and integration; Abdelhak to provide endpoint/port, exact asset digests and accessible evidence, review of resource test, host suitability and final signed receipt; repeat relevant attestation, asset/index checks, mapping and resource assessment if final combination differs from startup candidate."
     }
   }
 }
