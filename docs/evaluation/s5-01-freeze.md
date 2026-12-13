@@ -1,145 +1,77 @@
-# Preparing the S5-01 evaluation freeze
+# S5-01 partial evaluation preparation
 
-`reports/eval-manifest.yml` is a proposed snapshot, not approval or an evaluated
-run. It uses JSON syntax, a subset of YAML. Its code commit is the source to be
-evaluated, not the commit that adds this manifest. Repository file digests use
-SHA-256 after CRLF-to-LF normalization; external artifact digests use raw bytes.
-Local paths are location hints, not asset identities.
+The manifest is **proposed**, not frozen or an execution authorization. Its
+checker supports only `proposed`; do not disable it or label unresolved evidence
+as verified. The candidate run is limited, not the full 20-case acceptance
+target. See [the pre-execution receipt](s5-01-partial-preexecution.md).
 
-1. Run `python scripts/check_eval_manifest.py` offline in the source checkout.
-   This checks proposal structure and repository file hashes, not external assets,
-   model serving weights, human approvals or actual run reproducibility. Run
-   `python scripts/check_eval_manifest.py --check-freeze-readiness` separately
-   to report outstanding requirements. It exits nonzero and cannot certify
-   human decisions or repeatability, even if someone edits statuses to verified.
-2. Before approval, confirm independent benchmark review and the scoring policy
-   with Aziz, Khalid and Anass. Decide how current ATT&CK successors compare to
-   legacy labels in BM-017–019; alternatively migrate only with fresh human
-   approval and new hashes. Preserve the historical reference and review trail.
-   Agree scoring denominators, abstentions, exclusions and retrieval judgments.
-3. Agree the generation strategy, effective parameters, multi-event submission
-   semantics and retrieval capture. Prepare and verify the corpus and active index
-   using `docs/runbooks/real-deployment.md`. Record actual asset digests, index
-   manifest, embedding, prompt and dynamic schema hashes, runtime and hardware.
-   Document the exact executable campaign command only when an approved real
-   adapter exists. PR #130 supplies fixture mode; #146 proposes a separate
-   development endpoint adapter, still under review as detailed below.
-4. Record the approvals and all effective values in a reviewed manifest revision.
-   No checker result alone constitutes human approval. Ensure the selected
-   code commit and referenced files still match after any intervening changes.
-5. Each future run must record the code commit, dirty state, manifest commit and
-   SHA-256 of its exact bytes, assets and effective settings. Use a unique run
-   directory with immutable per-case inputs, retrievals, raw results, failures,
-   hashes, timestamps and independent annotations. An approval and a run receipt
-   are distinct artifacts; neither is manufactured by this proposal.
+## Gold and case-specific comparison
 
-Aziz can inspect the 20 case inputs and references, plan the claim-label schema,
-and prepare independent review without treating those labels or any outputs as
-official. No S5-01 evaluated campaign is claimed here.
+Keep `data/benchmark/gold-v1.jsonl` and the original references unchanged.
+Khalid's [2026-12-13 decision](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7677150139)
+and [Aziz's confirmation and case evidence](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7675603148)
+support retaining gold-v1; Aziz withdrew the gold-v2 proposal. Anass's
+[2026-12-12 SecOps input](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980)
+supports the direction, asks Aziz and Hamza to confirm it, and requires remaining
+policy and provenance decisions. It does not authorize this partial run. No
+later Anass instruction explicitly accepting 13/7 or waiving missing evidence
+was found in #134 or #42; obtain its link and precise scope before attributing
+such a decision. Shared approval and independent review remain open.
 
-## Policy and receipt proposals, not decisions
+For each compared case record historical gold ID, reported ID, exact corpus
+version/digest, active status and source, submitted evidence pointers, reviewer
+identities, rationale, disagreement and adjudication. Verify active status in
+ATT&CK Enterprise v20.0, SHA-256
+`2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278`.
+Assess behavioral support in what the model actually received. A supported
+active ID is not wrong merely because the historical ID differs. `T1562` to
+`T1685` and `T1070.001` to `T1685.005` are comparison leads, not automatic
+equivalence or proof of success or malicious intent. The pinned bundle was not
+independently downloaded or verified for this preparation.
 
-Khalid proposed preserving historical gold and reviewing active successors per
-case; Anass provided supporting SecOps input. Aziz proposed retaining gold-v1
-as history while preparing a separately reviewed gold-v2. Sources and reviewer
-names are recorded in the manifest. Hamza's preparation of this document does
-not select either option. The final team decision and independent review remain
-pending. A `revoked-by` link is a comparison candidate, not proof of behavioral
-equivalence, malicious intent or successful effect.
+## Runner and population
 
-In the pinned ATT&CK Enterprise v20.0 corpus, Anass identifies
-`T1070.001` -> `T1685.005` as a candidate comparison in his
-[SecOps input](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980).
-Case-level evidence and team review remain pending; this does not approve a
-scoring policy or change gold-v1.
+The integrated runner #146 (`2d7d74b`, merged as `c4d1fb4`) was checked offline
+at candidate dev revision `220b3494a3bdb0df87f377728c97f8ca16cf90ea`.
+Its evidence mapping validates against the 20 inputs and reports 13 eligible:
+BM-003, BM-004, BM-006, BM-007, BM-008, BM-009, BM-010, BM-011, BM-012,
+BM-015, BM-016, BM-019 and BM-020. Seven are blocked before HTTP:
 
-[Aziz's corpus check](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7662824870)
-reports SHA-256 `2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278`
-for the `mitre-attack/attack-stix-data` v20.0 bundle
-`enterprise-attack/enterprise-attack-20.0.json` and these `revoked-by` links:
+| Case | Reason |
+| --- | --- |
+| BM-001 | Essential `IntegrityLevel` omitted. |
+| BM-002 | Essential `Hashes` omitted. |
+| BM-005 | Multi-event request unsupported; `TargetFilename` also omitted. |
+| BM-013 | Multi-event request unsupported. |
+| BM-014 | Essential `SourceHostname` omitted. |
+| BM-017 | Multi-event request unsupported. |
+| BM-018 | Essential `TargetObject` and `Details` omitted. |
 
-- `T1562` -> `T1685`: `relationship--87571e4c-85c4-4c7a-9c7b-ef9aface8728`.
-- `T1070.001` -> `T1685.005`: `relationship--d0622b0a-96bd-4472-9c3c-c7992495dbe8`.
+The denominator for planned coverage is 20; the eligible population is 13.
+Blocked cases are not attempted or scored. Actual attempts, recorded outcomes
+and successes are separate counts; failures do not become exclusions silently.
+The claim-level denominator and handling of undecidable claims, abstentions,
+errors and missing outputs require agreement. Khalid accepted the limited
+13/7 split with disclosures, explicitly without authorizing execution or the
+full target. The runner's semantic evidence classification is human-reviewed;
+its automated checks prove consistency and freshness, not semantic completeness.
 
-The SHA matches `data/sources/mitre_attack/v20.0/manifest.yml` and
-`data/manifest.yml`. For this update the local bundle was absent, so its bytes
-and relationship objects were not independently checked. These links remain
-comparison candidates, not proof of case-level behavioral equivalence.
+## Evidence gaps and required decisions
 
-The case-level record should retain historical gold ID and reported ID, corpus
-version and exact digest, active/revoked status and source, behavior evidence
-pointers, reviewer rationales, identities, decisions and disagreements. The
-candidate #136 receipt uses case-specific reports under
-`reports/evaluation-runs/<run-id>/`, with exact-byte SHA-256 entries in
-`SHA256SUMS`. Benchmark input hashes use CRLF-to-LF normalization; report and
-manifest artifact hashes use exact bytes. The evaluated code commit, manifest
-revision, exact manifest hash and run artifact hashes are separate identities.
-Failed/missing cases require outcomes and evidence rather than fabricated claims.
-The format is proposed until the team agrees it. A checker cannot establish
-independent reviewer work or that every claim was extracted.
+| Missing evidence or decision | Consequence and acceptance |
+| --- | --- |
+| Per-case retrieval capture | `retrieved_references: null` means unavailable, not an empty list. Retrieval relevance and citation audit #46 cannot be completed from it. No waiver found. |
+| Effective runtime, model, index, embeddings, prompts, schema and settings | Candidate pins do not establish serving identity, inference-time resources or repeatability. Verify exact bytes and environment; no waiver found. |
+| Independent benchmark and claim review; scoring rules and adjudication | Official scoring and claim-level rates are not established; required reviewers and decisions remain pending. |
+| Multi-event representation and omitted essential fields | Seven cases cannot be scored in this partial run. Khalid accepts disclosure and exclusion for his limited scope only; full-target acceptance remains pending. |
+| Analyst-provided context and other omitted fields | Context is not sent and is not log evidence; it cannot establish model grounding. Acceptance of this representation and its effects on scoring remains pending. |
+| Anass's exact partial-run instruction, operator, budget, receipt and authorization | No explicit 13/7 execution permission or acceptance of missing capture/runtime evidence was located in #134/#42. Obtain the source and required approvals; the draft command is not permission to run. |
 
-The candidate [#138 model card](https://github.com/nine11-tech/soc-rag-assistant/blob/df9cb8c6ef65cff48770547522720a673b51c182/docs/architecture/model-card.md)
-records 1,200 output tokens for compact and a 2,048-token full-mode default.
-The effective mode and output limit remain to be confirmed; neither is an
-observation or approval.
-Abdelhak and the operator must verify actual settings and assets; Chaoui and
-the team must decide complete multi-event handling; Aziz, Anass and Khalid must
-review scoring, benchmark and corpus decisions. Each outstanding requirement,
-owner and expected evidence is listed in `freeze_requirements` in the manifest.
-
-## Candidate endpoint and evidence representation
-
-At [#146 `64be6ddf3868b054a9a554207ac90a0e64fe1851`](https://github.com/nine11-tech/soc-rag-assistant/pull/146),
-the candidate sends `POST /analyze` with `source=normalized`, `language=both`,
-and at most one attempt per technically eligible case, with no retry. Its
-plan has 20 cases: BM-005, BM-013 and BM-017 are blocked before a request with
-`multi_event_unsupported_by_contract`; 17 are technically eligible. This is a
-plan, not 17 executions or successes, and not an accepted 20-case evaluation.
-[Chaoui's #113 review](https://github.com/nine11-tech/soc-rag-assistant/pull/113#pullrequestreview-6319880300)
-on `0701d073e75d7e3ec07bc3c4f31be4ffe4f00eae` reports the team direction to
-block and disclose these cases. Reviewer acceptance of exclusions and scoring
-denominators is still pending. Actual attempts, dispatch uncertainty, recorded
-outcomes, successes and blocked cases must be reported separately.
-
-The candidate maps System Computer, TimeCreated and EventID to host, time and
-event_id; EventData User/SourceUser and Image/SourceImage use the first non-null
-alias. TargetImage, ParentImage, ParentCommandLine, CommandLine, GrantedAccess
-and CallTrace map to their corresponding normalized fields. SourceIp, SourcePort,
-DestinationIp, DestinationPort, DestinationHostname, Protocol and Initiated map
-to the corresponding network fields with validated type conversions. Only the
-parsed `alert` is submitted: `source_event_data`, other System and EventData
-fields, analyst context, references and gold are excluded. For example BM-018
-loses `TargetObject` and `Details`, the registry-change evidence used by its
-reference; BM-001 loses `IntegrityLevel` and `Hashes`. Hashing original inputs
-does not prove their facts reached the model. Missing facts can invalidate a
-comparison against gold. [Khalid's review](https://github.com/nine11-tech/soc-rag-assistant/pull/146#pullrequestreview-6320071009)
-requests a case-by-case inventory and a decision by benchmark/API owners on a
-compatible representation or explicit blocking. Representation acceptability,
-coverage and scoring require independent review; the technical 17 may change.
-No gold or API contract is changed by this proposal.
-
-At the same SHA, [Hamza's review](https://github.com/nine11-tech/soc-rag-assistant/pull/146#pullrequestreview-6320093370)
-requests correction of the total deadline, counters and transport-error response
-completeness. These findings remain open; no later correction, independent
-verification or approval was observed. A green CI or fixture run is not a real
-campaign or approval.
-
-`retrieved_references: null` with `actual_retrieval_capture_deferred` means
-capture is unavailable, not that retrieval returned an empty list. #143 at
-`649bcbf54c97be629f4b23ba85089feae1ca1a0d` is draft: its opt-in capture hook
-received scoped code reviews, but per-case integration in #146 is still absent.
-The [reported exact-head startup attestation](https://github.com/nine11-tech/soc-rag-assistant/pull/143#issuecomment-7667784841)
-concerns that separate candidate, not the effective runtime of this evaluation;
-startup figures do not establish inference peak. The [#64 proposal](https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7667959633)
-is unsigned and host/candidate and execution approvals remain pending.
-
-Before freeze, obtain reviewed input representation and scoring decisions,
-verified candidate runtime/assets, an agreed command and receipt design,
-preparation for repeatability, and the required human approvals. Record the
-runner SHA/dirty state, input snapshot, server code SHA, manifest revision and
-exact-byte manifest hash, and effective runtime/assets as distinct identities.
-During and after the approved campaign, retain per-case requests and raw
-responses, retrieval captures or explicit unavailability, errors and exact-byte
-receipts; independently assess repeatability and complete #46 against the
-frozen outputs. Do not require those future campaign results as a prerequisite
-to approving the configuration that permits the campaign.
+The runner records client HTTP observations, not proof the server processed a
+request or called a model. A technically valid response is not semantic approval.
+Run `python scripts/check_eval_manifest.py` for structure and separately
+`python scripts/check_eval_manifest.py --check-freeze-readiness` for blockers.
+The latter must remain nonzero until its actual requirements are met and never
+certifies human approvals. After an authorized run, retain raw evidence and
+exact-byte hashes and separately assess repeatability; do not create simulated
+results. The 13-case preparation is distinct from #65's five-scenario run.

@@ -1,11 +1,11 @@
 {
   "manifest_version": 1,
   "status": "proposed",
-  "code_commit": "3d217e5adb97b996d16bf5f37bac649041b74cf1",
+  "code_commit": "220b3494a3bdb0df87f377728c97f8ca16cf90ea",
   "identity_rules": "Code commit identifies evaluated source only. Record manifest Git commit and SHA-256 of exact manifest bytes in each run receipt; never embed its own commit or hash here. Normalize CRLF to LF only for listed repository file hashes.",
   "benchmark": {
     "selection": "BM-001..BM-020, synthetic alert arrays; context is analyst-provided, not observed evidence",
-    "status": "draft; SecOps individual gold decisions recorded; independent pilot double review remains pending",
+    "status": "gold-v1 retained; independent pilot double review pending",
     "manifest": "data/benchmark/manifest.csv",
     "gold": "data/benchmark/gold-v1.jsonl"
   },
@@ -254,7 +254,7 @@
   },
   "scoring": {
     "protocol": "docs/evaluation/protocole-evaluation.md",
-    "legacy_policy": "undecided; no automatic equivalence or gold migration",
+    "legacy_policy": "preserve gold-v1; case-by-case comparison against pinned ATT&CK v20.0 and evidence actually submitted; revoked-by is not equivalence",
     "legacy_cases": {
       "BM-017": [
         "T1562",
@@ -268,8 +268,7 @@
       ]
     },
     "options": [
-      "Keep versioned legacy gold and obtain explicit approved successor comparison policy",
-      "Migrate references only after SecOps and independent approval, update hashes and retain historical records"
+      "Preserve gold-v1; gold-v2 migration proposal withdrawn by Aziz"
     ],
     "successors_reported_by_secops": {
       "T1562": "T1685",
@@ -289,17 +288,25 @@
       "corpus_reference": "mitre-attack/attack-stix-data tag v20.0 (commit 5bbae6aa5bf4197aa7abd44b4864d8043d4fed98), enterprise-attack/enterprise-attack-20.0.json; data/sources/mitre_attack/v20.0/manifest.yml",
       "bundle_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
       "relations": [
-        {"historical_id": "T1562", "candidate_id": "T1685", "relationship_id": "relationship--87571e4c-85c4-4c7a-9c7b-ef9aface8728"},
-        {"historical_id": "T1070.001", "candidate_id": "T1685.005", "relationship_id": "relationship--d0622b0a-96bd-4472-9c3c-c7992495dbe8"}
+        {
+          "historical_id": "T1562",
+          "candidate_id": "T1685",
+          "relationship_id": "relationship--87571e4c-85c4-4c7a-9c7b-ef9aface8728"
+        },
+        {
+          "historical_id": "T1070.001",
+          "candidate_id": "T1685.005",
+          "relationship_id": "relationship--d0622b0a-96bd-4472-9c3c-c7992495dbe8"
+        }
       ],
-      "status": "candidate comparisons only; case-level behavioral evidence and team review pending; no approved scoring policy"
+      "status": "candidate comparisons only; case behavior must be separately reviewed; official scoring approval pending"
     },
-    "denominator_abstention_and_exclusions": "pending approval before campaign",
-    "policy_status": "pending_team_decision",
+    "denominator_abstention_and_exclusions": "20 planned; 13 eligible; 7 blocked and excluded from scored outputs; claim, abstention, missing and error policies pending",
+    "policy_status": "Khalid and Aziz agree; Anass gave prior supporting input but final shared approval and independent review remain pending",
     "proposals": [
       {
         "id": "legacy_case_by_case",
-        "status": "proposed_not_approved",
+        "status": "supported_by_Khalid_and_Aziz_shared_approval_pending",
         "authors": [
           "khalidfaqir",
           "nine11-tech"
@@ -312,7 +319,7 @@
       },
       {
         "id": "gold_v2",
-        "status": "proposed_not_approved",
+        "status": "withdrawn_by_Aziz",
         "authors": [
           "aziz-benihya"
         ],
@@ -352,12 +359,17 @@
       "retrieval_relevance",
       "multi_event_semantics",
       "analyst_context_vs_log_facts"
-    ]
+    ],
+    "decision_sources": {
+      "Khalid_2026-12-13": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7677150139",
+      "Aziz_2026-12-13": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7675603148",
+      "Anass_2026-12-12": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980"
+    }
   },
   "endpoint_candidate": {
-    "status": "candidate; development adapter under review, no campaign or acceptance established",
+    "status": "integrated development adapter; partial evaluation and execution not authorized",
     "adapter_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/146",
-    "reviewed_adapter_commit": "64be6ddf3868b054a9a554207ac90a0e64fe1851",
+    "reviewed_adapter_commit": "2d7d74b4f19c472186c88629e14448d3b0503aaf",
     "request": {
       "method": "POST",
       "path": "/analyze",
@@ -368,36 +380,48 @@
     },
     "coverage": {
       "planned_cases": 20,
-      "technically_eligible_cases": 17,
-      "blocked_case_ids": [
-        "BM-005",
-        "BM-013",
-        "BM-017"
+      "technically_eligible_cases": 13,
+      "eligible_case_ids": [
+        "BM-003",
+        "BM-004",
+        "BM-006",
+        "BM-007",
+        "BM-008",
+        "BM-009",
+        "BM-010",
+        "BM-011",
+        "BM-012",
+        "BM-015",
+        "BM-016",
+        "BM-019",
+        "BM-020"
       ],
-      "blocked_reason": "multi_event_unsupported_by_contract",
-      "meaning": "Technical plan at reviewed adapter SHA only; not execution, success, scoring eligibility or acceptance. BM-018 evidence loss is unresolved; final count may change."
+      "blocked_cases": {
+        "BM-001": "essential_evidence_not_transmissible: IntegrityLevel",
+        "BM-002": "essential_evidence_not_transmissible: Hashes",
+        "BM-005": "multi_event_unsupported_by_contract",
+        "BM-013": "multi_event_unsupported_by_contract",
+        "BM-014": "essential_evidence_not_transmissible: SourceHostname",
+        "BM-017": "multi_event_unsupported_by_contract",
+        "BM-018": "essential_evidence_not_transmissible: TargetObject and Details"
+      },
+      "meaning": "planned denominator 20; partial eligible denominator 13; blocked are neither attempted nor scored. No claim denominator or 20-case acceptance is approved."
     },
     "scope_input": {
-      "reported_team_direction": "Chaoui reports a team decision to block and disclose the three multi-event cases; reviewer acceptance of exclusions and denominators remains pending.",
-      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/113#pullrequestreview-6319880300",
-      "source_commit": "0701d073e75d7e3ec07bc3c4f31be4ffe4f00eae"
+      "Khalid": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7677150139",
+      "decision_date": "2026-12-13",
+      "scope": "Khalid accepts limited 13/7 with disclosures, not execution; full acceptance unresolved",
+      "Anass": "no explicit 13/7 or waiver decision found in #134/#42; confirmation pending"
     },
     "normalization": {
       "mapping": "System.Computer -> host; System.TimeCreated -> time; System.EventID -> event_id; EventData.User or SourceUser -> user; Image or SourceImage -> image; TargetImage -> target_image; ParentImage -> parent_image; ParentCommandLine -> parent_command_line; CommandLine -> command_line; GrantedAccess -> granted_access; CallTrace -> call_trace. Network SourceIp, SourcePort, DestinationIp, DestinationPort, DestinationHostname, Protocol, Initiated map to corresponding snake_case network fields, with validated conversions. First non-null alias wins.",
       "omissions": "Only ParsedSysmonEvent.alert is sent; source_event_data, all other EventData and System fields, analyst context, reference and gold are not sent. The original-file hash does not establish which facts reached the model.",
       "example": "BM-018 Event ID 13 TargetObject and Details are omitted although the reference relies on registry-change evidence; BM-001 IntegrityLevel and Hashes are also omitted.",
-      "decision": "Case-by-case original-to-submitted evidence inventory and benchmark/API/SecOps acceptance, or a reviewed compatible representation or explicit blocking, are pending before freeze; re-evaluate coverage and denominators."
+      "decision": "reviewed mapping blocks multi-event and missing essential evidence; Khalid accepts limited split; shared execution and scoring approvals pending"
     },
     "review_findings": {
-      "status": "open at reviewed SHA; no later fix, independent verification or approval observed",
-      "hamza_review": "https://github.com/nine11-tech/soc-rag-assistant/pull/146#pullrequestreview-6320093370",
-      "khalid_review": "https://github.com/nine11-tech/soc-rag-assistant/pull/146#pullrequestreview-6320071009",
-      "issues": [
-        "whole-response deadline is not strictly bounded",
-        "blocked cases, attempts and dispatch counts are conflated",
-        "transport failure can mark a partial response complete",
-        "case-relevant evidence loss, notably BM-018"
-      ]
+      "status": "resolved within development adapter scope at 2d7d74b; no campaign approval",
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/146#issuecomment-7674895858"
     },
     "retrieval": {
       "retrieved_references": null,
@@ -407,13 +431,16 @@
       "capture_pr_commit": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
       "status": "#143 is draft; reviewed capture hook is separate from per-case integration in #146. Integration, per-case capture and verification remain pending."
     },
-    "identity": "Separately record runner commit and dirty state, input snapshot and hashes, server code commit, manifest revision and exact-byte digest, and independently verified effective runtime and asset identities. No identity is inferred from a different one."
+    "identity": "Separately record runner commit and dirty state, input snapshot and hashes, server code commit, manifest revision and exact-byte digest, and independently verified effective runtime and asset identities. No identity is inferred from a different one.",
+    "integrated_merge_commit": "c4d1fb46a1fb37a75810913538c5441132a71c12",
+    "runner_code_candidate": "220b3494a3bdb0df87f377728c97f8ca16cf90ea",
+    "mapping_sha256_exact": "e9b88f4f8691f819dcca5e8085c2e67e3e4ddbdb838148390d5dd218f2b5e6ed"
   },
   "run": {
     "state": "no evaluated S5-01 run recorded",
-    "command": null,
-    "command_blocker": "No approved real multi-event endpoint adapter; PR #130 is fixture-only and does not capture retrieval. Do not treat it as an evaluation command.",
-    "storage": "reports/evaluation-runs/<run-id>/ (proposed; do not create placeholder outputs)",
+    "command": "python scripts/run_benchmark.py --endpoint http://127.0.0.1:8000 --inputs-are-synthetic --confirm-live-endpoint --run-id s501-partial-20261213-01 --output-dir artifacts/evaluation --timeout 360",
+    "command_blocker": "candidate for review only: runner supports development runs, not evaluated campaigns; execution authorization, verified runtime, capture or explicitly accepted exception, and remaining approvals are missing",
+    "storage": "artifacts/evaluation/s501-partial-20261213-01/ (candidate; must not already exist; no directory created)",
     "receipt": "Record exact code commit, clean/dirty state, manifest commit and exact byte SHA-256, configuration, runtime and asset fingerprints, timestamps, per-case raw output and hashes, retrievals, failures, and reviewer decisions. Do not store secrets.",
     "receipt_format": {
       "status": "proposed_not_approved",
@@ -431,13 +458,13 @@
     }
   },
   "approvals": {
-    "legacy_policy": "pending SecOps and team",
+    "legacy_policy": "Khalid and Aziz agree; prior Anass input linked; shared approval and independent review pending",
     "benchmark_second_review": "pending independent review",
     "generation_retrieval_and_multievent": "pending team agreement",
     "scoring_protocol": "pending evaluator and SecOps",
     "reproducibility": "pending actual environment and repeatability evidence"
   },
-  "code_commit_status": "candidate source snapshot; not an approved or observed run revision",
+  "code_commit_status": "candidate integrated dev snapshot; not an observed or approved runtime",
   "freeze_requirements": {
     "gold_policy": {
       "status": "pending",
@@ -478,6 +505,19 @@
       "status": "pending",
       "owner": "Aziz, Khalid, Anass, Hamza",
       "evidence": "explicit linked decisions and independent approvals for the chosen revision"
+    }
+  },
+  "partial_preparation": {
+    "status": "proposed_not_frozen_not_authorized",
+    "runner_baseline_sha": "85f081ba8e5312ad15a48e24eded7a6c115d2ec0",
+    "preexecution_receipt": "docs/evaluation/s5-01-partial-preexecution.md",
+    "anass_instruction": "No explicit partial-run instruction found in #134 or #42; request source and precise authorization.",
+    "limitations": {
+      "retrieval_capture": "unavailable, null is not empty; relevance and citation audits cannot be completed; waiver not recorded",
+      "runtime_and_index": "effective model, settings and index unverified; reproducibility and inference identity not established; waiver not recorded",
+      "independent_review": "benchmark, scoring and reviewers pending; no official score",
+      "partial_population": "Khalid accepted limited 13/7 only; no 20-case acceptance",
+      "analyst_context": "not submitted; observed log facts and analyst context must remain distinct; further agreement pending"
     }
   }
 }
