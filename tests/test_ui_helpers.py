@@ -723,7 +723,7 @@ def test_every_label_used_in_the_app_exists_in_both_languages() -> None:
     )
     used |= {f"verdict_{v}" for v in helpers.VERDICTS}
     used |= {f"card_{n}" for n in ("host", "process", "user", "time")}
-    used |= {"theme_dark", "theme_light"}
+    used |= {"theme_dark", "theme_light", "switch_to_dark", "switch_to_light"}
     for lang in ("fr", "en"):
         missing = used - set(helpers.load_labels(lang))
         assert not missing, f"{lang}: {missing}"

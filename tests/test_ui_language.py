@@ -125,18 +125,28 @@ def test_theme_switch_is_localized_and_survives_language_change(page: AppTest) -
     assert [item.value for item in at.markdown if item.proto.allow_html] == [
         style.STYLESHEETS["dark"]
     ]
-    at.sidebar.radio(key="appearance").set_value("light").run()
+    at.button(key="theme-toggle").click().run()
     for language in ("fr", "en"):
         at.sidebar.radio(key="ui_language").set_value(language).run()
         labels = page_helpers.load_labels(language)
-        theme = at.sidebar.radio(key="appearance")
-        assert theme.label == labels["theme"]
-        assert theme.options == [labels["theme_dark"], labels["theme_light"]]
-        assert theme.value == "light"
+        assert {radio.key for radio in at.sidebar.radio} == {"ui_language", "report_language"}
+        theme = at.button(key="theme-toggle")
+        assert theme.label == labels["theme_dark"]
+        assert theme.proto.help == labels["switch_to_dark"]
+        assert at.session_state["appearance"] == "light"
         assert [item.value for item in at.markdown if item.proto.allow_html] == [
             style.STYLESHEETS["light"]
         ]
         assert not at.exception
+        theme.click().run()
+        assert at.session_state["appearance"] == "dark"
+        theme = at.button(key="theme-toggle")
+        assert theme.label == labels["theme_light"]
+        assert theme.proto.help == labels["switch_to_light"]
+        assert [item.value for item in at.markdown if item.proto.allow_html] == [
+            style.STYLESHEETS["dark"]
+        ]
+        theme.click().run()
 
 
 def pause_pending_request(_state: conversation.State, _api: conversation.Api) -> None:

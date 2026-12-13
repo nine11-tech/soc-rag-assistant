@@ -223,7 +223,7 @@ button, a, [data-testid="stChatInput"] {{
     padding-right: 1.25rem;
 }}
 [data-testid="stMainBlockContainer"] {{
-    padding-top: 0.9rem;
+    padding-top: 4rem;
 }}
 /* Use Streamlit's viewport-height main column as a frame on screen. Keep the
    header and composer at their natural heights and scroll only the transcript. */
@@ -299,6 +299,27 @@ button, a, [data-testid="stChatInput"] {{
     border-bottom: 1px solid {P["border"]};
     padding: 0.1rem 0 0.6rem 0;
     align-items: center;
+}}
+.st-key-theme-toggle button {{
+    min-height: 2rem;
+    padding: 0.2rem 0.65rem;
+    background: {P["surface"]};
+    border-color: {P["input_border"]};
+    color: {P["text"]};
+}}
+.st-key-theme-toggle button:hover {{
+    background: {P["raised"]};
+    border-color: {P["violet"]};
+    color: {P["accent_text"]};
+}}
+.st-key-theme-toggle button:focus-visible {{
+    outline: 2px solid {P["violet"]};
+    outline-offset: 2px;
+}}
+@media (prefers-reduced-motion: reduce) {{
+    .st-key-theme-toggle button {{
+        transition: none;
+    }}
 }}
 .st-key-wordmark {{
     gap: 0.6rem;
@@ -687,7 +708,8 @@ button, a, [data-testid="stChatInput"] {{
 }}
 /* Streamlit's attach tooltip is English-only: hide it (the placeholder says it). */
 [data-testid="stChatInputFileUploadButton"] [data-testid="stTooltipHoverTarget"] + div,
-[data-testid="stTooltipContent"] {{
+body:has([data-testid="stChatInputFileUploadButton"]:is(:hover, :focus-within))
+    [data-testid="stTooltipContent"] {{
     display: none !important;
 }}
 .st-key-statusbar [data-testid="stText"] {{
@@ -831,7 +853,7 @@ button, a, [data-testid="stChatInput"] {{
 [data-testid="stSidebar"] [data-testid="stExpander"] summary,
 [data-testid="stChatMessage"] [data-testid="stExpander"] summary,
 [data-testid="stSidebarCollapseButton"] button,
-[data-testid="stSidebarCollapsedControl"] button {{
+[data-testid="stExpandSidebarButton"] {{
     color: {P["text"]};
 }}
 .st-key-sidebar-bottom [data-testid="stButton"] button {{
