@@ -367,7 +367,7 @@
     }
   },
   "endpoint_candidate": {
-    "status": "integrated development adapter; partial evaluation and execution not authorized",
+    "status": "integrated development adapter; Anass requests partial freeze and execution; project requirements and other decisions remain pending",
     "adapter_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/146",
     "reviewed_adapter_commit": "2d7d74b4f19c472186c88629e14448d3b0503aaf",
     "request": {
@@ -411,7 +411,7 @@
       "Khalid": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7677150139",
       "decision_date": "2026-12-13",
       "scope": "Khalid accepts limited 13/7 with disclosures, not execution; full acceptance unresolved",
-      "Anass": "no explicit 13/7 or waiver decision found in #134/#42; confirmation pending"
+      "Anass": "team message relayed verbatim by Hamza: requests partial freeze and 13/7 execution and disclosure of missing runtime/retrieval evidence; no URL or precise time supplied"
     },
     "normalization": {
       "mapping": "System.Computer -> host; System.TimeCreated -> time; System.EventID -> event_id; EventData.User or SourceUser -> user; Image or SourceImage -> image; TargetImage -> target_image; ParentImage -> parent_image; ParentCommandLine -> parent_command_line; CommandLine -> command_line; GrantedAccess -> granted_access; CallTrace -> call_trace. Network SourceIp, SourcePort, DestinationIp, DestinationPort, DestinationHostname, Protocol, Initiated map to corresponding snake_case network fields, with validated conversions. First non-null alias wins.",
@@ -439,7 +439,7 @@
   "run": {
     "state": "no evaluated S5-01 run recorded",
     "command": "python scripts/run_benchmark.py --endpoint http://127.0.0.1:8000 --inputs-are-synthetic --confirm-live-endpoint --run-id s501-partial-20261213-01 --output-dir artifacts/evaluation --timeout 360",
-    "command_blocker": "candidate for review only: runner supports development runs, not evaluated campaigns; execution authorization, verified runtime, capture or explicitly accepted exception, and remaining approvals are missing",
+    "command_blocker": "Anass requests execution, but runner contract still marks endpoint runs development-only pending #134 and #64; operator, effective configuration, model-call budget and other required decisions remain unresolved",
     "storage": "artifacts/evaluation/s501-partial-20261213-01/ (candidate; must not already exist; no directory created)",
     "receipt": "Record exact code commit, clean/dirty state, manifest commit and exact byte SHA-256, configuration, runtime and asset fingerprints, timestamps, per-case raw output and hashes, retrievals, failures, and reviewer decisions. Do not store secrets.",
     "receipt_format": {
@@ -508,13 +508,19 @@
     }
   },
   "partial_preparation": {
-    "status": "proposed_not_frozen_not_authorized",
+    "status": "Anass_requested_partial_freeze_and_execution_project_requirements_pending",
     "runner_baseline_sha": "85f081ba8e5312ad15a48e24eded7a6c115d2ec0",
     "preexecution_receipt": "docs/evaluation/s5-01-partial-preexecution.md",
-    "anass_instruction": "No explicit partial-run instruction found in #134 or #42; request source and precise authorization.",
+    "anass_instruction": {
+      "author": "Anass",
+      "source": "team discussion message relayed verbatim by Hamza; not a GitHub comment",
+      "timestamp": null,
+      "verbatim": "freeze #134 for a partial run today: preserve gold-v1, apply Khalid’s\ncase-specific comparison rules, run the 13 eligible cases, and list\nthe other 7 as blocked; record any missing runtime or retrieval\nevidence as a limitation so we can deliver today",
+      "scope": "requests partial freeze and execution, with disclosure of missing runtime or retrieval evidence; provides no runtime values, operator or model-call budget and does not replace other reviewers decisions"
+    },
     "limitations": {
-      "retrieval_capture": "unavailable, null is not empty; relevance and citation audits cannot be completed; waiver not recorded",
-      "runtime_and_index": "effective model, settings and index unverified; reproducibility and inference identity not established; waiver not recorded",
+      "retrieval_capture": "unavailable, null is not empty; Anass accepts disclosure as a limitation; citation and retrieval relevance audits cannot be completed without capture",
+      "runtime_and_index": "Anass accepts disclosure of missing runtime evidence; actual model, settings and index are not verified; reproducibility and inference identity cannot be claimed",
       "independent_review": "benchmark, scoring and reviewers pending; no official score",
       "partial_population": "Khalid accepted limited 13/7 only; no 20-case acceptance",
       "analyst_context": "not submitted; observed log facts and analyst context must remain distinct; further agreement pending"

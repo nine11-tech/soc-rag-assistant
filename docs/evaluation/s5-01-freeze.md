@@ -1,6 +1,8 @@
 # S5-01 partial evaluation preparation
 
-The manifest is **proposed**, not frozen or an execution authorization. Its
+Anass requested a partial freeze and execution, as relayed by Hamza below. The
+manifest remains **proposed** under the current checker and other required
+project decisions remain outstanding. Its
 checker supports only `proposed`; do not disable it or label unresolved evidence
 as verified. The candidate run is limited, not the full 20-case acceptance
 target. See [the pre-execution receipt](s5-01-partial-preexecution.md).
@@ -13,10 +15,18 @@ and [Aziz's confirmation and case evidence](https://github.com/nine11-tech/soc-r
 support retaining gold-v1; Aziz withdrew the gold-v2 proposal. Anass's
 [2026-12-12 SecOps input](https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980)
 supports the direction, asks Aziz and Hamza to confirm it, and requires remaining
-policy and provenance decisions. It does not authorize this partial run. No
-later Anass instruction explicitly accepting 13/7 or waiving missing evidence
-was found in #134 or #42; obtain its link and precise scope before attributing
-such a decision. Shared approval and independent review remain open.
+policy and provenance decisions. Hamza subsequently relayed this exact team
+discussion message from Anass (no GitHub URL or precise time provided):
+
+> freeze #134 for a partial run today: preserve gold-v1, apply Khalid’s
+> case-specific comparison rules, run the 13 eligible cases, and list
+> the other 7 as blocked; record any missing runtime or retrieval
+> evidence as a limitation so we can deliver today
+
+Anass requests the partial freeze and run and accepts disclosing missing runtime
+or retrieval evidence as a limitation. This does not provide effective runtime
+values, an operator or a model-call budget, and does not replace other reviewers'
+decisions. Shared approval and independent review remain open.
 
 For each compared case record historical gold ID, reported ID, exact corpus
 version/digest, active status and source, submitted evidence pointers, reviewer
@@ -60,12 +70,12 @@ its automated checks prove consistency and freshness, not semantic completeness.
 
 | Missing evidence or decision | Consequence and acceptance |
 | --- | --- |
-| Per-case retrieval capture | `retrieved_references: null` means unavailable, not an empty list. Retrieval relevance and citation audit #46 cannot be completed from it. No waiver found. |
-| Effective runtime, model, index, embeddings, prompts, schema and settings | Candidate pins do not establish serving identity, inference-time resources or repeatability. Verify exact bytes and environment; no waiver found. |
+| Per-case retrieval capture | `retrieved_references: null` means unavailable, not an empty list. Anass accepts disclosure of the missing evidence; retrieval relevance and citation audit #46 cannot be completed from it. |
+| Effective runtime, model, index, embeddings, prompts, schema and settings | Anass accepts disclosure of missing evidence. Candidate pins do not establish serving identity, inference-time resources or repeatability; missing values and verification remain missing. |
 | Independent benchmark and claim review; scoring rules and adjudication | Official scoring and claim-level rates are not established; required reviewers and decisions remain pending. |
 | Multi-event representation and omitted essential fields | Seven cases cannot be scored in this partial run. Khalid accepts disclosure and exclusion for his limited scope only; full-target acceptance remains pending. |
 | Analyst-provided context and other omitted fields | Context is not sent and is not log evidence; it cannot establish model grounding. Acceptance of this representation and its effects on scoring remains pending. |
-| Anass's exact partial-run instruction, operator, budget, receipt and authorization | No explicit 13/7 execution permission or acceptance of missing capture/runtime evidence was located in #134/#42. Obtain the source and required approvals; the draft command is not permission to run. |
+| Operator, model-call budget and other required decisions | Anass's direction does not specify these. The operator and responsible reviewers must agree them; #64 and the runner contract retain their own requirements. |
 
 The runner records client HTTP observations, not proof the server processed a
 request or called a model. A technically valid response is not semantic approval.
