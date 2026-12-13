@@ -39,8 +39,13 @@ Evidence mapping and blocked cases (decided before any request):
   docs/evaluation/s5-09-evidence-mapping.json records, for every case, each
   original event field that is submitted, the null fields whose absence stays
   visible, and every omitted field. The runner re-derives this from the inputs
-  and refuses a stale mapping. The reviewed part is "essential_omitted": the
-  omitted fields that the case's reference needs. A case is blocked, recorded
+  and refuses a stale mapping. Each entry is also bound to the case's reference
+  file (path and SHA-256) and to its manifest.csv min_evidence value, and the
+  mapping to the pinned baseline commit: if any of them changes, the mapping is
+  stale and must be reviewed again. The reviewed part is "essential_omitted": the
+  omitted fields that the case's reference needs. That classification was reviewed
+  by people; the runner only checks that it is consistent and current, not that it
+  is complete or semantically correct. A case is blocked, recorded
   with zero requests and never counted as attempted, when:
     - it has more than one event: reason "multi_event_unsupported_by_contract"
       and zero requests (team decision: the contract has no multi-event request);
@@ -49,11 +54,17 @@ Evidence mapping and blocked cases (decided before any request):
   The current split is in docs/evaluation/s5-09-evidence-inventory.md; a run
   derives its counts from the mapping. manifest.json lists every case's
   decision and dropped fields, and metrics.json the counters (planned, blocked
-  by reason, eligible, http_attempted, dispatch_confirmed, dispatch_uncertain,
-  dispatch_not_delivered, recorded_outcomes, successes, interrupted). Built
-  request bytes never count as dispatch: "uncertain" means the request was
-  handed to the transport but no response arrived. Non-200 bodies and partial
-  bodies are kept verbatim; response_complete is true only after a full read.
+  by reason, eligible, client_request_started, response_headers_received,
+  no_response_headers, connect_failed, recorded_outcomes, successes,
+  interrupted). These are client-side signals from httpx event hooks.
+  Built request bytes never count as dispatch. "client_request_started" means
+  the client started sending the request; "response_headers_received" means some
+  HTTP response headers arrived; "no_response_headers" means a request was
+  started but no response headers arrived; "connect_failed" means no connection
+  was opened. None of them shows that /analyze processed the request or that a
+  model was called: a 413, 415 or 422 from the API's input checks also has
+  response headers. Non-200 bodies and partial bodies are kept verbatim;
+  response_complete is true only after a full read.
 
 Evaluated runs (not yet possible):
   An endpoint run is a development run. The evaluated campaign waits for the
@@ -98,7 +109,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -167,12 +178,20 @@ SUBMITTED_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("network.protocol", ("EventData.Protocol",)),
     ("network.initiated", ("EventData.Initiated",)),
 )
-# What is known about one HTTP attempt. Request bytes alone never prove dispatch:
-#   not_attempted  the request was never handed to the HTTP transport;
-#   not_delivered  the connection could not be opened, so the API cannot have it;
-#   uncertain      the request was handed over but no response arrived;
-#   confirmed      response headers arrived, so the API received the request.
-DISPATCH_STATES = ("not_attempted", "not_delivered", "uncertain", "confirmed")
+# What the HTTP client observed for one case (httpx event hooks). Request bytes
+# alone never prove dispatch, and no state proves that /analyze processed the
+# request or that a model was called:
+#   not_started                the client never started a request;
+#   connect_failed             no connection was opened, so no server received it;
+#   no_response_headers        a request was started but no response headers arrived;
+#   response_headers_received  an HTTP server sent response headers (any status,
+#                              including a 413, 415 or 422 from the input checks).
+DISPATCH_STATES = (
+    "not_started",
+    "connect_failed",
+    "no_response_headers",
+    "response_headers_received",
+)
 REQUEST_SOURCE = "normalized"
 REQUEST_LANGUAGE = "both"
 ANALYZE_PATH = "/analyze"
@@ -215,6 +234,10 @@ class BenchmarkCase:
     analyst_context: dict[str, Any]
     input_sha256: dict[str, str]
     alert_file: str = ""
+    # Bound into the evidence mapping: the reference it was reviewed against and the
+    # gold min_evidence its essential rule reads (never sent to the endpoint).
+    reference_file: str = ""
+    min_evidence: str = ""
 
 
 @dataclass(frozen=True)
@@ -236,8 +259,9 @@ class ResponseEnvelope:
 
     ``body`` is the raw HTTP body (bytes, possibly partial) or, for an offline
     replay, the raw report text (str). ``request_body`` holds the exact bytes the
-    adapter built; it does not prove that they were sent: ``http_attempted`` and
-    ``dispatch`` (see DISPATCH_STATES) say what is known. ``complete`` is True only
+    adapter built; it does not prove that they were sent: ``client_request_started``
+    and ``dispatch`` (see DISPATCH_STATES) say what the client observed, never that
+    /analyze processed the request. ``complete`` is True only
     after the whole body was read without error. ``error_class`` names a failure
     (``timeout`` or ``transport_error``), or ``redirect_refused``.
     """
@@ -248,8 +272,8 @@ class ResponseEnvelope:
     elapsed_ms: float | None = None
     error_class: str | None = None
     request_body: bytes | None = None
-    http_attempted: bool = False
-    dispatch: str = "not_attempted"
+    client_request_started: bool = False
+    dispatch: str = "not_started"
     complete: bool = True
 
 
@@ -462,7 +486,18 @@ def load_cases(root: Path, *, baseline_ref: str = BASELINE_REF) -> Benchmark:
             or not isinstance(context.get("provided_context"), list)
         ):
             raise BenchmarkError(f"{case_id} context_file has invalid analyst context")
-        cases.append(BenchmarkCase(case_id, events, context, hashes, row["alert_file"]))
+        cases.append(
+            BenchmarkCase(
+                case_id,
+                events,
+                context,
+                hashes,
+                row["alert_file"],
+                row["reference_file"],
+                # Read only to check the evidence mapping; never sent to the endpoint.
+                row.get("min_evidence", ""),
+            )
+        )
     return Benchmark(baseline_sha, manifest_sha256, tuple(cases))
 
 
@@ -563,11 +598,11 @@ def _record(
     body_bytes = _body_bytes(body)
     request_body = envelope.request_body if envelope is not None else None
     if envelope is not None:
-        http_attempted, dispatch = envelope.http_attempted, envelope.dispatch
+        client_request_started, dispatch = envelope.client_request_started, envelope.dispatch
     elif attempt is not None:  # the adapter raised: use what it observed
-        http_attempted, dispatch = attempt.http_attempted, attempt.dispatch()
+        client_request_started, dispatch = attempt.client_request_started, attempt.dispatch()
     else:
-        http_attempted, dispatch = False, "not_attempted"
+        client_request_started, dispatch = False, "not_started"
     return {
         "case_id": case.case_id,
         "attempt_id": f"{case.case_id}-1",
@@ -590,7 +625,7 @@ def _record(
         "retrieved_references": None,
         "retrieved_references_reason": RETRIEVAL_UNAVAILABLE,
         "blocked_reason": blocked_reason,
-        "http_attempted": http_attempted,
+        "client_request_started": client_request_started,
         "dispatch": dispatch,
         # Built bytes; they say nothing about dispatch (see "dispatch").
         "request_sha256": (
@@ -620,8 +655,14 @@ def _blocked_record(case: BenchmarkCase, reason: str) -> ExecutionRecord:
 
 
 def _execute(
-    case: BenchmarkCase, adapter: ExecutionAdapter, *, timeout_s: float
+    case: BenchmarkCase,
+    adapter: ExecutionAdapter,
+    *,
+    timeout_s: float,
+    on_adapter_entry: Callable[[str], None] | None = None,
 ) -> tuple[ExecutionRecord, ResponseEnvelope | None]:
+    """Invoke the adapter once. on_adapter_entry(case_id) runs immediately before the
+    adapter is called, so the runner knows whether an interrupted case reached it."""
     _validate_timeout(timeout_s)
     request = ExecutionInput(case.case_id, deepcopy(case.events))
     started_at = _utc_timestamp()
@@ -629,6 +670,8 @@ def _execute(
     result: object = None
     failure: tuple[str, dict[str, Any]] | None = None
     blocked_reason = None
+    if on_adapter_entry is not None:
+        on_adapter_entry(case.case_id)
     try:
         result = adapter(request, timeout_s=timeout_s)
     except RequestBlocked as blocked:
@@ -709,7 +752,7 @@ CASE_META_KEYS = (
     "error",
     "blocked_reason",
     "evidence",
-    "http_attempted",
+    "client_request_started",
     "dispatch",
     "request_sha256",
     "alert_input_hash",
@@ -862,24 +905,25 @@ def _counters(
     interrupted: bool,
 ) -> dict[str, Any]:
     """Run counters. A blocked case is never attempted, and built request bytes alone
-    never count as dispatched: only the HTTP adapter's observations do."""
+    never count as dispatched: only the HTTP client's observations do (see
+    DISPATCH_STATES). They never show that /analyze processed a request."""
     blocked = (
         {reason: len(ids) for reason, ids in _blocked_by_reason(plans).items()} if plans else {}
     )
     dispatch = [record["dispatch"] for record in records]
-    attempted = sum(bool(record["http_attempted"]) for record in records)
+    attempted = sum(bool(record["client_request_started"]) for record in records)
     if interrupted_attempt is not None:
         dispatch.append(interrupted_attempt.dispatch())
-        attempted += int(interrupted_attempt.http_attempted)
+        attempted += int(interrupted_attempt.client_request_started)
     return {
         "planned": planned,
         "blocked": blocked,
         "blocked_total": sum(blocked.values()),
         "eligible": planned - sum(blocked.values()),
-        "http_attempted": attempted,
-        "dispatch_confirmed": dispatch.count("confirmed"),
-        "dispatch_uncertain": dispatch.count("uncertain"),
-        "dispatch_not_delivered": dispatch.count("not_delivered"),
+        "client_request_started": attempted,
+        "response_headers_received": dispatch.count("response_headers_received"),
+        "no_response_headers": dispatch.count("no_response_headers"),
+        "connect_failed": dispatch.count("connect_failed"),
         "recorded_outcomes": len(records),
         "successes": sum(record["status"] == "ok" for record in records),
         "interrupted": int(interrupted),
@@ -918,7 +962,10 @@ def run_benchmark(
         mapping = evidence_mapping or EvidenceMapping.load(
             ROOT / EVIDENCE_MAPPING_PATH, label=EVIDENCE_MAPPING_PATH.as_posix()
         )
-        plans = {plan.case_id: plan for plan in plan_requests(benchmark.cases, mapping)}
+        plans = {
+            plan.case_id: plan
+            for plan in plan_requests(benchmark.cases, mapping, baseline_sha=benchmark.baseline_sha)
+        }
     # Read before creating the run directory so the run's own output cannot affect it.
     provenance = runner_provenance(ROOT)
     run_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -978,6 +1025,8 @@ def run_benchmark(
     journal_path = run_dir / "executions.jsonl"
     records = []
     active_case_id = None
+    # Cases handed to the adapter, in order: only such a case can count as attempted.
+    entered_case_ids: list[str] = []
     interrupted = False
     try:
         _write_json(manifest_path, manifest)
@@ -989,7 +1038,12 @@ def run_benchmark(
                 if plan is not None and plan.blocked_reason is not None:
                     record = _blocked_record(case, plan.blocked_reason)
                 else:
-                    record, envelope = _execute(case, adapter, timeout_s=timeout_s)
+                    record, envelope = _execute(
+                        case,
+                        adapter,
+                        timeout_s=timeout_s,
+                        on_adapter_entry=entered_case_ids.append,
+                    )
                 record["run_id"] = run_dir.name
                 record["alert_input_hash"] = plan.alert_input_hash if plan else None
                 record["evidence"] = (
@@ -1010,11 +1064,14 @@ def run_benchmark(
 
     recorded_ids = {record["case_id"] for record in records}
     interrupted_case = active_case_id if active_case_id not in recorded_ids else None
-    interrupted_attempt = _attempt_of(adapter, interrupted_case) if interrupted_case else None
+    # An interrupted case counts as attempted only if the adapter was entered for it.
+    # Otherwise (interrupted while recording a blocked case, or before the adapter
+    # call) it stays in unattempted_case_ids, and in blocked_case_ids if blocked.
+    entered = entered_case_ids[-1] if entered_case_ids else None
+    attempted_case = interrupted_case if interrupted_case == entered else None
+    interrupted_attempt = _attempt_of(adapter, attempted_case) if attempted_case else None
     unattempted = [
-        case_id
-        for case_id in planned
-        if case_id not in recorded_ids and case_id != interrupted_case
+        case_id for case_id in planned if case_id not in recorded_ids and case_id != attempted_case
     ]
     counts = {status: sum(record["status"] == status for record in records) for status in STATUSES}
     counters = _counters(
@@ -1037,7 +1094,7 @@ def run_benchmark(
         "execution_successful": complete and counts["ok"] == counters["eligible"],
         "planned_cases": len(planned),
         # Adapter calls only: a blocked case is never attempted.
-        "attempted_cases": len(adapter_records) + int(interrupted_case is not None),
+        "attempted_cases": len(adapter_records) + int(attempted_case is not None),
         "recorded_attempts": len(adapter_records),
         "interrupted_case_id": interrupted_case,
         "interrupted_dispatch": (
@@ -1152,18 +1209,25 @@ def _evidence_summary(entry: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def check_evidence_mapping(
-    mapping: EvidenceMapping, cases: Sequence[BenchmarkCase]
+    mapping: EvidenceMapping, cases: Sequence[BenchmarkCase], *, baseline_sha: str
 ) -> dict[str, dict[str, Any]]:
     """Check the reviewed mapping against the real conversion of every case.
 
     The submitted and omitted fields must match what the request builder does today,
-    so the mapping cannot go stale silently; the essential fields and decisions are
-    the reviewed part. Returns the entry of each case.
+    and each entry must name the reference file, reference SHA-256 and min_evidence
+    value it was reviewed against, at the same pinned baseline commit: otherwise the
+    mapping is stale. The essential fields and decisions are the reviewed part; this
+    check proves they are consistent and current, not complete or semantically
+    correct (that is the human review). Returns the entry of each case.
     """
     data = mapping.data
     entries = data.get("cases")
     if data.get("schema") != EVIDENCE_MAPPING_SCHEMA or not isinstance(entries, dict):
         raise BenchmarkError(f"evidence mapping must use schema {EVIDENCE_MAPPING_SCHEMA}")
+    if data.get("baseline_sha") != baseline_sha:
+        raise BenchmarkError(
+            "evidence mapping is stale: it was reviewed at another benchmark baseline"
+        )
     if set(entries) != {case.case_id for case in cases}:
         raise BenchmarkError("evidence mapping must describe exactly the benchmark cases")
     checked = {}
@@ -1178,6 +1242,9 @@ def check_evidence_mapping(
             or entry.get("alert_sha256") != expected_hash
             or entry.get("event_count") != len(case.events)
             or entry.get("events") != case_evidence(case)
+            or entry.get("reference_file") != case.reference_file
+            or entry.get("reference_sha256") != case.input_sha256.get(case.reference_file)
+            or entry.get("min_evidence") != case.min_evidence
         ):
             raise BenchmarkError(stale)
         essential = entry.get("essential_omitted")
@@ -1207,7 +1274,7 @@ def check_evidence_mapping(
 
 
 def plan_requests(
-    cases: Sequence[BenchmarkCase], mapping: EvidenceMapping
+    cases: Sequence[BenchmarkCase], mapping: EvidenceMapping, *, baseline_sha: str
 ) -> tuple[PlannedRequest, ...]:
     """Decide every case and build every eligible request before the run.
 
@@ -1215,7 +1282,7 @@ def plan_requests(
     its essential evidence is dropped by the conversion. Anything inconsistent stops
     the run before a directory is created or a request is sent.
     """
-    entries = check_evidence_mapping(mapping, cases)
+    entries = check_evidence_mapping(mapping, cases, baseline_sha=baseline_sha)
     plans = []
     for case in cases:
         entry = entries[case.case_id]
@@ -1235,6 +1302,8 @@ def build_evidence_mapping(
     cases: Sequence[BenchmarkCase],
     essential: Mapping[str, tuple[Sequence[str], str]],
     referenced: Mapping[str, Sequence[str]] | None = None,
+    *,
+    baseline_sha: str,
 ) -> dict[str, Any]:
     """Mapping document for these cases. essential: case ID -> (omitted fields the
     reference needs, basis); referenced: case ID -> other omitted fields the
@@ -1252,6 +1321,9 @@ def build_evidence_mapping(
         entries[case.case_id] = {
             "alert_file": case.alert_file,
             "alert_sha256": case.input_sha256.get(case.alert_file),
+            "reference_file": case.reference_file,
+            "reference_sha256": case.input_sha256.get(case.reference_file),
+            "min_evidence": case.min_evidence,
             "event_count": len(case.events),
             "events": case_evidence(case),
             "essential_omitted": list(fields),
@@ -1259,7 +1331,7 @@ def build_evidence_mapping(
             "referenced_omitted": list((referenced or {}).get(case.case_id, ())),
             "decision": decision,
         }
-    return {"schema": EVIDENCE_MAPPING_SCHEMA, "cases": entries}
+    return {"schema": EVIDENCE_MAPPING_SCHEMA, "baseline_sha": baseline_sha, "cases": entries}
 
 
 def _short(name: str) -> str:
@@ -1338,27 +1410,31 @@ def loopback_origin(endpoint: str) -> str:
 
 @dataclass
 class AttemptState:
-    """What the HTTP adapter observed for one case, updated while the request runs.
+    """What the HTTP client observed for one case, updated while the request runs.
 
-    http_attempted: the request was handed to the HTTP transport (httpx request hook).
-    response_received: response headers arrived (httpx response hook).
+    client_request_started: the client started the request (httpx request hook, which
+    runs before any byte is written; it does not prove the request was sent).
+    response_headers_received: an HTTP server returned response headers (httpx
+    response hook), whatever the status. Neither shows that /analyze processed the
+    request or that a model was called.
+    connect_failed: no connection was opened, so no server received the request.
     """
 
     case_id: str
-    http_attempted: bool = False
-    response_received: bool = False
+    client_request_started: bool = False
+    response_headers_received: bool = False
     connect_failed: bool = False
 
     def dispatch(self) -> str:
-        if self.response_received:
-            return "confirmed"
+        if self.response_headers_received:
+            return "response_headers_received"
         if self.connect_failed:
-            return "not_delivered"
-        return "uncertain" if self.http_attempted else "not_attempted"
+            return "connect_failed"
+        return "no_response_headers" if self.client_request_started else "not_started"
 
 
-# The connection was never opened, so the API cannot have received the request.
-NOT_DELIVERED_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# The connection was never opened, so no server can have received the request.
+CONNECT_FAILED_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 class HttpAdapter:
@@ -1395,10 +1471,10 @@ class HttpAdapter:
         complete = False
 
         async def on_request(_: httpx.Request) -> None:
-            attempt.http_attempted = True
+            attempt.client_request_started = True
 
         async def on_response(_: httpx.Response) -> None:
-            attempt.response_received = True
+            attempt.response_headers_received = True
 
         start_ns = monotonic_ns()
         try:
@@ -1439,7 +1515,7 @@ class HttpAdapter:
                 complete = True
             if 300 <= status_code < 400:
                 error_class = "redirect_refused"
-        except NOT_DELIVERED_ERRORS as error:
+        except CONNECT_FAILED_ERRORS as error:
             attempt.connect_failed = True
             error_class = (
                 "timeout" if isinstance(error, httpx.TimeoutException) else "transport_error"
@@ -1455,7 +1531,7 @@ class HttpAdapter:
             elapsed_ms=(monotonic_ns() - start_ns) / 1_000_000,
             error_class=error_class,
             request_body=body,
-            http_attempted=attempt.http_attempted,
+            client_request_started=attempt.client_request_started,
             dispatch=attempt.dispatch(),
             complete=complete,
         )
@@ -1565,7 +1641,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             mapping = EvidenceMapping.load(
                 ROOT / EVIDENCE_MAPPING_PATH, label=EVIDENCE_MAPPING_PATH.as_posix()
             )
-            plan = _request_plan(plan_requests(benchmark.cases, mapping), mapping)
+            plan = _request_plan(
+                plan_requests(benchmark.cases, mapping, baseline_sha=benchmark.baseline_sha),
+                mapping,
+            )
             blocked = ", ".join(f"{reason}: {count}" for reason, count in plan["blocked"].items())
             print(
                 f"Evidence mapping {mapping.sha256[:12]} matches the inputs: "
@@ -1591,8 +1670,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             f"Development run {run_id}: {counters['recorded_outcomes']}/{counters['planned']} "
             f"outcomes recorded, {counters['eligible']} eligible, "
-            f"{counters['blocked_total']} blocked, {counters['http_attempted']} HTTP attempts "
-            f"({counters['dispatch_uncertain']} uncertain), {counters['successes']} successful"
+            f"{counters['blocked_total']} blocked, "
+            f"{counters['client_request_started']} client requests started "
+            f"({counters['no_response_headers']} without response headers), "
+            f"{counters['successes']} successful"
         )
         if summary["interrupted"]:
             return 130

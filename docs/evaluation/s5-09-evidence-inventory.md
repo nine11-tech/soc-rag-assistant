@@ -6,6 +6,13 @@ the request body that `build_analyze_request()` in `scripts/run_benchmark.py`
 builds offline. The shared input contract (`docs/contracts/triage-api.md`) is
 unchanged.
 
+**Scope of the review.** The essential-evidence classification
+(`essential_omitted` and `essential_basis` in the mapping) was reviewed
+semantically by people, against each case's reference file and gold
+`min_evidence`. The code does not repeat that judgement: it only checks that the
+mapping is consistent and not stale (see "Source of truth"). It cannot prove that
+the classification is complete or semantically correct.
+
 ## Why
 
 The request contract carries one alert object. The runner converts the single
@@ -38,11 +45,17 @@ or evaluated. They stay in the benchmark denominator and must be disclosed.
 ## Source of truth
 
 `docs/evaluation/s5-09-evidence-mapping.json` records, per case, the alert file
-and its SHA-256, each event's submitted fields (original -> request field), null
-fields, omitted fields, the essential and cited omissions with their basis, and
-the decision. Before any request, the runner re-derives the submitted and omitted
-fields from the pinned inputs and refuses to run if the mapping is stale or a
-decision does not follow from it. `python scripts/run_benchmark.py
+and its SHA-256, the reference file and its SHA-256, the gold `min_evidence` value
+from `data/benchmark/manifest.csv`, each event's submitted fields (original ->
+request field), null fields, omitted fields, the essential and cited omissions
+with their basis, and the decision. The mapping also records the pinned
+`baseline_sha`. Before any request, the runner re-derives the submitted and
+omitted fields from the pinned inputs and refuses to run if the mapping is stale
+or a decision does not follow from it. The mapping is stale when the conversion,
+the alert, the reference file, the `min_evidence` value or the baseline commit
+differs from what was reviewed. A stale mapping must be reviewed again. These
+checks cover consistency and staleness only, not completeness or semantic
+correctness. `python scripts/run_benchmark.py
 --check-evidence-mapping` runs the same check offline. Each run's
 `manifest.json` records the mapping's SHA-256 and every case's decision and
 dropped fields. Changing an essential field means changing this file, in review.
