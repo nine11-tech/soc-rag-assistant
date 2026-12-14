@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "status": "proposed",
-  "code_commit": "220b3494a3bdb0df87f377728c97f8ca16cf90ea",
+  "code_commit": "336e0888c55c33475f14ace6a810352e41232b3b",
   "identity_rules": "Code commit identifies evaluated source only. Record manifest Git commit and SHA-256 of exact manifest bytes in each run receipt; never embed its own commit or hash here. Normalize CRLF to LF only for listed repository file hashes.",
   "benchmark": {
     "selection": "BM-001..BM-020, synthetic alert arrays; context is analyst-provided, not observed evidence",
