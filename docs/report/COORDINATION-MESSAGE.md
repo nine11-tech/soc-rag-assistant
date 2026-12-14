@@ -2,7 +2,7 @@
 
 Bonjour à tous, nous préparons le rapport académique pour la remise imprimée mardi 15 décembre à partir de 10h. Cible : 28 pages, plafond prudent : 30 pages physiques tout compris. Encadrant : Aimad Qazdar.
 
-La branche commune est `docs/S6-11-academic-report`. Merci de créer une branche `docs/S6-11-report-<partie>` depuis cette branche et une PR vers elle. Chacun édite exclusivement sa section, son fragment de références et son dossier de figures ; Khalid assemble et compile. Pas de modification collective de `main.tex` ou du style, pas de PDF généré dans vos commits, pas de force push.
+La branche commune est `docs/S6-11-academic-report`. Merci d'y pousser chacun un commit limité à votre section, votre fragment de références et votre dossier de figures, après avoir récupéré la dernière révision. Khalid assemble et compile ; `main.tex` et le style restent sous sa responsabilité. Pas de PDF généré dans vos commits, pas de force push. Les relectures se consignent sur la PR #175.
 
 Répartition proposée à confirmer : Khalid, problématique/ingestion/cas démo ; Anass, état de l'art/corpus/provenance et articulation #171 ; Abdelhak, RAG/modèles/paramètres et notebook ; Abderrahmane, API/Docker/reproduction ; Mohamed, UI/captures/vidéo ; Hamza, protocole/résultats/monitoring ; Abdelaziz, dataset/gold/Red Team/validité. Les fichiers et budgets sont dans `docs/report/CONTRIBUTING.md` et `PLAN.md`.
 

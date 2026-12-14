@@ -36,7 +36,7 @@ Pas d'annexe volumineuse : pointer vers les artefacts versionnés. Si une partie
 H = mardi 15 décembre 2026, 10h Casablanca. Ces jalons sont proposés, sans présumer de la disponibilité des membres.
 
 1. H-14 (lundi 20h) : confirmer les propriétaires, le nom complet de Mohamed, les preuves et le périmètre du notebook. Anass vérifie l'articulation avec #171.
-2. H-11 (lundi 23h) : PR de chaque auteur compilable, références/figures attribuées, aucun chiffre sans artefact ; limites non résolues maintenues explicitement.
+2. H-11 (lundi 23h) : commit de chaque auteur sur la branche commune, références/figures attribuées, aucun chiffre sans artefact ; limites non résolues maintenues explicitement.
 3. H-9 (mardi 01h) : relectures croisées ML-SecOps et Dev-QA ; Khalid assemble séquentiellement et vérifie les faits/citations FR/EN.
 4. H-3 (mardi 07h) : gel éditorial après validation des parties, compilation propre, rendu de toutes les pages, liens et plafond ; décider si le document est prêt à imprimer. Si un jalon est déjà dépassé, replanifier sans supprimer les contrôles.
 5. H-2 (mardi 08h) : impression et vérification d'un exemplaire ; nombre et reliure selon confirmation. Préserver une marge de déplacement.

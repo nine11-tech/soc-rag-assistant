@@ -1,6 +1,10 @@
-# Validation du squelette académique
+# Validation historique du squelette académique
 
-14 décembre 2026, checkout isolé `docs/S6-11-academic-report`, base applicative `c717c8a2d90989ddd4faf1fdc36d637b8615c022`. Contrôles documentaires et tests ciblés, pas une acceptation du rapport final.
+Contrôles réalisés le 14 décembre 2026 sur le commit du rapport `273cf4e6505e4b06f6d882250e273afc76f60222`, construit depuis la base applicative `c717c8a2d90989ddd4faf1fdc36d637b8615c022`. Ce sont des résultats historiques du squelette, pas une validation de la branche partagée après les contributions des auteurs.
+
+Anass a ensuite rapporté un build de 18 pages au commit `bf4490cc94707157d3af03bf162e50ad87bbd70d` dans la PR #175. Ce build est distinct de la prévisualisation de 16 pages décrite ci-dessous et n'a pas été reproduit lors de la présente contribution. Les ajouts ultérieurs nécessitent un nouveau contrôle de compilation, de pagination et de rendu avant impression.
+
+Mise à jour éditoriale après `299418d` : inclusion des parties Khalid et Abdelaziz, correction des limites de la préexécution, bibliographie et procédure de contribution commune. Le contrôle statique suit 21 fichiers TeX inclus et ne trouve ni entrée, citation ou référence absente, ni clé ou label dupliqué ; `git diff --check` passe. À la demande de Khalid, cette mise à jour n'a pas été compilée : son nombre de pages et son rendu restent inconnus.
 
 ## Sorties locales
 
