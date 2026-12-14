@@ -1,12 +1,16 @@
-% Owner: Anass LAKOUTI. Editorial scaffold, not author sign-off.
-\chapter{Connaissances et état de l'art}\label{ch:anass-kb}
-\section{Référentiels et rôle dans l'analyse}
-La base candidate s'appuie sur ATT\&CK Enterprise v20.0 et une sélection de règles Sigma à la révision \texttt{f083329893e4f44869bf7d283c7aa001ad86a0cd}. La version et l'identité des sources sont enregistrées dans les manifestes du dépôt\cite{anass-corpus}.
+% Owner: Anass Lakouti. Included inside the RAG chapter.
+\paragraph{Provenance du corpus.}
+Le manifeste ATT\&CK fixe le lot Enterprise STIX~2.1 à la version 20.0, avec
+une empreinte SHA-256 du fichier source. L'ingestion active conserve les
+techniques et sous-techniques en écartant les entrées révoquées ou dépréciées.
+Le lot Sigma comprend cinq règles Windows, une par scénario, au commit
+\texttt{f083329}. Le manifeste Sigma fixe le chemin et l'empreinte de
+chaque règle, ainsi que sa source de journaux et ses champs attendus
+\cite{anass-corpus,anass-sigma-pin}.
 
-Une technique décrit un comportement ; une règle fournit une logique de détection liée à une source de journaux. La récupération d'une règle ou son tag ATT\&CK n'établit pas que sa condition de détection est satisfaite. Le rapport doit donner les conditions, les champs nécessaires et les limites de chaque rapprochement.
-La figure~\ref{fig:atlas-provenance} distingue les deux provenances avant l'indexation. Cette traçabilité permet de retrouver la version d'une référence citée, sans confondre l'existence du document et la preuve du comportement dans l'alerte.
-\DiagramProvenance
-\section{Rôle épistémique du corpus}
-L'index documentaire fournit un contexte pour interpréter des observations, non une vérité terrain pour l'alerte. Trois opérations doivent rester distinctes : retrouver un document, vérifier son identité et déterminer si les champs de l'événement appuient le comportement décrit. Un tag ATT\&CK associé à une règle Sigma ne remplace donc pas la vérification des conditions de cette règle sur la télémétrie disponible.
-
-Cette distinction motive la conservation des versions et des métadonnées de chaque résultat. Une citation traçable établit l'origine d'une description, sans prouver l'exécution de la règle ou l'intention de l'utilisateur. L'avantage éventuel de la recherche vectorielle reste à comparer à une recherche lexicale.
+Les manifestes consignent également les conditions d'utilisation ATT\&CK et
+la licence DRL~1.1 du dépôt Sigma. Les notices et licences propres aux règles
+restent à vérifier avant redistribution. Les fichiers bruts sont récupérés
+séparément. Le gel de la campagne d'évaluation exige de rattacher l'index
+effectivement utilisé à ces sources et à la configuration d'exécution
+\cite{anass-corpus,hamza-freeze}.

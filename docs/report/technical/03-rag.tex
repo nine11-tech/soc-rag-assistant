@@ -37,6 +37,8 @@ s(q,d) = \frac{\mathbf q \cdot \mathbf d}{\|\mathbf q\|_2\,\|\mathbf d\|_2}.
 Le code reconstruit ce score par \(1-\mathrm{distance}\), arrondit à quatre décimales et élimine les scores non positifs. Il retient le meilleur passage par document et rend les \(k\) meilleurs documents dans les sources demandées (\(k=5\) dans le chemin d’analyse par défaut) \cite{rag-code}. Cette déduplication évite qu'un seul document occupe plusieurs positions avec des passages voisins.
 
 \clearpage
+\input{sections/02-anass-connaissances}
+
 \section{Sélection des preuves et des citations}
 La décision intervient après le classement (figure~\ref{fig:gate}). Pour les scores cosinus, l'implémentation de référence distingue l'absence de résultats ou les scores inférieurs à 0,30, les résultats faibles en dessous de 0,50, puis les documents susceptibles de soutenir une hypothèse. Passer 0,50 est une condition nécessaire. La source doit aussi être ATT\&CK et être reliée aux observations par les critères de pertinence du filtre. Une fois un appui trouvé, le seuil de citation de 0,35 s'applique aux autres documents ATT\&CK pertinents. Les règles Sigma restent des candidats de recherche dans ce chemin \cite{gate-code}.
 
