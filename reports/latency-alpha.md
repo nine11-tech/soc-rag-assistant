@@ -12,27 +12,54 @@ An agreed batch contract is required to measure the original multi-event inputs.
 
 The separate [#65](https://github.com/nine11-tech/soc-rag-assistant/issues/65)
 plan uses five single-event requests: BM-001, archived Run 8, BM-012, BM-015
-and BM-020, respectively. These are not the same inputs as the original plan
+and BM-020, respectively; see the [candidate #65 input table](https://github.com/nine11-tech/soc-rag-assistant/blob/5922785812410ef6ba707e07194010f1ccf85782/reports/e2e-check.md#proposed-bilingual-input-set-and-review-criteria).
+These are not the same inputs as the original plan
 except BM-001, and use flat Sysmon requests rather than this HTTP adapter's
 normalized request. Their selection and any use for #40 need review. The #65
 runner saves per-scenario `timings.json` wall time and private `raw_response.json`
 headers, including `Server-Timing` when present, together with request/response
 identities and capture. It checks real/dense and index at preflight; it does not
 automatically produce #40 campaign rows or compare `/version` after the run.
+For #65, `total_wall_seconds` is client elapsed time in seconds from starting
+the streamed request through reading its body or a request error. For #40,
+`http_ms` is the client POST elapsed time in milliseconds and `pipeline_ms` is
+the server's `soc_pipeline` interval in milliseconds, covering the analysis
+call and disconnect handling but excluding HTTP input parsing and serialization.
+Record each field and its own boundary; do not treat them as interchangeable.
 One serial request per scenario is neither a cold/warm series nor a p95 estimate.
 Use already authorized #65 evidence only if the team accepts the input, runtime,
 timing boundaries and phase; do not trigger an extra request to obtain it.
 
 ### Proposed operator procedure
 
-1. Agree the five inputs and their exact bytes, approved server and runner
+1. Before execution, create a private ledger of every approved planned slot,
+   keyed by `scenario`, `phase`, `mode` and attempt number. This is a planning
+   register, not an `attempt.json` input. Include blocked and unrun slots in the
+   planned denominator. For each slot reconcile whether the CLI was invoked,
+   its exit code if available, whether `attempt.json` exists, and the state:
+   blocked, not run, pre-request error, or recorded result. Preserve a reason
+   and supporting evidence, including when interruption prevents classification.
+   Count an HTTP attempt only when supported by evidence; starting the CLI or
+   setting `attempted_events` before the client call does not prove dispatch.
+   Count abstentions separately only from available, reviewed outcome evidence.
+
+   **Synthetic ledger example; no request was made:**
+
+   | scenario | phase | mode | attempt | CLI invoked | exit | attempt.json | reconciliation | HTTP attempt |
+   | --- | --- | --- | ---: | --- | ---: | --- | --- | --- |
+   | SC-01 | first_call | simulated | 1 | yes | 2 | absent | pre-request error: input root was an object | no; CLI rejected input before client creation |
+   | SC-02 | first_call | simulated | 1 | no | — | absent | blocked: multi-event input | no |
+   | SC-03 | warm | simulated | 2 | no | — | absent | not run | no |
+
+   All three rows remain planned; this example is not a campaign or measurement.
+2. Agree the five inputs and their exact bytes, approved server and runner
    revisions and dirty states, host/operator, loopback endpoint and timeout.
    Record image IDs/digests, model and complete embedding hashes, corpus/index
    artifacts, hardware, prompt, retrieval and generation settings. Reconcile
    effective container and artifact evidence with the receipt. A `real` label
    or a response fingerprint is not runtime verification. Preserve `/version`
    before and after and reject fake retrieval or mismatched identities.
-2. Propose one `first_call` and three `warm` observations per scenario, serial,
+3. Propose one `first_call` and three `warm` observations per scenario, serial,
    in the same process for each scenario, with process restart and cache policy
    recorded. `first_call` is not necessarily a cold OS or model cache. The
    original proposal requires up to **20 analysis attempts** and separate
@@ -40,22 +67,34 @@ timing boundaries and phase; do not trigger an extra request to obtain it.
    and stop rules before any additional execution. Do not reuse #42 or #65
    authorization. Three warm values yield a nearest-rank p95 equal to the maximum,
    not a reliable tail estimate. Keep generation and abstention populations apart.
-3. For an approved single-event array and existing endpoint, the following is
+4. For an approved single-event array and existing endpoint, the following is
    one candidate command, not authorization. Replace every placeholder; use a
    fresh private directory for every slot. It is not the #65 request format.
+
+   **Do not run this real-mode command before documented approval of the
+   separate #40 scope.** Coordinate the scope and SecOps/budget review with
+   Khalid, runtime and host suitability with Abdelhak, and operator/execution
+   planning with Mo7-X; record their applicable decisions without inventing
+   signatures. Consult [#64](https://github.com/nine11-tech/soc-rag-assistant/issues/64)
+   for runtime and initialization-budget decisions. Before dispatch the receipt
+   must record the approved endpoint and runtime identities; selected scenarios,
+   phases, modes and repetitions; attempt cap; initialization, probe and model
+   operation limits; stop rules and retry policy; and references to applicable
+   approvals. Do not automatically reuse the #42 or #65 budgets.
 
    ```sh
    PYTHONPATH=src python -m scripts.latency_http --input "$INPUT_ARRAY" --url "$LOOPBACK_ORIGIN" --output "$PRIVATE_NEW_DIR" --timeout "$TIMEOUT_SECONDS" --scenario "$SCENARIO" --phase "$PHASE" --mode real
    ```
 
-   The CLI returns `attempt.json` and an exit code, not a campaign summary.
+   The CLI can exit without writing `attempt.json`; reconcile every ledger slot,
+   including absent files and unavailable exit codes, before summarizing.
    Preserve each row, command, exit code, exact input and output hashes, receipt,
    version snapshots, timestamps and actual settings privately. Collect the rows
    for `observability.latency.summarize` with their scenario, phase and mode;
    do not invent missing metadata. The current HTTP row does not classify
    generation versus abstention, so that comparison requires separately reviewed
    outcome evidence. The in-process stage adapter is not implemented.
-4. Report planned, blocked, attempted, pre-request errors, HTTP/pipeline errors,
+5. Report planned, blocked, unrun, attempted, pre-request errors, HTTP/pipeline errors,
    timeouts, incomplete and successful counts, with raw observations and their
    denominators. Successful HTTP and `soc_pipeline` durations have separate
    populations; never substitute one for the other. Missing or invalid server
