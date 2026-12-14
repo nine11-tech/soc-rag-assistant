@@ -139,6 +139,8 @@ A_SCHEMAS=(
 B_INJECTION=(
     tests/adversarial/log_prompt_injection
     tests/adversarial/red_team_campaign
+    tests/ui/test_unsafe_html_static.py
+    tests/ui/test_hostile_rendering.py
     tests/test_chat_api.py::test_question_is_data_not_instructions
     tests/generation/test_report_prompts.py::test_build_report_prompt_separates_trusted_and_untrusted_sections
     tests/generation/test_report_prompts.py::test_injection_text_stays_inside_observed_facts
