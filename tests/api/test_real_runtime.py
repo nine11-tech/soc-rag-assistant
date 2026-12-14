@@ -1172,6 +1172,9 @@ def test_compact_selected_runtime_preserves_native_boundaries(
         assert {"embedding", "retrieval"} <= capture["timings"].keys()
         assert capture["token_count_attempted"] is True
         if outcome == "success":
+            timing = result.headers["Server-Timing"]
+            assert timing.startswith("soc_pipeline;dur=")
+            assert float(timing.split("=", 1)[1]) >= 0
             assert {"generation", "validation"} <= capture["timings"].keys()
             assert capture["model_response_complete"] is True
             completion = json.loads(b64decode(capture["raw_model_response_base64"]))
