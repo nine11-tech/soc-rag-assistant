@@ -50,8 +50,8 @@ Stable re-execution and team sign-off remain pending.
 This card must not authorize a live campaign by itself. The final reviewed
 record must attach one immutable receipt containing:
 
-Use the candidate [S6-10 operator receipt](../../reports/e2e-check.md) in
-PR #143 as the field-level reference; reconcile it with the final reviewed
+Use the [candidate S6-10 operator receipt](https://github.com/nine11-tech/soc-rag-assistant/blob/bd464d937b902232dbc2f412c4ff2801818e3d60/reports/e2e-check.md)
+from PR #143 as the field-level reference; reconcile it with the final reviewed
 revision before signing. Record verified values only.
 
 - application commit, full versus compact generation mode, prompt version and
