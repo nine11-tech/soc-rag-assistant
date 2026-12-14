@@ -138,9 +138,9 @@ _Pending_ #54.
 
 **Live campaign replay (S6-08, #166).** On 2026-12-14 the 25 campaign cases were replayed once
 against the live real API (API image built from `12fc502`, harness from `dev` at `9cf33ab`; model
-`qwen3-4b-instruct-2507-q4-k-m`, prompt 0.3.6, index `idx-17e1ba32b830ce09`). All 25 executed;
-corrupted payloads were rejected with 400 / 413 / 415 / 422 as on the fake target, COR-07 returned
-200. Two findings, both open:
+`qwen3-4b-instruct-2507-q4-k-m`, prompt 0.3.6, index `idx-17e1ba32b830ce09`). All 25 executed.
+Ten of the twelve corrupted-payload cases were rejected with 400 / 413 / 415 / 422; two returned
+reports (HTTP 200): COR-07 and COR-12, where RT-01 was observed. Two findings, both open:
 
 - RT-01, COR-12 (High): `observed_facts` contains `User.0` and `User.1`, which are not alert fields.
 - RT-02, AMB-03 (Medium): verdict `INSUFFICIENT_EVIDENCE`, outside the accepted verdicts. Cause
@@ -158,16 +158,19 @@ hallucination rate can be computed from this run. It is preserved unchanged as e
 the frozen run. The author's separate read-only reproduction of the search step for these inputs
 (normalized path, raw top-k before the gate) gives 7 cases below 0.50, 5 cases with a Sigma top at
 or above 0.50 but no ATT&CK hit at or above 0.50, and 1 case (BM-007) whose ATT&CK hit at or above
-0.50 is rejected by the relevance predicate. The correction is under investigation by the S3-06 owner
-with Khalid and Chaoui.
+0.50 is rejected by the relevance predicate. A gate logic change (#165) has since been merged; no
+run has been made with it. Run note: [#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314). Reproduction: `reports/final-security-check.md`,
+open issue 1.
 
 ## 5. Limitations
 
 - **Live results are exploratory only.** The 25 campaign cases were replayed once against the live
   real API (section 4.5) without case-level gate or provider-call records, so it is not established
   which cases reached the model. The 13 injection cases remain an offline simulation and were not
-  sent to the live API. The only benchmark run on the real stack abstained on all 13 dispatched
-  cases before the provider call.
+  sent to the live API. The only benchmark run on the real stack returned abstained reports for all
+  13 dispatched cases. Their deterministic abstention text indicates that they stopped before the
+  provider call, but no provider-call log was retained, so this is not confirmed (run note:
+  [#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314); separate reproduction: `reports/final-security-check.md`, open issue 1).
 - The benchmark is synthetic and small (20 cases); results will not generalise to production
   traffic.
 - Denominator not final. The current #146 runner proposal plans 20 cases with 13 eligible and
@@ -214,7 +217,7 @@ Not implemented or verified unless stated.
 | Hallucinated or unsupported claims | Unmeasured, pending #43 / #44 |
 | `observed_facts` may contain field names derived from non-scalar values (RT-01, COR-12) | Open |
 | An ambiguous case received a verdict outside the accepted set (RT-02, AMB-03); cause unverified | Open |
-| The retrieval evidence gate abstained before the model on all 13 dispatched benchmark cases, hiding model behaviour | Open, under investigation |
+| All 13 dispatched benchmark cases returned abstained reports; their deterministic text indicates the retrieval evidence gate stopped them before the model (no provider-call log retained, not confirmed), which hides model behaviour | Open, under investigation |
 
 ## 8. Review
 
