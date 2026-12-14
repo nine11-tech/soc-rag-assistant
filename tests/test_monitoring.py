@@ -126,6 +126,9 @@ def test_analyze_trace_records_only_abstention_and_revision_fingerprint(
             json={"source": "sysmon", "alert": {"CommandLine": "private SECRET user@example.com"}},
         )
     assert response.status_code == 200
+    timing = response.headers["server-timing"]
+    assert timing.startswith("soc_pipeline;dur=")
+    assert float(timing.removeprefix("soc_pipeline;dur=")) >= 0
     event = next(
         json.loads(record.message)
         for record in caplog.records
