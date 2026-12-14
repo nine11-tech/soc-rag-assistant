@@ -32,6 +32,7 @@ class RealAnalysisSettings:
     readiness_timeout_seconds: float = 5.0
     context_tokens: int = 8192
     report_generation: ReportGeneration = "full"
+    e2e_capture_enabled: bool = False
 
     def __post_init__(self) -> None:
         if any(
@@ -89,6 +90,9 @@ def _load_real_analysis(env: Mapping[str, str]) -> RealAnalysisSettings:
     report_generation = env.get("REAL_REPORT_GENERATION", "full")
     if report_generation != "full" and report_generation != "compact":
         raise ValueError("REAL_REPORT_GENERATION must be full or compact")
+    e2e_capture = env.get("REAL_E2E_CAPTURE", "0")
+    if e2e_capture not in {"0", "1"}:
+        raise ValueError("REAL_E2E_CAPTURE must be 0 or 1")
 
     provider_defaults = {"LLM_PROVIDER": "llama_cpp", "LLM_TIMEOUT_SECONDS": "300"}
     if report_generation == "compact":
@@ -118,6 +122,7 @@ def _load_real_analysis(env: Mapping[str, str]) -> RealAnalysisSettings:
         readiness_timeout_seconds=readiness_timeout,
         context_tokens=context_tokens,
         report_generation=cast(ReportGeneration, report_generation),
+        e2e_capture_enabled=e2e_capture == "1",
     )
 
 

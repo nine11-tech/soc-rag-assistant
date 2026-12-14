@@ -29,6 +29,7 @@ flock -x 9
 model=${SOC_REAL_MODEL_FILE:-"$HOME/.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"}
 embedding=${SOC_REAL_EMBEDDING_CACHE:-"$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2"}
 report_generation=${SOC_REAL_REPORT_GENERATION:-full}
+e2e_capture=${SOC_REAL_E2E_CAPTURE:-0}
 uid=$(id -u)
 gid=$(id -g)
 client_config=$(mktemp -d)
@@ -38,6 +39,7 @@ trap 'rmdir -- "$client_config"' EXIT
 engine() {
     env -i PATH="$PATH" SOC_REAL_MODEL_FILE="$model" SOC_REAL_EMBEDDING_CACHE="$embedding" \
         SOC_REAL_UID="$uid" SOC_REAL_GID="$gid" SOC_REAL_REPORT_GENERATION="$report_generation" \
+        SOC_REAL_E2E_CAPTURE="$e2e_capture" \
         docker --config "$client_config" --host unix:///var/run/docker.sock "$@"
 }
 

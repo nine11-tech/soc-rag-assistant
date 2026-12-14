@@ -5,3 +5,5 @@ Dockerfile text eol=lf
 *.yml text eol=lf
 *.sh text eol=lf
 .env.example text eol=lf
+# The Sigma licence is checksum-pinned as part of the corpus.
+data/sources/sigma/**/LICENSE text eol=lf
