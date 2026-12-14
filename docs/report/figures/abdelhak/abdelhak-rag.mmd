@@ -1,0 +1,13 @@
+flowchart LR
+    A["Alerte<br/>MiniLM"] --> C["Chroma<br/>Corpus local"]
+    C --> D{"Appui<br/>suffisant ?"}
+    D -- Oui --> E["Qwen<br/>JSON"]
+    D -- Non --> F["Abstention<br/>Sans LLM"]
+    E --> G["Contrôles<br/>et analyste"]
+    F --> G
+    classDef data fill:#eaf4f8,stroke:#1c90ac,color:#0b3255;
+    classDef decision fill:#fff2e7,stroke:#a3462a,color:#66321d;
+    classDef model fill:#f0ecf8,stroke:#50468c,color:#322b57;
+    class A,C data;
+    class D,F decision;
+    class E,G model;

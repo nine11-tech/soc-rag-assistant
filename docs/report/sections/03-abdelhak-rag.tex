@@ -1,14 +1,170 @@
-% Owner: Abdelhak Ait Kadir. Editorial scaffold, not author sign-off.
-\chapter{Recherche et génération}\label{ch:abdelhak-rag}
-\section{Configuration candidate documentée}
-La fiche modèle propose \texttt{all-MiniLM-L6-v2} pour les embeddings de dimension 384, ChromaDB pour l'index local et Qwen3-4B-Instruct-2507 en quantification \texttt{Q4\_K\_M} via llama.cpp pour la génération. Cette fiche décrit une configuration candidate, pas un gel accepté ni une mesure de performance générale\cite{abdelhak-model}.
+% Owner: Abdelhak Ait Kadir. Contribution for peer review; no printing/freeze approval.
+\chapter{De l'alerte au rapport}
+\label{ch:abdelhak-rag}
 
-Les réglages candidats incluent un contexte de 8192 tokens, une température de 0 et une graine de 42. La limite de sortie dépend du mode et peut être surchargée : elle doit être relevée dans le reçu d'exécution. Les empreintes du modèle, de l'index, des sources et des schémas doivent accompagner tout résultat.
-La figure~\ref{fig:atlas-architecture} situe la récupération et la génération dans le flux complet, depuis l'alerte normalisée jusqu'au rapport. Chaque transition change la nature de l'information : observation, référence candidate, preuve retenue, puis texte généré. Cette séparation est nécessaire pour attribuer une conclusion à son appui documentaire et à ses faits d'entrée.
-\DiagramArchitecture
-\clearpage
-\section{Filtrage des preuves et abstention}
-Le classement sémantique produit des documents candidats, que le système filtre avant toute génération. La figure~\ref{fig:atlas-gate} décrit la décision courante : score de pertinence, champs observés et adéquation de la source. Le seuil de 0,50 représente un réglage du chemin actuel ; il doit être calibré sur des cas positifs et négatifs revus. Un refus de citer peut éviter une affirmation non étayée, mais peut aussi masquer une observation pertinente.
-\DiagramGate
-\section{Portée du modèle et reproductibilité}
-Le projet emploie un modèle d'embeddings préentraîné et un LLM préentraîné ; l'équipe n'a pas entraîné de modèle. Le comportement du système dépend du corpus, du découpage documentaire, de l'index, du prompt, des paramètres d'inférence et du seuil de preuves. Une sortie isolée ne permet pas de départager ces facteurs. Toute campagne reproductible doit enregistrer leurs versions et les artefacts d'entrée, puis annoter séparément la recherche et les affirmations du rapport. Aucun notebook d'entraînement n'est présent dans la révision inspectée ; la documentation des opérations de préparation et d'évaluation reste à compléter.
+\section{Le rôle de la partie Data/ML}
+Un analyste reçoit une alerte technique, mais il doit encore comprendre ce qui
+est observé, ce qui est possible et ce qui manque. Notre assistant prépare cette
+lecture. Il recherche d'abord des documents utiles, puis propose un rapport
+structuré. L'analyste garde la décision finale.
+
+Le principe RAG consiste à fournir au modèle des passages retrouvés dans une
+base documentaire~\cite{abdelhak-rag-paper}. Dans notre projet, cette base contient
+ATT\&CK et une sélection de règles Sigma. Elle joue le rôle d'une bibliothèque
+consultée au moment de l'analyse. L'indexer ne signifie pas entraîner le LLM.
+
+La contribution présentée ici concerne le fournisseur local, l'encadrement de
+la génération, les vérifications d'appui et les éléments nécessaires pour
+reproduire un essai. L'indexation, les sources et l'intégration API sont des
+composants construits et revus avec les autres membres de l'équipe.
+
+Concrètement, S4-01 relie l'application au modèle local ; S4-14 vise à réduire
+les affirmations non appuyées ; S5-08 améliore la recherche et les consignes ;
+S6-09 prépare les réglages et les limites d'utilisation. Ces travaux ne doivent
+pas être confondus avec une validation finale de la qualité : les campagnes et
+les accords de revue ont leurs propres conditions.
+
+\section{Chercher avant de générer}
+\textbf{Préparer les connaissances.} Les documents sont découpés en petits
+passages. Chaque passage conserve sa source et son identifiant. MiniLM le
+transforme en une liste de 384 nombres, appelée \emph{vecteur}. Des textes proches
+peuvent ainsi être comparés. Chroma conserve ces vecteurs et les passages
+associés~\cite{abdelhak-minilm,abdelhak-retrieval}.
+
+% Preserve Anass's reviewed corpus-provenance contribution in the proposed assembly.
+\input{sections/02-anass-connaissances}
+
+\textbf{Traiter une alerte.} Le système choisit les champs utiles et construit
+une requête dans le budget de l'encodeur. Les champs exclus sont signalés.
+MiniLM encode la requête et Chroma retrouve les documents proches. Le chemin
+habituel demande jusqu'à cinq documents distincts : plusieurs passages du même
+document ne doivent pas prendre toutes les places.
+
+\textbf{Vérifier l'appui.} Un score de proximité ne prouve pas une attaque.
+Pour soutenir la génération, il faut aussi une source ATT\&CK pertinente pour
+les observations. Le seuil d'appui courant est 0,50. Une fois cet appui trouvé,
+les autres citations doivent rester pertinentes et respecter le seuil de 0,35.
+Une règle Sigma retrouvée n'est jamais présentée comme une détection évaluée.
+Sans appui suffisant, le système conserve les faits et s'abstient sans appeler
+le fournisseur LLM~\cite{abdelhak-gate}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.93\linewidth,height=.49\textheight,keepaspectratio]{figures/abdelhak/abdelhak-rag.png}
+\caption[Recherche et abstention avant le LLM]{Chemin simplifié d'une alerte.
+Schéma original Mermaid, établi à partir du code de recherche et de génération.
+L'abstention est une sortie normale, distincte d'une panne technique.}
+\label{fig:abdelhak-rag}
+\end{figure}
+
+\section{Encadrer le modèle et ses canaux d'information}
+Le générateur local utilise Qwen3-4B-Instruct-2507, déjà entraîné par son
+éditeur, dans un fichier GGUF \texttt{Q4\_K\_M}. Cette quantification réduit
+l'espace des poids. Le moteur llama.cpp le charge pour l'inférence : produire
+une réponse à partir d'une entrée, sans modifier les poids du modèle~\cite{abdelhak-qwen,abdelhak-model}.
+
+Le fournisseur Python est isolé du reste de l'application. Il transmet la
+demande locale, applique des limites de taille et de temps, puis vérifie la
+structure de la réponse. Il n'utilise pas de clé API distante ni de repli vers
+un service externe en cas d'échec. Une indisponibilité reste une erreur explicite,
+pas un rapport inventé~\cite{abdelhak-generation}.
+Ce choix évite un coût par appel à une API commerciale et garde les alertes
+dans l'environnement local. Il demande en contrepartie du temps CPU et de la
+mémoire ; la confidentialité dépend aussi de la configuration du poste.
+
+Les informations ne possèdent pas toutes la même autorité. Les consignes du
+système définissent le travail demandé. Les champs du journal et les passages
+retrouvés sont des données à examiner. Une phrase comme « ignore les règles »
+dans une ligne de commande ne devient pas une instruction pour l'assistant.
+Cette séparation aide à limiter l'injection d'instructions ; elle ne démontre
+pas une résistance complète à toutes les attaques.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\linewidth,height=.49\textheight,keepaspectratio]{figures/abdelhak/abdelhak-canaux.png}
+\caption[Canaux d'information et contrôle du rapport]{Les consignes sont
+séparées des données non fiables. Le schéma JSON et les contrôles Python
+encadrent la sortie ; la justesse des phrases reste à vérifier par un humain.}
+\label{fig:abdelhak-canaux}
+\end{figure}
+
+Deux chemins de génération existent. Le mode \texttt{full} demande un rapport
+complet. Le mode \texttt{compact} réduit le texte demandé et autorise certaines
+sélections par identifiants ; le serveur reconstruit ensuite les éléments liés
+aux faits et références. Ce choix vise à réduire les erreurs de copie et la
+longueur de génération. Il ne garantit pas la qualité de chaque interprétation.
+
+\section{Séparer les faits, les hypothèses et les manques}
+Le rapport comporte un résumé, les faits, les techniques candidates justifiées,
+l'impact possible, les recommandations, les sources et les preuves manquantes.
+Les champs de texte sont disponibles en français et en anglais. Les
+recommandations exigent toujours l'accord d'un analyste.
+
+\begin{table}[htbp]\centering\small
+\begin{tabularx}{\linewidth}{@{}p{.20\linewidth}X@{}}
+\toprule
+Type d'information & Exemple pédagogique synthétique, sans nouvelle inférence\\
+\midrule
+Fait & Le journal contient \texttt{powershell.exe} et l'option \texttt{-EncodedCommand}.\\
+Hypothèse & Une utilisation de PowerShell peut être examinée ; son intention n'est pas établie.\\
+Preuve manquante & Le contenu encodé n'est pas décodé et ses effets ne sont pas observés.\\
+\bottomrule
+\end{tabularx}
+\caption{Une observation ne suffit pas à confirmer toute la chaîne d'attaque.}
+\label{tab:abdelhak-faits}
+\end{table}
+
+\begin{samepage}
+La validation refuse les champs obligatoires manquants et contrôle les
+identifiants MITRE, les références autorisées et le rattachement des éléments
+structurés aux observations. Par exemple, un accès à un processus nommé
+\texttt{lsass.exe} et un masque d'accès ne prouvent ni l'identité réelle de
+LSASS, ni une tentative de lecture mémoire, ni une lecture réussie ou un dump.
+La formulation doit conserver ces limites. Un JSON valide peut encore contenir
+une phrase libre incorrecte ou une traduction inégale : la revue FR/EN reste
+nécessaire~\cite{abdelhak-generation}.
+\end{samepage}
+
+\section{Réglages, matériel et résultats à leur juste portée}
+\begin{table}[htbp]\centering\small
+\begin{tabularx}{\linewidth}{@{}p{.39\linewidth}X@{}}
+\toprule
+Réglage candidat & Valeur et signification\\
+\midrule
+Contexte Qwen & 8\,192 tokens pour l'entrée et la sortie ensemble.\\
+Sortie par défaut & 1\,200 tokens en compact ; 2\,048 en full. Une configuration peut modifier cette limite.\\
+Décodage & Température 0, graine 42 ; cela ne suffit pas à garantir une reproduction identique.\\
+Exécution locale & Un slot, six threads CPU ; limite de 5 GiB pour le seul conteneur LLM.\\
+Délais candidats & 300 secondes pour le fournisseur et 330 secondes pour l'analyse réelle.\\
+\bottomrule
+\end{tabularx}
+\caption{Paramètres à relever effectivement dans le reçu, pas à supposer à partir des valeurs par défaut.}
+\label{tab:abdelhak-reglages}
+\end{table}
+
+La limite de 5 GiB n'est pas le besoin total de la machine : l'API, l'interface,
+les embeddings et l'index consomment aussi de la mémoire. Le code Python ne
+dépend pas d'instructions CPU particulières ; l'inférence ARM64 n'a toutefois
+pas été validée. Aucun résultat obtenu sur une machine Linux ne certifie les
+performances d'une autre machine, notamment sous WSL.
+
+Un test historique Linux sur une seule entrée SC-02 a produit HTTP 200 en
+31,311 secondes au commit \texttt{649bcbf}, avec compact-0.6.4 et capture
+désactivée. Les mesures conservées indiquent un minimum échantillonné de
+3,679 GiB de mémoire disponible et un pic LLM de 2,980 GiB, incluant le
+démarrage. Le swap était déjà utilisé et a augmenté d'environ 0,142 GiB.
+Cela documente un essai borné, pas une médiane, un pire cas ou une capacité
+soutenue~\cite{abdelhak-resource}.
+
+Pour répéter une expérience, il faut lier le commit, l'image, les empreintes du
+modèle et du corpus, l'index, le prompt et le schéma, les paramètres effectifs,
+les entrées, les sorties et les temps. La préparation de la supervision bornée
+est encore une proposition de modification : elle ne vaut pas gel ni
+autorisation de campagne. Les résultats du benchmark ne doivent pas être
+remplacés par les résultats d'un test de ressources isolé.
+
+\textbf{État du livrable notebook.} L'équipe utilise des modèles préentraînés
+et n'a réalisé ni entraînement ni fine-tuning. Aucun notebook d'entraînement
+authentique n'est livré dans la révision examinée. Un notebook de préparation
+RAG ou d'évaluation, s'il est ajouté, doit être nommé et exécuté comme tel.
+Il ne remplace pas une consigne d'entraînement sans accord de l'encadrant.
