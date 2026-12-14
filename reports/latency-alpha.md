@@ -1,5 +1,69 @@
 # S4-13 initial end-to-end latency evaluation
 
+## Candidate measurement handoff (2026-12-14)
+
+Related to [#40](https://github.com/nine11-tech/soc-rag-assistant/issues/40).
+The selected candidate and additional latency budget are not approved here.
+The original five-batch plan below remains unmeasured: the HTTP adapter accepts
+one Sysmon event, blocks BM-005, BM-013 and BM-017 before dispatch, and sends a
+normalized subset of the single event. Review the fields actually transmitted;
+neither event count nor an input hash proves all source fields reached analysis.
+An agreed batch contract is required to measure the original multi-event inputs.
+
+The separate [#65](https://github.com/nine11-tech/soc-rag-assistant/issues/65)
+plan uses five single-event requests: BM-001, archived Run 8, BM-012, BM-015
+and BM-020, respectively. These are not the same inputs as the original plan
+except BM-001, and use flat Sysmon requests rather than this HTTP adapter's
+normalized request. Their selection and any use for #40 need review. The #65
+runner saves per-scenario `timings.json` wall time and private `raw_response.json`
+headers, including `Server-Timing` when present, together with request/response
+identities and capture. It checks real/dense and index at preflight; it does not
+automatically produce #40 campaign rows or compare `/version` after the run.
+One serial request per scenario is neither a cold/warm series nor a p95 estimate.
+Use already authorized #65 evidence only if the team accepts the input, runtime,
+timing boundaries and phase; do not trigger an extra request to obtain it.
+
+### Proposed operator procedure
+
+1. Agree the five inputs and their exact bytes, approved server and runner
+   revisions and dirty states, host/operator, loopback endpoint and timeout.
+   Record image IDs/digests, model and complete embedding hashes, corpus/index
+   artifacts, hardware, prompt, retrieval and generation settings. Reconcile
+   effective container and artifact evidence with the receipt. A `real` label
+   or a response fingerprint is not runtime verification. Preserve `/version`
+   before and after and reject fake retrieval or mismatched identities.
+2. Propose one `first_call` and three `warm` observations per scenario, serial,
+   in the same process for each scenario, with process restart and cache policy
+   recorded. `first_call` is not necessarily a cold OS or model cache. The
+   original proposal requires up to **20 analysis attempts** and separate
+   initialization/probe/model-operation allowances; approve a dedicated budget
+   and stop rules before any additional execution. Do not reuse #42 or #65
+   authorization. Three warm values yield a nearest-rank p95 equal to the maximum,
+   not a reliable tail estimate. Keep generation and abstention populations apart.
+3. For an approved single-event array and existing endpoint, the following is
+   one candidate command, not authorization. Replace every placeholder; use a
+   fresh private directory for every slot. It is not the #65 request format.
+
+   ```sh
+   PYTHONPATH=src python -m scripts.latency_http --input "$INPUT_ARRAY" --url "$LOOPBACK_ORIGIN" --output "$PRIVATE_NEW_DIR" --timeout "$TIMEOUT_SECONDS" --scenario "$SCENARIO" --phase "$PHASE" --mode real
+   ```
+
+   The CLI returns `attempt.json` and an exit code, not a campaign summary.
+   Preserve each row, command, exit code, exact input and output hashes, receipt,
+   version snapshots, timestamps and actual settings privately. Collect the rows
+   for `observability.latency.summarize` with their scenario, phase and mode;
+   do not invent missing metadata. The current HTTP row does not classify
+   generation versus abstention, so that comparison requires separately reviewed
+   outcome evidence. The in-process stage adapter is not implemented.
+4. Report planned, blocked, attempted, pre-request errors, HTTP/pipeline errors,
+   timeouts, incomplete and successful counts, with raw observations and their
+   denominators. Successful HTTP and `soc_pipeline` durations have separate
+   populations; never substitute one for the other. Missing or invalid server
+   timing is incomplete. A timeout can leave background work running: stop until
+   completion/cancellation or a controlled reset is confirmed. Keep raw data
+   and unrelated logs private. p95 <= 30 s and >= 95% valid completion remain
+   proposals for professor review, not approved targets.
+
 ## Current update after integrating dev (2026-12-12)
 
 S4-07 is integrated on dev (PR #118); the assessment below describes the
