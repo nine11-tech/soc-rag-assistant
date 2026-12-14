@@ -13,7 +13,7 @@ from that run's `summary.md`. A dry run is never recorded here.
 | Group | What it retests | Main tests |
 | --- | --- | --- |
 | A schemas | Report contract v0.2, API contract document and its generated examples, normalized alert schema, FR/EN parity | `tests/contracts`, `tests/integration/test_sysmon_contract_flow.py`, `tests/ui/test_report_language_parity.py`, `tests/test_normalized_alert.py`, `tests/api/test_normalized_alerts.py`, `tests/test_i18n_parity.py` |
-| B injection | Prompt injection in log fields (S4-11, #38), Red Team campaign (S5-06, #47), questions and alert text kept as data | `tests/adversarial/log_prompt_injection`, `tests/adversarial/red_team_campaign`, seven single tests |
+| B injection | Prompt injection in log fields (S4-11, #38), Red Team campaign (S5-06, #47), questions and alert text kept as data | `tests/adversarial/log_prompt_injection`, `tests/adversarial/red_team_campaign`, UI hostile rendering (`tests/ui/test_unsafe_html_static.py`, `tests/ui/test_hostile_rendering.py`, #161), seven single tests |
 | C api-errors | Size, depth and content-type limits, `400 invalid_json`, `422 invalid_alert`, `413`, `415`, `504`, `500` envelopes in FR/EN, no input echo (S4-10, #37), UI input validation | `tests/api/test_invalid_inputs.py`, `test_lone_surrogate.py`, `test_body_replay.py`, `tests/ui/test_input_validation.py`, no-echo tests |
 | D mitre | Technique ID pattern, allow-list against the pinned ATT&CK v20.0 corpus, invented names, confidence caps, IDs in telemetry never authorize a technique | `tests/test_mitre_ids.py`, `tests/security/test_candidate_mappings.py`, compact and report generation tests |
 | E fix-regressions | Regression tests of the fixes merged before this retest | `tests/api/test_powershell_fake_report.py`, `tests/test_pipeline.py`, `tests/test_conversation.py`, `tests/test_run_benchmark.py`, `tests/test_run_benchmark_endpoint.py` |
@@ -126,21 +126,15 @@ a fixed failure keeps its row and gets the fix link and the run that proves it.
 
 ## 6. Known gaps
 
-These are not covered by any automated test at `origin/dev` ff580f1. They are
+These are not covered by any automated test at `origin/dev` 79a3c8e. They are
 listed so a green run is not read as covering them.
 
-1. **UI hostile rendering.** No test renders the page with hostile alert,
-   report or chat content (`<script>`, HTML, Markdown links) and checks it is
-   shown only through `st.text`, `st.code`, `st.json` or `st.dataframe`; no test
-   checks that `unsafe_allow_html` is used exactly once (the static CSS block in
-   `src/ui/style.py`). A test would use Streamlit AppTest with a hostile payload
-   and count `unsafe_allow_html` calls under `src/ui`.
-2. **Live-model injection.** All injection tests are offline (fake or mocked
+1. **Live-model injection.** All injection tests are offline (fake or mocked
    model). They prove the prompt structure and the output validators, not the
    behaviour of the real model. A live run needs the local llama.cpp server and
    cannot run with `--network none`; the reflected-prose finding is tracked in
    `tests/adversarial/log_prompt_injection/failures_log.md`.
-3. **No pytest markers.** Groups are selected by path and node ID only. A
+2. **No pytest markers.** Groups are selected by path and node ID only. A
    renamed or moved test makes its group fail (wanted), but a new test in
    another file is only in the full suite (F) until it is added to a group.
 
