@@ -7,7 +7,11 @@ from urllib.request import urlopen
 
 ROOT = Path("/tmp/soc-initialization")
 LIMITS = {"api": 60, "ui": 60, "ingress": 30}
-PORTS = {"api": (8000, 8080), "ui": (8501,), "ingress": (8000, 8501)}
+ENDPOINTS = {
+    "api": ("http://127.0.0.1:8000/health", "http://127.0.0.1:8080/health"),
+    "ui": ("http://127.0.0.1:8501/_stcore/health",),
+    "ingress": ("http://127.0.0.1:8000/health", "http://127.0.0.1:8501/_stcore/health"),
+}
 
 
 def probe(role: str, root: Path = ROOT) -> bool:
@@ -37,8 +41,8 @@ def probe(role: str, root: Path = ROOT) -> bool:
                     continue
             else:
                 return False
-        for port in PORTS[role]:
-            with urlopen(f"http://127.0.0.1:{port}/health", timeout=2):
+        for url in ENDPOINTS[role]:
+            with urlopen(url, timeout=2):
                 pass
     except (OSError, ValueError):
         return False

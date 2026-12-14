@@ -32,10 +32,44 @@ def test_health_budget_never_sends_http_after_exhaustion(
         assert initialization.probe(role, tmp_path)
     before = len(calls)
     assert not initialization.probe(role, tmp_path)
-    assert len(calls) == before == initialization.LIMITS[role] * len(initialization.PORTS[role])
+    assert len(calls) == before == initialization.LIMITS[role] * len(initialization.ENDPOINTS[role])
     (tmp_path / "complete").touch()
     assert initialization.probe(role, tmp_path)
-    assert len(calls) == before + len(initialization.PORTS[role])
+    assert len(calls) == before + len(initialization.ENDPOINTS[role])
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        ("api", ["http://127.0.0.1:8000/health", "http://127.0.0.1:8080/health"]),
+        ("ui", ["http://127.0.0.1:8501/_stcore/health"]),
+        ("ingress", ["http://127.0.0.1:8000/health", "http://127.0.0.1:8501/_stcore/health"]),
+    ],
+)
+@pytest.mark.parametrize("phase", ["ordinary", "bounded", "exhausted", "completed"])
+def test_health_probe_preserves_native_service_routes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    role: str,
+    expected: list[str],
+    phase: str,
+) -> None:
+    monkeypatch.setenv("SOC_INITIALIZATION_BOUNDED", "0" if phase == "ordinary" else "1")
+    monkeypatch.setitem(initialization.LIMITS, role, 1)
+    if phase == "exhausted":
+        (tmp_path / "0").touch()
+    if phase == "completed":
+        (tmp_path / "complete").touch()
+    requested: list[str] = []
+
+    def native_health(url: str, **kwargs: Any) -> Any:
+        assert url in expected, f"Not the native {role} health endpoint: {url}"
+        requested.append(url)
+        return nullcontext()
+
+    monkeypatch.setattr(initialization, "urlopen", native_health)
+    assert initialization.probe(role, tmp_path) is (phase != "exhausted")
+    assert requested == ([] if phase == "exhausted" else expected)
 
 
 def test_failed_healthchecks_consume_budget(
