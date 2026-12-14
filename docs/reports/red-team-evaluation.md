@@ -159,8 +159,7 @@ the frozen run. The author's separate read-only reproduction of the search step 
 (normalized path, raw top-k before the gate) gives 7 cases below 0.50, 5 cases with a Sigma top at
 or above 0.50 but no ATT&CK hit at or above 0.50, and 1 case (BM-007) whose ATT&CK hit at or above
 0.50 is rejected by the relevance predicate. A gate logic change (#165) has since been merged; no
-run has been made with it. Run note: [#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314). Reproduction: `reports/final-security-check.md`,
-open issue 1.
+run has been made with it. Run note: [#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314). Reproduction: [S6-08 retrieval reproduction](https://github.com/nine11-tech/soc-rag-assistant/blob/3bc0ecd8924ecad80aba920cb48caa6b9dce2997/reports/final-security-check.md#L59).
 
 ## 5. Limitations
 
@@ -170,7 +169,7 @@ open issue 1.
   sent to the live API. The only benchmark run on the real stack returned abstained reports for all
   13 dispatched cases. Their deterministic abstention text indicates that they stopped before the
   provider call, but no provider-call log was retained, so this is not confirmed (run note:
-  [#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314); separate reproduction: `reports/final-security-check.md`, open issue 1).
+  [#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314); separate reproduction: [S6-08 retrieval reproduction](https://github.com/nine11-tech/soc-rag-assistant/blob/3bc0ecd8924ecad80aba920cb48caa6b9dce2997/reports/final-security-check.md#L59)).
 - The benchmark is synthetic and small (20 cases); results will not generalise to production
   traffic.
 - Denominator not final. The current #146 runner proposal plans 20 cases with 13 eligible and
@@ -217,7 +216,7 @@ Not implemented or verified unless stated.
 | Hallucinated or unsupported claims | Unmeasured, pending #43 / #44 |
 | `observed_facts` may contain field names derived from non-scalar values (RT-01, COR-12) | Open |
 | An ambiguous case received a verdict outside the accepted set (RT-02, AMB-03); cause unverified | Open |
-| All 13 dispatched benchmark cases returned abstained reports; their deterministic text indicates the retrieval evidence gate stopped them before the model (no provider-call log retained, not confirmed), which hides model behaviour | Open, under investigation |
+| All 13 dispatched benchmark cases returned abstained reports; their deterministic text indicates the retrieval evidence gate stopped them before the model (no provider-call log retained, not confirmed), which hides model behaviour. See the [#43 run note](https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314) and the [S6-08 retrieval reproduction](https://github.com/nine11-tech/soc-rag-assistant/blob/3bc0ecd8924ecad80aba920cb48caa6b9dce2997/reports/final-security-check.md#L59). | Open, under investigation |
 
 ## 8. Review
 

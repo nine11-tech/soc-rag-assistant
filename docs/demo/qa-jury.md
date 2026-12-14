@@ -1,35 +1,129 @@
-# Jury questions and evidence limits (S6-13)
+# S6-13 — Jury questions and evidence limits
 
-Use this sheet with the exact version shown by `/version`. It describes the evidence currently in the repository; it is not a claim that the final campaign passed.
+Status: **draft; owner review against the adjudicated results is pending**. This sheet must be used
+with the exact candidate shown by `/version`. It does not claim that the final evaluation passed.
 
-## Is this a reliable autonomous SOC analyst?
+## Current run and release gates
 
-No. The system drafts a report for analyst review and performs no containment or host action. The API requires analyst approval for recommendations. Follow-up chat is deterministic and explains the current report; it is not an open-ended LLM analyst. The live demo should say this explicitly.
+The final five-scenario run under [#65](https://github.com/nine11-tech/soc-rag-assistant/issues/65)
+has **not run** and is awaiting authorization. [#64](https://github.com/nine11-tech/soc-rag-assistant/issues/64)
+still needs a signed freeze receipt. The frozen [#42](https://github.com/nine11-tech/soc-rag-assistant/issues/42)
+campaign has 0 HTTP attempts: 20 cases planned, 13 eligible and 7 blocked. See the
+[evidence inventory](../evaluation/s5-09-evidence-inventory.md) and
+[partial pre-execution record](../evaluation/s5-01-partial-preexecution.md).
 
-## Why can an alert with PowerShell or LSASS telemetry abstain?
+The separate exploratory `s5-real-20261213` run was reported as 13/13 abstentions, attributed to
+the evidence gate. The original server and runner identities are unverified, so the attribution is
+not independently established and these results are not from the frozen campaign. The WSL
+preflight inspected a different machine from the selected run host.
 
-Retrieval similarity does not prove that an ATT&CK technique occurred. The evidence gate can withhold citations and hypotheses when the available source is weak or unrelated. A retrieved Sigma rule is not an evaluated rule match. The [evidence-gate contract](../../src/retrieval/no_evidence.py) records encoded PowerShell as a weak retrieval case; the [compact generation evidence](../../reports/compact-generation/README.md) contains bounded LSASS and PowerShell trials. These are examples, not measured campaign rates. See also the [demo alert review](demo-alert-review.md).
+## Demonstration
 
-## What is known about hallucinations?
+**Does the demonstration show the real model?**
 
-The project validates report structure, MITRE IDs, citation provenance and selected deterministic claims. These checks do not prove that every sentence is factually supported. The [claim metric procedure](../evaluation/s5-03-claim-metrics.md) is preparation, not a measured final hallucination rate. The [Red Team report](../reports/red-team-evaluation.md) records exploratory live results and open findings; do not quote them as a frozen quality score.
+The documented demo uses synthetic Sysmon alerts, `FakePipeline` and `FakeChat`. State this clearly
+to the audience. A real analysis path exists, but its final quality has not been measured on the
+frozen campaign. See the [demo runbook](runbook.md) and [release checklist](../release/checklist.md).
 
-## What about false positives?
+## False positives
 
-The [false-positive analysis](../../reports/false-positives.md) records scenario-level concerns and candidate mitigations. A benign-looking alert can still need investigation, and a suspicious command alone does not establish impact. Until adjudicated outputs from the frozen benchmark exist, do not state a false-positive rate.
+**What is the false-positive rate?**
 
-## Are the citations trustworthy?
+It has not been measured. The definition distinguishes a confirmed-malicious verdict on a gold
+benign case from a cautious request for investigation. The calculation requires frozen outputs
+and adjudicated labels; see the [false-positive report](../../reports/false-positives.md) and
+[#48](https://github.com/nine11-tech/soc-rag-assistant/issues/48).
 
-ATT&CK IDs and source versions are checked against the pinned corpus in the real path. This proves that a cited record exists; it does not prove that the alert satisfies the technique. Sigma retrieval supplies context only. The final case-level citation audit remains open under [S5-05](https://github.com/nine11-tech/soc-rag-assistant/issues/46).
+**How many benign cases can the planned partial run evaluate?**
 
-## What did the security evaluation find?
+The benchmark has five gold-benign cases. BM-002, BM-014 and BM-018 are blocked by the current
+input mapping; at most BM-006 and BM-010 are eligible. This is planned coverage, not a result from
+an executed campaign. See the [evidence mapping](../evaluation/s5-09-evidence-inventory.md).
 
-The [pre-demo security check](../../reports/final-security-check.md) is a draft with sign-off pending. The [live campaign note](../../reports/final-security-check-live-campaign.md) records open findings and limited capture. The report must not be presented as a clean security sign-off. Use synthetic data in the demonstration.
+**Has legitimate activity caused retrieval overstatement?**
 
-## Why use a local model?
+In the simulated `FakeRetriever` corpus, 8 of 12 deceptive alerts had at least one retrieval signal,
+including administrative PowerShell retrieving T1059.001 at a score of 0.50 or higher. These are
+retrieval observations, not model verdicts or a measured false-positive rate; see the
+[retrieval log](../../tests/adversarial/retrieval/overconfidence_log.md).
 
-Local inference keeps the synthetic demo alert and generation request on the operator's machine and avoids a remote per-token service. It still uses CPU, RAM, disk and time. The pinned model and runtime are documented in the [provider guide](../generation/provider.md); local operation does not establish production performance or generalization.
+## Hallucinations and claim support
 
-## What must be completed before operational use?
+**What is the hallucination rate?**
 
-Finish the frozen evaluation and citation audit, adjudicate open Red Team findings, run the final five-scenario end-to-end check, complete a fresh-clone deployment test, and obtain team sign-off. Record the exact code, model, index and corpus versions for each result. The [release checklist](../release/checklist.md) tracks these gates.
+It has not been measured. The annotation schema and calculation procedure are prepared, but the
+frozen run, independent labels and adjudication are still required. See [#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43),
+[#44](https://github.com/nine11-tech/soc-rag-assistant/issues/44), and the
+[claim metrics procedure](../evaluation/s5-03-claim-metrics.md).
+
+**Why are there exploratory abstentions but no final claim results?**
+
+The exploratory run reported 13 HTTP 200 responses that abstained and seven cases blocked before
+dispatch. No provider-call log was retained, and original server/runner identities are unverified;
+therefore we cannot confirm whether the model was called or independently reproduce the reported
+cause. There are no frozen campaign outputs to annotate.
+
+**What safeguards exist?**
+
+The project validates report structure, ATT&CK IDs and source provenance, and checks selected
+deterministic claims. These checks do not prove every free-text statement is supported. Human
+review remains necessary; see the [pre-demo security report](../../reports/final-security-check.md).
+
+## Evidence and abstention
+
+**How are conclusions tied to evidence?**
+
+Hypotheses cite alert fields and versioned ATT&CK references. The evidence gate can abstain when
+the retrieved ATT&CK material is not eligible. A retrieved Sigma rule is context only; it is not
+proof that the rule detected the alert. Valid identifiers and retrieval scores alone do not prove
+that a technique occurred.
+
+**Why might the system abstain?**
+
+The exploratory analysis identified low retrieval scores, Sigma results without qualifying ATT&CK
+references, and a relevance-gate rejection as possible causes. These were diagnostic findings,
+not final campaign results. The #165 evidence-gate change is merged, but no frozen campaign has
+run with it yet. Do not present the exploratory causes as independently verified.
+
+**Is abstention always correct?**
+
+No. It may be prudent, caused by weak retrieval, or caused by lost input evidence. Abstentions
+must be assessed and reported separately; they are not automatically correct or incorrect.
+
+## Automation and security
+
+**Does the assistant take action on endpoints?**
+
+No. It drafts reports for analyst review and does not isolate hosts or contain threats. Recommendations
+require analyst approval. This is a design boundary, not evidence that the analysis is always correct.
+
+**Has resistance to prompt injection or data leakage been demonstrated on the model?**
+
+No. Offline simulations evaluate mechanical controls without a real model; they do not establish
+model resistance. The [Red Team report](../reports/red-team-evaluation.md) documents the scope and
+open findings. Use synthetic inputs for the demonstration and do not claim a clean security sign-off
+while findings remain open.
+
+## ATT&CK references and benchmark limits
+
+**Are the gold ATT&CK references current?**
+
+Gold-v1 remains unchanged. BM-017–BM-019 use the agreed case-by-case comparison against the pinned
+ATT&CK corpus; those comparisons are not automatic ID substitutions. The run and final citation
+audit have not happened. See the [pinned corpus manifest](../../data/manifest.yml) and
+[#46](https://github.com/nine11-tech/soc-rag-assistant/issues/46).
+
+**Do the results generalize?**
+
+No. The benchmark contains 20 synthetic cases across five scenarios. Three include instruction-like
+text in untrusted log fields. Seven cases are blocked from the planned partial run, and three more
+are multi-event cases unsupported by the current request mapping. Report the limitations and do not
+present this small synthetic set as production performance.
+
+## What not to claim
+
+- A final hallucination rate, false-positive rate, MITRE accuracy or latency statistic.
+- That the 13 exploratory abstentions prove the model was not called.
+- That a Sigma search result is a detection, or that an ATT&CK ID proves behavior occurred.
+- That the frozen campaign or five-scenario end-to-end run has completed.
+- That the system is autonomous, operationally approved, or cleared by a final security sign-off.

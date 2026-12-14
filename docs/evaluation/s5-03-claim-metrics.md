@@ -90,8 +90,11 @@ The current [#146 technical plan](s5-09-evidence-inventory.md) has 20 planned ca
 technically eligible and seven blocked: BM-005, BM-013 and BM-017 are
 multi-event; BM-001, BM-002, BM-014 and BM-018 lose essential evidence in the
 submitted representation. This plan is not a record of execution or a freeze
-decision. The calculator derives coverage and denominators from its validated
-input artifacts, not these planning counts. A strict `<5%` comparison uses
+decision. The checker requires the full 20-case inventory, and the calculator
+uses that validated planned inventory as the abstention-frequency denominator;
+it does not use 13 eligible cases or establish that this population is approved
+for a particular run. Report the eligible and blocked counts separately. A
+different planned population requires a reviewed contract change. A strict `<5%` comparison uses
 integer arithmetic (`numerator * 20 < denominator`) and is diagnostic only;
 `official_target_pass` is always null. Complete reviewed populations, approved
 policy and separate language results remain human acceptance prerequisites.
