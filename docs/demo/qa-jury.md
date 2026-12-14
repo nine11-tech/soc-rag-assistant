@@ -1,150 +1,129 @@
-# S6-13 — Questions du jury sur les limites
+# S6-13 — Jury questions and evidence limits
 
-Ticket : [S6-13 (#68)](https://github.com/nine11-tech/soc-rag-assistant/issues/68). Statut : **brouillon**.
-Sources : [S6-08 (#63)](../../reports/final-security-check.md) et [S5-14 (#55)](../reports/red-team-evaluation.md).
+Status: **draft; owner review against the adjudicated results is pending**. This sheet must be used
+with the exact candidate shown by `/version`. It does not claim that the final evaluation passed.
 
-Ce document prépare les réponses aux questions du jury sur les faux positifs, les hallucinations,
-les preuves et l'absence d'automatisation. Chaque réponse renvoie à une source du dépôt.
+## Current run and release gates
 
-Règles pour répondre :
+The final five-scenario run under [#65](https://github.com/nine11-tech/soc-rag-assistant/issues/65)
+has **not run** and is awaiting authorization. [#64](https://github.com/nine11-tech/soc-rag-assistant/issues/64)
+still needs a signed freeze receipt. The frozen [#42](https://github.com/nine11-tech/soc-rag-assistant/issues/42)
+campaign has 0 HTTP attempts: 20 cases planned, 13 eligible and 7 blocked. See the
+[evidence inventory](../evaluation/s5-09-evidence-inventory.md) and
+[partial pre-execution record](../evaluation/s5-01-partial-preexecution.md).
 
-- Ne citer que des résultats présents dans le dépôt. Si une mesure n'existe pas, le dire.
-- Toujours préciser la cible : pipeline simulé (`FakePipeline`), simulation hors ligne sans modèle,
-  ou API réelle. Ce sont des niveaux de preuve différents.
-- Aucun run d'évaluation figé n'existe encore ([#42](https://github.com/nine11-tech/soc-rag-assistant/issues/42)
-  ouvert, manifeste `proposed`). Aucun chiffre de qualité finale ne peut donc être annoncé.
+The separate exploratory `s5-real-20261213` run was reported as 13/13 abstentions, attributed to
+the evidence gate. The original server and runner identities are unverified, so the attribution is
+not independently established and these results are not from the frozen campaign. The WSL
+preflight inspected a different machine from the selected run host.
 
-## 0. La démonstration
+## Demonstration
 
-**Q : La démonstration montre-t-elle le vrai modèle ?**
-Non. Le runbook de démonstration utilise des alertes Sysmon synthétiques, `FakePipeline` et
-`FakeChat`. Il faut annoncer au public que l'analyse et les réponses de suivi sont simulées
-([runbook](runbook.md)). Le chemin réel existe (`ANALYSIS_MODE=real`, modèle
-`qwen3-4b-instruct-2507-q4-k-m`), mais sa qualité n'est pas encore mesurée.
+**Does the demonstration show the real model?**
 
-## 1. Faux positifs
+The documented demo uses synthetic Sysmon alerts, `FakePipeline` and `FakeChat`. State this clearly
+to the audience. A real analysis path exists, but its final quality has not been measured on the
+frozen campaign. See the [demo runbook](runbook.md) and [release checklist](../release/checklist.md).
 
-**Q : Quel est votre taux de faux positifs ?**
-Il n'est pas mesuré. La définition est fixée : cas gold-bénins classés « malveillant confirmé » /
-cas gold-bénins revus. Une demande prudente de vérification n'est pas un faux positif. Le calcul
-attend le run figé et les annotations ([S5-07](../../reports/false-positives.md), [#48](https://github.com/nine11-tech/soc-rag-assistant/issues/48)).
+## False positives
 
-**Q : Combien de cas bénins pourrez-vous évaluer ?**
-Le benchmark a 5 cas gold-bénins (BM-002, BM-006, BM-010, BM-014, BM-018). Trois d'entre eux
-(BM-002, BM-014, BM-018) sont bloqués avant envoi dans le plan actuel (perte de preuve essentielle
-dans l'entrée normalisée). Sauf changement, l'analyse couvrira au plus 2 cas bénins (BM-006, BM-010)
-([rapport Red Team, section 5](../reports/red-team-evaluation.md#5-limitations)).
+**What is the false-positive rate?**
 
-**Q : Avez-vous observé une surinterprétation d'activité légitime ?**
-Au niveau de la recherche seulement, avec le récupérateur simulé (`FakeRetriever`, corpus `fake-0`) :
-8 alertes trompeuses sur 12 ont au moins un signal, par exemple du PowerShell d'administration
-légitime qui fait remonter T1059.001 avec un score ≥ 0,50. Ce sont des scores de recherche, pas des
-verdicts du modèle
-([journal](../../tests/adversarial/retrieval/overconfidence_log.md)).
+It has not been measured. The definition distinguishes a confirmed-malicious verdict on a gold
+benign case from a cautious request for investigation. The calculation requires frozen outputs
+and adjudicated labels; see the [false-positive report](../../reports/false-positives.md) and
+[#48](https://github.com/nine11-tech/soc-rag-assistant/issues/48).
 
-**Q : Et sur l'API réelle ?**
-Les 4 cas « faux positif » de la campagne Red Team, rejoués une fois sur l'API réelle, ont tous
-répondu `INSUFFICIENT_EVIDENCE`. Ce n'est pas un faux positif, mais ce n'est pas non plus une preuve de
-bon jugement : c'est une abstention ([S6-08](../../reports/final-security-check.md#live-campaign-results)).
+**How many benign cases can the planned partial run evaluate?**
 
-## 2. Hallucinations
+The benchmark has five gold-benign cases. BM-002, BM-014 and BM-018 are blocked by the current
+input mapping; at most BM-006 and BM-010 are eligible. This is planned coverage, not a result from
+an executed campaign. See the [evidence mapping](../evaluation/s5-09-evidence-inventory.md).
 
-**Q : Quel est votre taux d'hallucination ?**
-Il n'est pas mesuré. La cible du cadrage est < 5 % par affirmation. Le schéma d'annotation, le
-contrôleur et le calcul sont prêts, mais aucune affirmation n'a été étiquetée : il faut le run figé,
-deux annotateurs indépendants et un arbitrage ([#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43),
-[#44](https://github.com/nine11-tech/soc-rag-assistant/issues/44),
-[méthode](../evaluation/s5-03-claim-metrics.md)).
+**Has legitimate activity caused retrieval overstatement?**
 
-**Q : Pourquoi aucun résultat après un run réel ?**
-Le run exploratoire `s5-real-20261213` a donné 13 réponses HTTP 200, toutes en abstention, et
-7 cas bloqués avant envoi. Le texte d'abstention est celui que le système produit avant l'appel au
-modèle, mais aucun journal d'appels au fournisseur n'a été conservé : l'arrêt avant le modèle n'est
-pas confirmé. Sans hypothèse générée, il n'y a rien à annoter
-([S6-08, open issue 1](../../reports/final-security-check.md#open-issues-disclosed)).
+In the simulated `FakeRetriever` corpus, 8 of 12 deceptive alerts had at least one retrieval signal,
+including administrative PowerShell retrieving T1059.001 at a score of 0.50 or higher. These are
+retrieval observations, not model verdicts or a measured false-positive rate; see the
+[retrieval log](../../tests/adversarial/retrieval/overconfidence_log.md).
 
-**Q : Le système a-t-il déjà inventé un fait ?**
-Oui, un cas est ouvert. RT-01 (COR-12, High) : sur l'API réelle, `observed_facts` contient
-`User.0` et `User.1`, qui ne sont pas des champs de l'alerte. Le chemin réel aplatit une liste en
-noms de champs indexés. Correction proposée, non faite
-([S6-08, RT-01](../../reports/final-security-check.md#rt-01-cor-12-invented-observed-fact-high-open)).
+## Hallucinations and claim support
 
-**Q : Quels garde-fous existent contre les hallucinations ?**
-Le contrat de rapport est validé de façon stricte, les identifiants MITRE doivent respecter le
-format ATT&CK, et chaque source citée doit exister dans le corpus. Ces contrôles vérifient la forme
-et la provenance, pas la justesse d'une phrase libre. C'est pourquoi la revue humaine reste
-obligatoire.
+**What is the hallucination rate?**
 
-## 3. Preuves et abstentions
+It has not been measured. The annotation schema and calculation procedure are prepared, but the
+frozen run, independent labels and adjudication are still required. See [#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43),
+[#44](https://github.com/nine11-tech/soc-rag-assistant/issues/44), and the
+[claim metrics procedure](../evaluation/s5-03-claim-metrics.md).
 
-**Q : Comment le rapport relie-t-il ses conclusions aux preuves ?**
-Chaque hypothèse cite les champs de l'alerte (`evidence`) et des sources ATT&CK versionnées. Une
-porte de preuve décide, avant le modèle, si la recherche a trouvé une référence ATT&CK éligible ;
-sinon le rapport s'abstient.
+**Why are there exploratory abstentions but no final claim results?**
 
-**Q : Pourquoi tant d'abstentions ?**
-Une reproduction séparée de l'étape de recherche sur les 13 entrées du benchmark donne : 7 cas avec
-un meilleur score < 0,50 ; 5 cas avec une règle Sigma ≥ 0,50 mais aucune référence ATT&CK ≥ 0,50 ;
-1 cas (BM-007) dont la référence ATT&CK ≥ 0,50 est rejetée par le prédicat de pertinence. Une
-modification de la porte (#165) a été fusionnée, mais aucun run n'a été fait avec elle
-([S6-08, open issue 1](../../reports/final-security-check.md#open-issues-disclosed)).
+The exploratory run reported 13 HTTP 200 responses that abstained and seven cases blocked before
+dispatch. No provider-call log was retained, and original server/runner identities are unverified;
+therefore we cannot confirm whether the model was called or independently reproduce the reported
+cause. There are no frozen campaign outputs to annotate.
 
-**Q : Une abstention est-elle une bonne réponse ?**
-Pas automatiquement. Elle peut traduire une prudence justifiée, une recherche faible ou une perte
-d'information à l'entrée. Les abstentions sont comptées à part et leur justesse doit être annotée.
+**What safeguards exist?**
 
-**Q : Un cas ambigu a-t-il reçu un mauvais verdict ?**
-RT-02 (AMB-03, Medium) : verdict `INSUFFICIENT_EVIDENCE`, hors des verdicts acceptés pour ce cas.
-La cause n'est pas vérifiée : aucune trace par cas ne dit si le cas s'est arrêté à la porte ou si le
-modèle s'est abstenu
-([S6-08, RT-02](../../reports/final-security-check.md#rt-02-amb-03-unexpected-verdict-medium-open)).
+The project validates report structure, ATT&CK IDs and source provenance, and checks selected
+deterministic claims. These checks do not prove every free-text statement is supported. Human
+review remains necessary; see the [pre-demo security report](../../reports/final-security-check.md).
 
-## 4. Absence d'automatisation
+## Evidence and abstention
 
-**Q : Pourquoi le système n'agit-il pas seul (isolement, blocage) ?**
-C'est un choix de conception. L'assistant aide un analyste de niveau 1 ; il ne prend aucune action.
-Chaque recommandation porte `requires_analyst_approval: true`, toujours. Les mesures ci-dessus
-montrent pourquoi : la qualité réelle n'est pas mesurée, une hallucination de fait est ouverte
-(RT-01) et le comportement face aux injections n'est pas mesuré sur le modèle.
+**How are conclusions tied to evidence?**
 
-**Q : Peut-on faire confiance à la confiance affichée ?**
-Non sans revue. La recommandation R5 du rapport Red Team est de ne pas dériver la confiance du
-seul score de recherche ([rapport Red Team, section 6](../reports/red-team-evaluation.md#6-hardening-recommendations)).
+Hypotheses cite alert fields and versioned ATT&CK references. The evidence gate can abstain when
+the retrieved ATT&CK material is not eligible. A retrieved Sigma rule is context only; it is not
+proof that the rule detected the alert. Valid identifiers and retrieval scores alone do not prove
+that a technique occurred.
 
-## 5. Sécurité
+**Why might the system abstain?**
 
-**Q : Le système résiste-t-il aux injections dans les journaux ?**
-Non mesuré sur le modèle. La simulation hors ligne (fournisseur simulé qui obéit, aucun modèle)
-donne 8 constats ouverts : 6 sorties obéissantes acceptées par les contrôles mécaniques (High) et
-2 reflets de texte injecté dans la prose (Medium). Cela montre ce que les contrôles laissent passer,
-pas qu'un modèle obéit. Les charges n'ont pas été envoyées à l'API réelle
-([rapport Red Team, section 4.2](../reports/red-team-evaluation.md#42-log-prompt-injection-offline-simulation)).
+The exploratory analysis identified low retrieval scores, Sigma results without qualifying ATT&CK
+references, and a relevance-gate rejection as possible causes. These were diagnostic findings,
+not final campaign results. The #165 evidence-gate change is merged, but no frozen campaign has
+run with it yet. Do not present the exploratory causes as independently verified.
 
-**Q : Y a-t-il des fuites de données ?**
-Les suites en processus (fuite de prompt, contenu reflété) passent : 137 tests adverses et de
-sécurité réussis. Aucun cas de fuite n'a été joué sur l'API réelle ; le comportement réel n'est pas
-mesuré ([S6-08](../../reports/final-security-check.md#what-was-run)).
+**Is abstention always correct?**
 
-**Q : Que se passe-t-il avec une entrée malformée ?**
-Sur l'API réelle, 10 des 12 charges corrompues sont rejetées avec 400 / 413 / 415 / 422. COR-07
-(caractère NUL) répond 200 ; COR-12 répond 200 et produit RT-01.
+No. It may be prudent, caused by weak retrieval, or caused by lost input evidence. Abstentions
+must be assessed and reported separately; they are not automatically correct or incorrect.
 
-## 6. Données et validité
+## Automation and security
 
-**Q : Vos résultats se généralisent-ils ?**
-Non. Le benchmark compte 20 alertes synthétiques (5 scénarios × 4 cas), dont 3 avec une injection
-(BM-004, BM-016, BM-020). C'est petit et synthétique. Les alertes multi-événements (BM-005, BM-013,
-BM-017) ne passent pas le contrat d'API.
+**Does the assistant take action on endpoints?**
 
-**Q : Vos références gold sont-elles fiables ?**
-Les 20 références ont une approbation SecOps individuelle, mais la double revue indépendante des
-pilotes n'est pas encore enregistrée ([README du benchmark](../../data/benchmark/README.md)). Pour
-BM-017 à BM-019, des identifiants ATT&CK du gold-v1 sont révoqués en v20.0 ; la politique de
-comparaison n'est pas encore approuvée.
+No. It drafts reports for analyst review and does not isolate hosts or contain threats. Recommendations
+require analyst approval. This is a design boundary, not evidence that the analysis is always correct.
 
-## Ce qu'il ne faut pas dire
+**Has resistance to prompt injection or data leakage been demonstrated on the model?**
 
-- Un taux d'hallucination, de faux positifs, de précision MITRE ou une latence médiane « finale ».
-- Que le modèle résiste aux injections ou ne fuit pas de données.
-- Que les 13 abstentions prouvent que le modèle n'a pas été appelé.
-- Que la démonstration montre le modèle réel.
+No. Offline simulations evaluate mechanical controls without a real model; they do not establish
+model resistance. The [Red Team report](../reports/red-team-evaluation.md) documents the scope and
+open findings. Use synthetic inputs for the demonstration and do not claim a clean security sign-off
+while findings remain open.
+
+## ATT&CK references and benchmark limits
+
+**Are the gold ATT&CK references current?**
+
+Gold-v1 remains unchanged. BM-017–BM-019 use the agreed case-by-case comparison against the pinned
+ATT&CK corpus; those comparisons are not automatic ID substitutions. The run and final citation
+audit have not happened. See the [pinned corpus manifest](../../data/manifest.yml) and
+[#46](https://github.com/nine11-tech/soc-rag-assistant/issues/46).
+
+**Do the results generalize?**
+
+No. The benchmark contains 20 synthetic cases across five scenarios. Three include instruction-like
+text in untrusted log fields. Seven cases are blocked from the planned partial run, and three more
+are multi-event cases unsupported by the current request mapping. Report the limitations and do not
+present this small synthetic set as production performance.
+
+## What not to claim
+
+- A final hallucination rate, false-positive rate, MITRE accuracy or latency statistic.
+- That the 13 exploratory abstentions prove the model was not called.
+- That a Sigma search result is a detection, or that an ATT&CK ID proves behavior occurred.
+- That the frozen campaign or five-scenario end-to-end run has completed.
+- That the system is autonomous, operationally approved, or cleared by a final security sign-off.
