@@ -362,7 +362,13 @@ def is_supporting_document(
     if result.type != "attack" or not evidence_text.strip():
         return False
     query_tokens = evidence_tokens(evidence_text, allow_attack_identifiers=allow_attack_identifiers)
-    if result.id == "T1053.005" and (schtasks_create_observed or "schtasks" in query_tokens):
+    # This flag identifies explicit analyst lookups at the /retrieve boundary.
+    # Their relevance follows the existing title/identifier matching below.
+    if (
+        not allow_attack_identifiers
+        and result.id == "T1053.005"
+        and (schtasks_create_observed or "schtasks" in query_tokens)
+    ):
         return schtasks_create_observed
     if not query_tokens:
         return False

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from api import main
+from api.fake_corpus import ATTACK_TECHNIQUES
 from api.retriever import FakeRetriever, Retriever
 from api.schemas import RetrieveResponse, RetrieveResult
 from api.triage_orchestrator import EVIDENCE_LIMITATION, behavior_evidence_text, triage
@@ -549,6 +550,29 @@ def test_invalid_thresholds_are_refused() -> None:
         assess_evidence(results(0.5), supported_score=1.5)
     with pytest.raises(ValueError):
         assess_evidence(results(0.5), citation_score=0.9)
+
+
+@pytest.mark.parametrize("lookup_kind", ["title", "identifier"])
+def test_explicit_schtasks_lookup_preserves_relevance(
+    monkeypatch: pytest.MonkeyPatch, lookup_kind: str
+) -> None:
+    reference = next(item for item in ATTACK_TECHNIQUES if "schtasks" in item["keywords"])
+    hit = attack_result(
+        1,
+        reference["id"],
+        0.80,
+        title=reference["title"],
+        snippet=f"Independent lookup reference {reference['id']}",
+    )
+    client = api_with([hit], monkeypatch)
+    query = "Scheduled Task schtasks" if lookup_kind == "title" else f"schtasks {reference['id']}"
+
+    response = client.post("/retrieve", json={"query": query, "top_k": 5})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["evidence_status"] == "supported"
+    assert [item["id"] for item in body["results"]] == [reference["id"]]
 
 
 # ---------------------------------------------------------------------------

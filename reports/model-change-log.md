@@ -34,6 +34,9 @@ evidence. The `/query` regression, command text quoted by another executable,
 and omitted image or command line cases do not satisfy this rule.
 Each omission is tested at 0.50 and 0.51 in both analysis paths while the
 other required field remains fitted.
+Explicit analyst queries through `/retrieve` retain the existing title and
+identifier relevance checks. Endpoint regressions cover a Scheduled Task
+lookup mentioning Schtasks with and without the technique identifier.
 
 In the initial retrieval-only comparison on the same 13 eligible normalized inputs
 from `12fc502`, with the local `idx-17e1ba32b830ce09` index, effective queries
