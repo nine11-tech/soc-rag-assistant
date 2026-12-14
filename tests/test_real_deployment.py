@@ -92,6 +92,7 @@ def test_compose_topology_and_hardening() -> None:
         "--offline",
         "--no-webui",
         "--log-disable",
+        "--no-warmup",
     ]
     for service in (api, ui, ingress):
         assert service["dns"] == ["127.0.0.1"]

@@ -1,5 +1,11 @@
 # Scripts
 
+S6-09/S6-10: the proposed `python -m scripts.bounded_e2e` supervisor requires
+an explicitly approved initialization/resource policy and a new clean candidate.
+See [bounded verification](../docs/runbooks/bounded-verification.md) for caps,
+monitoring, private evidence and cleanup. This is an execution command, not an
+offline demo; do not use it before the separate #64/#65 approvals.
+
 S4-13: `python -m scripts.latency_alpha --output NEW_DIRECTORY` records an
 offline readiness snapshot and a five-scenario measurement plan. Exit code 2
 means blocked; it makes no analysis or model calls. Existing destinations are

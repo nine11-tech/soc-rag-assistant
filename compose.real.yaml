@@ -83,6 +83,7 @@ services:
       ANALYSIS_MODE: real
       REAL_REPORT_GENERATION: ${SOC_REAL_REPORT_GENERATION:-full}
       REAL_E2E_CAPTURE: ${SOC_REAL_E2E_CAPTURE:-0}
+      SOC_INITIALIZATION_BOUNDED: ${SOC_INITIALIZATION_BOUNDED:-0}
       RETRIEVER: dense
       LLM_PROVIDER: llama_cpp
       LLM_BASE_URL: http://127.0.0.1:8080/v1
@@ -103,7 +104,7 @@ services:
         read_only: true
         volume: {nocopy: true}
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close(); urlopen('http://127.0.0.1:8080/health', timeout=2).close()"]
+      test: ["CMD", "python", "-m", "observability.initialization", "api"]
       interval: 5s
       timeout: 5s
       retries: 3
@@ -144,6 +145,7 @@ services:
       - --offline
       - --no-webui
       - --log-disable
+      - --no-warmup
 
   ui:
     <<: [*python, *dns]
@@ -154,10 +156,11 @@ services:
     networks: [backend]
     environment:
       API_URL: http://api:8000
+      SOC_INITIALIZATION_BOUNDED: ${SOC_INITIALIZATION_BOUNDED:-0}
       ANALYZE_TIMEOUT_SECONDS: "330"
       STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=2).close()"]
+      test: ["CMD", "python", "-m", "observability.initialization", "ui"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -165,7 +168,9 @@ services:
 
   ingress:
     <<: [*python, *dns]
-    tmpfs: []
+    environment:
+      SOC_INITIALIZATION_BOUNDED: ${SOC_INITIALIZATION_BOUNDED:-0}
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=1m,mode=1777"]
     command: ["python", "-m", "scripts.real_ingress"]
     depends_on:
       api:
@@ -177,7 +182,7 @@ services:
       net.ipv4.ip_forward: "0"
     ports: ["127.0.0.1:8000:8000", "127.0.0.1:8501:8501"]
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close(); urlopen('http://127.0.0.1:8501/_stcore/health', timeout=2).close()"]
+      test: ["CMD", "python", "-m", "observability.initialization", "ingress"]
       interval: 10s
       timeout: 5s
       retries: 3

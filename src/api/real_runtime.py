@@ -29,7 +29,8 @@ RuntimeErrorCode = Literal[
     "embedding_unavailable",
     "grounded_analysis_unavailable",
 ]
-_READINESS_RETRY_SECONDS = 0.1
+_READINESS_RETRY_SECONDS = 0.5
+MAX_READINESS_ATTEMPTS = 120
 _READINESS_RETRY_STATUSES = frozenset({429, 502, 503, 504})
 
 
@@ -98,7 +99,7 @@ async def check_provider_readiness(
                 timeout=settings.readiness_timeout_seconds,
             ) as client,
         ):
-            while True:
+            for attempt in range(MAX_READINESS_ATTEMPTS):
                 try:
                     health = await read_probe(client, f"{origin}/health")
                     if not isinstance(health, dict) or not isinstance(health.get("status"), str):
@@ -132,6 +133,8 @@ async def check_provider_readiness(
                         raise TimeoutError
                     return
                 except (_ProviderStarting, httpx.ConnectError):
+                    if attempt + 1 == MAX_READINESS_ATTEMPTS:
+                        raise RealRuntimeError("provider_timeout") from None
                     await asyncio.sleep(_READINESS_RETRY_SECONDS)
     except (TimeoutError, httpx.TimeoutException):
         raise RealRuntimeError("provider_timeout") from None

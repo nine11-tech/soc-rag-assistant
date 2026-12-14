@@ -9,6 +9,7 @@ import os
 import platform
 import socket
 import subprocess
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -220,7 +221,13 @@ def hardware() -> dict[str, Any]:
     return host
 
 
-def live_run(inputs: Path, approval_file: Path, output: Path) -> int:
+def live_run(
+    inputs: Path,
+    approval_file: Path,
+    output: Path,
+    *,
+    before_dispatch: Callable[[], None] | None = None,
+) -> int:
     if platform.system() != "Linux":
         raise ValueError("Run the real deployment from the approved Linux or WSL host")
     bodies = load_inputs(inputs)
@@ -334,6 +341,8 @@ def live_run(inputs: Path, approval_file: Path, output: Path) -> int:
         good = True
         try:
             for scenario, body in bodies.items():
+                if before_dispatch is not None:
+                    before_dispatch()
                 outcome = run_scenario(
                     client,
                     api,
