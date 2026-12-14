@@ -428,8 +428,8 @@
       "reason": "actual_retrieval_capture_deferred",
       "meaning": "Capture unavailable; null is not evidence of an empty retrieval result.",
       "capture_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/143",
-      "capture_pr_commit": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
-      "status": "#143 is draft; reviewed capture hook is separate from per-case integration in #146. Integration, per-case capture and verification remain pending."
+      "capture_pr_commit": "a3d2f0a338e752552f1c8b07b125a1487c03110c",
+      "status": "#143 merged the opt-in #65 capture hook. The #146 benchmark runner sends no capture header and records retrieval as null; a reviewed per-case integration or an explicitly accepted limitation remains pending. Merge does not establish deployment or capture on the final runtime."
     },
     "identity": "Separately record runner commit and dirty state, input snapshot and hashes, server code commit, manifest revision and exact-byte digest, and independently verified effective runtime and asset identities. No identity is inferred from a different one.",
     "integrated_merge_commit": "c4d1fb46a1fb37a75810913538c5441132a71c12",
@@ -477,7 +477,7 @@
     "gold_policy": {
       "status": "pending",
       "owner": "Hamza, Aziz, Khalid, Anass",
-      "evidence": "linked explicit team decision and reviewed policy or gold-v2 revision and hashes"
+      "evidence": "gold-v1 preservation and case-specific legacy-ID comparison are recorded and agreed; remaining scoring and independent benchmark review are tracked separately. Overall readiness remains pending review for the selected configuration."
     },
     "benchmark_review": {
       "status": "pending",
@@ -668,16 +668,16 @@
       },
       "integration_dependencies": {
         "143": {
-          "head": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
+          "head": "dcaca727385655b62228b90e611f99e201f6e7b7",
           "base": "dev",
-          "state": "open draft, reviewed code scope approved, not merged"
+          "state": "merged as a3d2f0a338e752552f1c8b07b125a1487c03110c; capture and pipeline timing reviewed together; not evidence of deployment or #42 approval"
         },
         "162": {
           "head": "4b72ac27c6084c784e548c3a858f0cc54e358340",
           "base": "test/s6-10-final-e2e-verification",
-          "state": "open draft, Khalid approved operator correction only; earlier integration changes-requested review on prior head; not merged"
+          "state": "merged as cd11f002e73218177a2a7aa533f7feceef612921; operator binding applies to the separate #65 runner, not proof of #42 runtime"
         },
-        "final_combination": "pending Chaoui confirmation; do not equate manual session or stacked reviewed code with integrated capture-enabled campaign runtime"
+        "final_combination": "pending Chaoui confirmation and operator verification; #42 runner does not arm or collect the #65 capture hook. Do not equate merged code or manual session with an integrated campaign runtime."
       }
     },
     "exploratory_run": {

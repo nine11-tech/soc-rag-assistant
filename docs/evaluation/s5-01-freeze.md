@@ -94,15 +94,15 @@ manifest and receipt. The reported MiniLM `model.onnx` digest identifies that
 file alone, not the other five files. None of these values was independently
 measured here or establishes the final capture-enabled runtime.
 
-[#143](https://github.com/nine11-tech/soc-rag-assistant/pull/143) remains open
-and Draft at `649bcbf`, based on `dev`: its scoped code approvals are not a
-merge. [#162](https://github.com/nine11-tech/soc-rag-assistant/pull/162) remains
-open and Draft at `4b72ac27c6084c784e548c3a858f0cc54e358340`, based on #143's
-`test/s6-10-final-e2e-verification` branch. Khalid approved the operator
-correction on that head; Chaoui's changes-requested review refers to the prior
-head and has not been superseded by a later review. Neither PR is merged into
-`dev`. Neither reviewed code nor the manual session establishes the final
-server/runner/capture combination.
+[#143](https://github.com/nine11-tech/soc-rag-assistant/pull/143) merged as
+`a3d2f0a338e752552f1c8b07b125a1487c03110c`; its reviewed endpoint combines
+the opt-in capture context with pipeline timing. [#162](https://github.com/nine11-tech/soc-rag-assistant/pull/162)
+merged as `cd11f002e73218177a2a7aa533f7feceef612921` and binds the separate
+#65 runner to the approved Linux account. Khalid acknowledged the manifest's
+`336e0888c55c33475f14ace6a810352e41232b3b` source identity as candidate
+bookkeeping, not freeze approval. Neither merge proves deployment or the final
+server/runner/capture combination. The #42 benchmark runner does not arm the
+capture header or collect its private trace; it still records retrieval as null.
 
 Chaoui must confirm the final server and runner/capture revisions; `649bcbf` is
 only the startup/manual candidate. Abdelhak must provide the final campaign
@@ -111,6 +111,13 @@ combination exists, complete the receipt fields and applicable approvals; do not
 request a signed final receipt before it exists. If the final combination
 differs, repeat identity, image, assets/index, mapping, settings, capture and
 resource checks as applicable and reconcile the final receipt.
+
+In the [#64 integration re-check](https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7707807211),
+Chaoui reports execution-host evidence matching the `caf66bfc…` index manifest
+and a matching rendered Compose configuration for the separate #65 candidate.
+The private evidence was not inspected in this preparation and does not establish
+the eventual #42 deployment. The review also leaves #65 initialization limits
+to clarify; its scope and request budget are separate from #42.
 
 ## Exploratory outcome and evidence-gate limitation
 
@@ -125,7 +132,7 @@ metric. [#165](https://github.com/nine11-tech/soc-rag-assistant/pull/165)
 reports a retrieval-only replay of the same 13 inputs against index
 `idx-17e1ba32b830ce09`, compared to baseline `12fc502`, still yielding 13/13
 abstentions. Those replay identities must not be assumed to identify the
-original run. #165 is a separate proposed narrow relevance change under
+original run. #165 is a merged narrow relevance change under
 [#49](https://github.com/nine11-tech/soc-rag-assistant/issues/49), not a
 complete ranking/calibration resolution.
 
