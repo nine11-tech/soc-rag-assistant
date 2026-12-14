@@ -8,7 +8,7 @@ No. The system drafts a report for analyst review and performs no containment or
 
 ## Why can an alert with PowerShell or LSASS telemetry abstain?
 
-Retrieval similarity does not prove that an ATT&CK technique occurred. The evidence gate can withhold citations and hypotheses when the available source is weak or unrelated. A retrieved Sigma rule is not an evaluated rule match. In the local real-mode demonstration, the supplied encoded-PowerShell sample returned insufficient evidence, while the LSASS sample produced low-confidence investigation hypotheses. These are examples, not measured campaign rates. See [the evidence-gate contract](../../src/retrieval/no_evidence.py) and [the demo alert review](demo-alert-review.md).
+Retrieval similarity does not prove that an ATT&CK technique occurred. The evidence gate can withhold citations and hypotheses when the available source is weak or unrelated. A retrieved Sigma rule is not an evaluated rule match. The [evidence-gate contract](../../src/retrieval/no_evidence.py) records encoded PowerShell as a weak retrieval case; the [compact generation evidence](../../reports/compact-generation/README.md) contains bounded LSASS and PowerShell trials. These are examples, not measured campaign rates. See also the [demo alert review](demo-alert-review.md).
 
 ## What is known about hallucinations?
 
