@@ -118,6 +118,19 @@ def test_preflight_evidence_covers_referenced_context_fields() -> None:
     assert "analyst-provided context" in rows_by_case["BM-006"]["claim_boundary"]
 
 
+def test_bm014_maintenance_window_is_context_not_an_observed_field() -> None:
+    row = next(row for row in ROWS if row["case_id"] == "BM-014")
+    context_path = BENCHMARK / "context" / "BM-014.json"
+    context = json.loads(context_path.read_text(encoding="utf-8"))
+    maintenance_context = context["provided_context"][0]
+
+    assert "BASTION-01" in row["observed_fields"]
+    assert maintenance_context.casefold() not in row["observed_fields"].casefold()
+    assert "analyst-provided context" in row["claim_boundary"].casefold()
+    assert "maintenance window" in row["claim_boundary"].casefold()
+    assert "data/benchmark/context/" not in row["evidence_pointers"]
+
+
 def test_review_case_dispositions_match_the_pinned_evidence_inventory() -> None:
     mapping = json.loads(MAPPING.read_text(encoding="utf-8"))
     for row in ROWS:

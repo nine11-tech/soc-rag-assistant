@@ -16,8 +16,8 @@ were changed.
 
 `preflight_query_cue` is a qualitative judgment from alert fields only, not an
 observed retrieval result or score. No retriever output is included in this
-file. Numeric diagnostic scores discussed below are team-reported and not
-independently reproduced here because their raw per-case artifact is absent.
+file. Scores below are separated by source and test type; raw per-case retrieval
+artifacts are not available for independent reproduction here.
 
 The audit is pinned to `gold-v1` SHA-256
 `01538c5613e704639a8f45e1c70d145e5c35d01292a441f3abf42241f0e358b4` and the
@@ -71,22 +71,30 @@ and pointer against the checked-in synthetic input.
 ## Retrieval cutoff recommendation
 
 Do **not** lower the global `0.50` supported-score threshold on the current
-evidence. However, team-reported, not locally reproduced diagnostic scores for
-BM-010 (`T1053.005` at `0.48`) and BM-011 (`0.45`) are below that threshold
-despite explicit `schtasks /create` operations. The merged #165 field
-predicate is narrow and correctly separates creation from query-only or
-incomplete commands, but the gate still requires the candidate score to meet
-the numeric cutoff. Thus the current cutoff may cause a false abstention for a
-strongly relevant scheduled-task document. The team-reported BM-012 `0.51`
-score is not a counterexample:
-its `/tr` value is missing, so the creation predicate correctly rejects it.
+evidence. The documented initial retrieval-only comparison in
+`reports/model-change-log.md` reports BM-010 at `0.4292` and BM-012 at `0.4628`
+for T1053.005 on the same 13 eligible normalized inputs. These are reported
+results, not independently reproduced here. BM-012 is a negative control for
+the creation-evidence rule: its `/tr` action is missing, so it should abstain
+regardless of its score.
 
-Recommendation: retain `0.50` as the global default, then calibrate a
-**conditional** scheduled-task floor or equivalent hybrid/lexical evidence path
-using the frozen corpus and a reviewed positive/negative set. Include BM-009–011
-as creation positives and BM-012, query-only commands, wrong images, and
-malformed/truncated invocations as negatives. Do not select a new numeric floor
-until the full score distribution and false-positive behavior are measured.
+The separate `0.51` T1053.005 score is from an **offline synthetic regression**
+with a complete `/create` invocation and a higher-ranked Sigma result at `0.55`.
+It tests that the relevant ATT&CK reference is not rejected solely because a
+Sigma result ranked first. It is not BM-012's retrieval score and is not an
+observed benchmark retrieval result. The merged #165 field predicate is narrow
+and separates creation from query-only or incomplete commands, but the gate
+still requires the candidate score to meet the numeric cutoff.
+
+Recommendation: retain `0.50` as the global default. Any conditional floor or
+hybrid/lexical path must be developed using an independently reviewed synthetic
+calibration set that is disjoint from the benchmark cases used for evaluation.
+BM-009–012 may remain diagnostic/regression cases, with their prior development
+exposure disclosed; they do not establish held-out performance. Include
+complete creation positives and negatives for BM-012, query-only commands,
+wrong images, and malformed/truncated invocations. Do not select a new numeric
+floor until the full score distribution and false-positive behavior are
+measured on the independent set.
 The team-reported `s5-real-20261213` run (13/13 reported abstentions before the
 LLM) is pre-fix exploratory evidence; its per-case outputs and retrieval traces
 are not present in this checkout, so this audit does not independently verify
