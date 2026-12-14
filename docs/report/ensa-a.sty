@@ -1,7 +1,7 @@
 \NeedsTeXFormat{LaTeX2e}
 % Adapté du paquet ensa-a d'Euler Med (2023/10/29).
-\ProvidesPackage{ensa-a}[2026/12/14 v2 Modèle de rapport de projet ENSA Agadir]
-\RequirePackage[a4paper,margin=2cm]{geometry}
+\ProvidesPackage{ensa-a}[2026/12/14 v4 Modèle de rapport de projet ENSA Agadir]
+\RequirePackage[a4paper,hmargin=1.5cm,vmargin=1cm,includefoot,footskip=10mm]{geometry}
 \RequirePackage{graphicx}
 \RequirePackage{tikz}
 \RequirePackage{xcolor}
@@ -32,8 +32,8 @@
 \setlength{\parindent}{0pt}
 
 % #1 Titre du projet, #2 Filière, #3 Année, #4 Tableau de l'équipe,
-% #5 Encadrement. Les valeurs sont définies dans main.tex.
-\newcommand{\pagedegarde}[5]{%
+% #5 Encadrement, #6 Module, #7 Axe.
+\newcommand{\pagedegarde}[7]{%
   \begin{titlepage}
     % Filigrane du logo fourni : uniquement sur la page de garde.
     \begin{tikzpicture}[remember picture,overlay]
@@ -54,8 +54,11 @@
     {\Large\bfseries\color{Egreen} École Nationale des Sciences Appliquées d'Agadir\par}
     \vspace{.35cm}
     {\large\textbf{Filière :} #2\par}
+    {\large\textbf{Module :} #6\par}
     \vfill
     {\Large\bfseries\color{Egreen} Rapport de projet\par}
+    \vspace{.2cm}
+    {\large\bfseries\color{Egreen} #7\par}
     \vspace{.65cm}
     {\color{Ebrown}\rule{\textwidth}{1.25mm}\par}
     \vspace{.45cm}
@@ -75,46 +78,50 @@
   \end{titlepage}%
 }
 
-% Styles de chapitre, de section et de sous-section repris de la source.
+% Les styles de titres sont regroupés ici pour éviter les redéfinitions.
 \renewcommand\thechapter{\arabic{chapter}}
-\renewcommand\thesection{\arabic{section}}
+\renewcommand\thesection{\thechapter.\arabic{section}}
+
+% Bandeau du modèle ENSA : le titre peut se replier sur plusieurs lignes.
+% Le bandeau occupe sa propre hauteur et ne chevauche pas le texte.
+\newcommand{\EnsaChapterHeading}[1]{%
+    \noindent
+    \begin{minipage}[c][4.05cm][c]{\dimexpr\linewidth-2.15cm\relax}
+      {\LARGE Chapitre\par}
+      \vspace{.65cm}
+      {\Huge\raggedright #1\par}
+    \end{minipage}%
+    \hspace{.45cm}%
+    {\color{Ebrown}\rule[-2.1cm]{.5mm}{4.2cm}}%
+    \hfill
+    \makebox[1.15cm][c]{\color{Egreen!75}\fontsize{35}{39}\selectfont\thechapter}%
+}
 \titleformat{\chapter}[display]
-  {\bfseries\Huge}{}{0pt}{%
-    \begin{tikzpicture}[remember picture,overlay]
-      \draw[Ebrown,line width=.5mm]
-        ([xshift=-2.5cm]current page.north east) --
-        ([xshift=-2.5cm,yshift=-5cm]current page.north east);
-      \node[scale=1.5,Egreen,opacity=.75]
-        at ([xshift=-1.5cm,yshift=-3cm]current page.north east) {\thechapter};
-      \node[anchor=west,scale=.85,Egreen]
-        at ([xshift=2cm,yshift=-1.2cm]current page.north west) {Chapitre};
-      \node[anchor=south east,Egreen,text width=.91\textwidth]
-        at ([xshift=-2.5cm,yshift=-4.5cm]current page.north east) {#1};
-    \end{tikzpicture}\vspace*{-1.85cm}%
-  }
+  {\normalfont\bfseries\color{Egreen}}{}{0pt}{\EnsaChapterHeading{#1}}
 \titleformat{name=\chapter,numberless}[display]
-  {\Huge\bfseries\color{Ebrown}}{}{0pt}{%
-    \shortstack[l]{#1\\[-.2ex]{\color{Ebrown!35}\rule{\linewidth}{.8mm}}}%
+  {\normalfont\Huge\bfseries\color{Egreen}}{}{0pt}{%
+    \parbox[t]{\linewidth}{\raggedright #1\\[.35ex]%
+      {\color{Ebrown!55}\rule{\linewidth}{.65mm}}}%
   }
-\titleformat{\section}[display]
-  {\bfseries\LARGE}{}{0pt}{%
-    \vspace*{-1cm}%
-    \begin{tikzpicture}
-      \fill[Egreen] (-.5,-.5) rectangle (.5,.5) node[midway,white] {\thesection};
-      \node[anchor=west,Egreen,text width=\dimexpr\linewidth-1.8cm\relax]
-        at (.75,0) {#1};
-    \end{tikzpicture}%
-  }
-\titleformat{name=\section,numberless}[display]
-  {\bfseries\LARGE\color{Egreen}}{}{0pt}{#1}
-\titleformat{\subsection}[display]
-  {\bfseries\Large}{}{0pt}{%
-    \vspace*{-.75cm}\textbf{\color{Ebrown}\thesubsection\ #1}%
-  }
-\titleformat{\subsubsection}[display]
-  {\bfseries\Large}{}{0pt}{%
-    \vspace*{-.25cm}\textbf{\color{Ebbrown}\thesubsubsection\ #1}%
-  }
+\titlespacing*{\chapter}{0pt}{0pt}{1.2em}
+
+\titleformat{\section}[hang]
+  {\normalfont\Large\bfseries\color{Egreen}}{\thesection}{.65em}{#1}
+\titlespacing*{\section}{0pt}{1.15em}{.4em}
+\titleformat{\subsection}[hang]
+  {\normalfont\large\bfseries\color{Ebrown}}{\thesubsection}{.65em}{#1}
+\titlespacing*{\subsection}{0pt}{.9em}{.35em}
+\titleformat{\subsubsection}[hang]
+  {\normalfont\normalsize\bfseries\color{Egreen}}{\thesubsubsection}{.65em}{#1}
+\titlespacing*{\subsubsection}{0pt}{.8em}{.3em}
+
+% Les listes ouvrent chacune une page liminaire et ont leur propre fichier.
+\makeatletter
+\newcommand{\Liminaire}[1]{%
+  \chapter*{#1}\phantomsection\addcontentsline{toc}{chapter}{#1}%
+}
+\newcommand{\ListeLiminaire}[2]{\Liminaire{#1}\@starttoc{#2}}
+\makeatother
 
 % Table des matières : mêmes couleurs, libellés à l'intérieur des marges.
 \titlecontents{chapter}[0pt]
@@ -122,16 +129,20 @@
   {\colorbox{Ebrown}{\color{white}\footnotesize Chapitre~\thecontentslabel}\enspace}
   {}
   {\hfill\thecontentspage}
-\titlecontents{section}[1.25em]{\addvspace{.4em}}
-  {\contentslabel{1.25em}}{}{\titlerule*[.5em]{.}\contentspage}
-\titlecontents{subsection}[3em]{\addvspace{.3em}}
-  {\contentslabel{2em}}{}{\titlerule*[.5em]{.}\contentspage}
+\titlecontents{section}[2.7em]{\addvspace{.4em}}
+  {\contentslabel{2.7em}}{}{\titlerule*[.5em]{.}\contentspage}
+\titlecontents{subsection}[4.8em]{\addvspace{.3em}}
+  {\contentslabel{3em}}{}{\titlerule*[.5em]{.}\contentspage}
 
 % Pied de page turquoise et numéro bleu nuit (palette d'origine).
 \makeatletter
 \newcommand{\ensapied}{%
-  \vbox{\hbox to\textwidth{\color{Ebrown}\leaders\hrule height .5mm\hfill}%
-  \vskip 3pt\hbox to\textwidth{\hfill\color{Egreen}\bfseries\thepage}}%
+  \hbox to\textwidth{%
+    \hfill
+    {\color{Ebrown}\rule[.55ex]{16cm}{.4mm}}%
+    \hspace{.6em}%
+    {\color{Egreen}\bfseries\thepage}%
+  }%
 }
 \def\ps@ensareport{%
   \let\@oddhead\@empty\let\@evenhead\@empty

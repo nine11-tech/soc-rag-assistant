@@ -4,32 +4,31 @@
 \usepackage{lmodern,array,tabularx,booktabs,amsmath,microtype}
 \PassOptionsToPackage{english}{babel}
 \usepackage{ensa-a}
+\usepackage{placeins}
 \usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
 \usepackage[hidelinks]{hyperref}
 \input{frontmatter/meta}
 \hypersetup{pdftitle={SOC RAG Assistant — Architecture et évaluation},pdfauthor={Équipe SOC RAG Assistant}}
-\setcounter{tocdepth}{0}
+\setcounter{tocdepth}{1} % Chapitres et sections au sommaire.
 \setlength{\parskip}{.55em}
 \setlength{\textfloatsep}{12pt plus 3pt minus 2pt}
 \setlength{\intextsep}{10pt plus 3pt minus 2pt}
-\renewcommand{\thesection}{\thechapter.\arabic{section}}
-\titleformat{\chapter}[hang]{\huge\bfseries\color{Egreen}}{\thechapter}{.65em}{#1}
-\titleformat{name=\chapter,numberless}[hang]{\huge\bfseries\color{Egreen}}{}{0pt}{#1}
-\titlespacing*{\chapter}{0pt}{8pt}{18pt}
-\titleformat{\section}[hang]{\Large\bfseries\color{Egreen}}{\thesection}{.65em}{#1}
-\titlespacing*{\section}{0pt}{1.15em}{.35em}
-\newcommand{\Liminaire}[1]{\chapter*{#1}\phantomsection\addcontentsline{toc}{chapter}{#1}}
 \input{technical/styles}
 \begin{document}
 \pagenumbering{gobble}
 \pagedegarde{\TitreProjet}{\FiliereProjet}{\AnneeProjet}{\EquipeProjet}{\EncadrementProjet}
+  {\ModuleProjet}{\AxeProjet}
 \clearpage\pagenumbering{roman}\pagestyle{ensareport}
+% Facultatif : ajouter le fichier frontmatter/remerciements.tex (texte seul).
+\IfFileExists{frontmatter/remerciements.tex}{%
+  \Liminaire{Remerciements}\input{frontmatter/remerciements}%
+}{}
 \input{technical/summary}
 \tableofcontents
-\vspace{1.4em}
-{\Large\bfseries\color{Egreen} Liste des figures}\par\medskip
-\makeatletter{\c@tocdepth=1\relax\@starttoc{lof}}\makeatother
-\clearpage\pagenumbering{arabic}
+\ListeLiminaire{Liste des figures}{lof}
+\ListeLiminaire{Liste des tableaux}{lot} % À commenter si le rapport n'a aucun tableau.
+\clearpage
+\pagenumbering{arabic}
 \input{technical/01-introduction}
 \input{sections/01-khalid-soc}
 \input{technical/02-systeme}
