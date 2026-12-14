@@ -27,7 +27,7 @@ Chaque auteur possède aussi `references/<owner>.tex` et `figures/<owner>/` (pr�
 
 Khalid seul édite `main.tex`, `ensa-a.sty`, `frontmatter/`, `build.sh` et les documents de coordination. Les auteurs proposent les changements communs dans la discussion de la PR #175. Ne pas renommer le fichier d'un autre auteur. Les corrections factuelles nécessaires à l'intégration sont identifiées avec leur source et signalées à l'auteur.
 
-État de l'assemblage : `main.tex` utilise les chapitres `technical/`, la partie Khalid et la partie Abdelaziz ; la partie Chaoui est incluse dans `technical/02-systeme.tex`. La partie Anass sur la provenance est incluse dans `technical/03-rag.tex`. Les fichiers `sections/03`, `05` et `06` restent des brouillons de contribution ou de consultation tant que leur auteur n'a pas validé leur insertion. Leur présence dans Git ne prouve pas qu'ils apparaissent dans le PDF.
+État de l'assemblage : `main.tex` utilise les chapitres `technical/`, les parties Khalid, Abdelhak et Abdelaziz ; la partie Chaoui est incluse dans `technical/02-systeme.tex`. La partie Anass sur la provenance est incluse dans `sections/03-abdelhak-rag.tex`. Les anciens chapitres `technical/03-rag.tex` et `technical/04-llm.tex` ne sont plus inclus afin d'éviter la duplication. Les fichiers `sections/05` et `06` restent des brouillons de contribution ou de consultation tant que leur auteur n'a pas validé leur insertion. Leur présence dans Git ne prouve pas qu'ils apparaissent dans le PDF.
 
 ## Procédure anti-conflits sur la branche commune
 

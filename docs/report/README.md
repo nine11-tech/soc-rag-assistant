@@ -25,7 +25,7 @@ Depuis la racine du dépôt, lancer la compilation :
 
 Ouvrir le fichier `docs/report/build/main.pdf`. Le script vérifie la limite de 30 pages, les références et les débordements signalés par LaTeX. Les modèles et les services applicatifs sont indépendants de la compilation du PDF.
 
-Le document assemblé par `main.tex` utilise les chapitres de `technical/`, les parties Khalid et Abdelaziz, ainsi que la partie Chaoui appelée depuis le chapitre de déploiement. Les autres fichiers d'auteur dans `sections/` restent des brouillons jusqu'à leur validation et insertion. Les schémas TikZ décrivent la pile Docker, le RAG, le filtre de preuves, l'inférence Qwen et le parcours analyste. Les références associent littérature primaire et sources versionnées du projet.
+Le document assemblé par `main.tex` utilise les chapitres de `technical/`, les parties Khalid, Abdelhak et Abdelaziz, ainsi que la partie Chaoui appelée depuis le chapitre de déploiement. La provenance vérifiée par Anass est incluse dans la partie Abdelhak. Les fichiers d'auteur `sections/05` et `06` restent des brouillons jusqu'à leur validation et insertion. Les schémas TikZ et Mermaid décrivent la pile Docker, le RAG, les canaux d'information et le parcours analyste. Les anciens chapitres RAG et LLM restent dans les sources mais ne sont pas assemblés. Les références associent littérature primaire et sources versionnées du projet.
 
 ## Modèle fourni
 

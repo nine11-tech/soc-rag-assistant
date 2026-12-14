@@ -4,7 +4,9 @@ Contrôles réalisés le 14 décembre 2026 sur le commit du rapport `273cf4e6505
 
 Anass a ensuite rapporté un build de 18 pages au commit `bf4490cc94707157d3af03bf162e50ad87bbd70d` dans la PR #175. Ce build est distinct de la prévisualisation de 16 pages décrite ci-dessous et n'a pas été reproduit lors de la présente contribution. Les ajouts ultérieurs nécessitent un nouveau contrôle de compilation, de pagination et de rendu avant impression.
 
-Mise à jour éditoriale après `299418d` : inclusion des parties Khalid et Abdelaziz, correction des limites de la préexécution, bibliographie et procédure de contribution commune. Le contrôle statique suit 21 fichiers TeX inclus et ne trouve ni entrée, citation ou référence absente, ni clé ou label dupliqué ; `git diff --check` passe. À la demande de Khalid, cette mise à jour n'a pas été compilée : son nombre de pages et son rendu restent inconnus.
+Mise à jour éditoriale après `299418d` : inclusion des parties Khalid et Abdelaziz, correction des limites de la préexécution, bibliographie et procédure de contribution commune. Le contrôle statique de cette ancienne révision suivait 21 fichiers TeX inclus et ne trouvait ni entrée, citation ou référence absente, ni clé ou label dupliqué ; `git diff --check` passait. Cette vérification ne couvre pas automatiquement les révisions suivantes.
+
+Après `ae350a7`, la partie Abdelhak remplace les deux anciens chapitres génériques RAG et LLM dans l'assemblage ; elle conserve la provenance du corpus rédigée par Anass. Abdelhak a rapporté une prévisualisation compilable de 20 pages. Le contrôle final doit être refait sur le commit d'intégration exact, avec inspection de toutes les pages et vérification des références ; aucun nombre de pages final n'est revendiqué ici.
 
 ## Sorties locales
 
