@@ -26,7 +26,7 @@ from generation.report import (
     ReportGenerationError,
     generate_report,
 )
-from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
+from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate, observes_schtasks_create
 
 from .errors import ApiError, ApiTimeoutError
 from .pipeline import Pipeline
@@ -145,6 +145,21 @@ def _unavailable_field(field: str) -> BilingualText:
     return BilingualText(fr=f"Champ indisponible : {field}.", en=f"Unavailable field: {field}.")
 
 
+def _flat_observes_schtasks_create(alert: Mapping[str, Any], fitted: set[str]) -> bool:
+    if not {"Image", "CommandLine"} <= fitted:
+        return False
+    fields: dict[str, object] = {}
+    for key, value in alert.items():
+        name = key.lower()
+        if name in {"eventid", "image", "commandline"}:
+            if name in fields:
+                return False
+            fields[name] = value
+    return observes_schtasks_create(
+        fields.get("eventid"), fields.get("image"), fields.get("commandline")
+    )
+
+
 T = TypeVar("T")
 
 
@@ -212,6 +227,9 @@ class GroundedAnalysis:
             hits,
             self.retriever.score_semantics,
             evidence_text=QUERY_SEPARATOR.join(text for _, text in behavior),
+            schtasks_create_observed=_flat_observes_schtasks_create(
+                request.alert, {name for name, _ in behavior}
+            ),
         )
         return SearchContext(
             selected,
