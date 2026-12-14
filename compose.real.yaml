@@ -82,6 +82,7 @@ services:
     environment:
       ANALYSIS_MODE: real
       REAL_REPORT_GENERATION: ${SOC_REAL_REPORT_GENERATION:-full}
+      REAL_E2E_CAPTURE: ${SOC_REAL_E2E_CAPTURE:-0}
       RETRIEVER: dense
       LLM_PROVIDER: llama_cpp
       LLM_BASE_URL: http://127.0.0.1:8080/v1

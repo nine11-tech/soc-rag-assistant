@@ -6,6 +6,7 @@ index and are skipped on a fresh clone/CI, like the S3-01 tests.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ from pydantic import ValidationError
 from api import main
 from api.fake_corpus import ATTACK_TECHNIQUES
 from api.retriever import FakeRetriever, Retriever
-from api.schemas import RetrieveResponse, RetrieveResult
+from api.schemas import BilingualText, RetrieveResponse, RetrieveResult
 from api.triage_orchestrator import EVIDENCE_LIMITATION, behavior_evidence_text, triage
 from ingestion.query_builder import ArtifactKind, QueryArtifact
 from retrieval.dense import DenseRetriever
@@ -42,6 +43,15 @@ requires_index = pytest.mark.skipif(
     not ACTIVE_INDEX.is_file(),
     reason="data/index/ACTIVE.json is generated locally and not committed",
 )
+
+
+def test_evidence_reason_round_trips_in_capture_json() -> None:
+    decision = assess_evidence([])
+    captured = json.loads(json.dumps(decision.as_json()))
+    assert captured["status"] == decision.status
+    assert captured["sufficient"] is False
+    assert BilingualText.model_validate(captured["reason"]) == decision.reason
+
 
 LSASS_ALERT: dict[str, Any] = {
     "time": "2026-10-20T08:20:00+00:00",

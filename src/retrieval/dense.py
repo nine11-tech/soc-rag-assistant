@@ -34,6 +34,7 @@ from knowledge_base.indexing.build import ACTIVE_STATUSES
 from knowledge_base.indexing.embeddings import Embedder, MiniLmEmbedder
 from knowledge_base.indexing.store import ChromaIndex, SearchHit, StoreError, VectorIndex
 from knowledge_base.sources import SHA256_RE, SourceError, sha256_file
+from observability import e2e_capture
 
 # API source names -> chunk types stored in the index (S2-10 metadata contract).
 SOURCE_CHUNK_TYPES: dict[str, str] = {
@@ -90,6 +91,7 @@ class DenseResult:
     chunk_id: str
     metadata: Mapping[str, Any]
     distance: float
+    content: str | None = None
 
 
 def _read_json_object(path: Path, label: str) -> dict[str, Any]:
@@ -486,6 +488,7 @@ def _dense_result(
         chunk_id=hit.chunk_id,
         metadata=metadata,
         distance=hit.distance,
+        content=hit.document,
     )
 
 
@@ -620,7 +623,8 @@ class DenseRetriever(Retriever):
         count = self._index.count()
         if count == 0:
             return []
-        embedding = self._embedder.embed([query_text])[0]
+        with e2e_capture.measure("embedding"):
+            embedding = self._embedder.embed([query_text])[0]
         limit = min(max(top_k * CANDIDATES_PER_RESULT, top_k), count)
 
         # hits are nearest first; keep the best part of each document. Expand
@@ -628,7 +632,8 @@ class DenseRetriever(Retriever):
         # visible or the index (or the source filter) is exhausted.
         best: dict[tuple[Literal["attack", "sigma"], str], SearchHit] = {}
         while True:
-            hits = self._index.query(embedding, limit=limit, where=where)
+            with e2e_capture.measure("retrieval"):
+                hits = self._index.query(embedding, limit=limit, where=where)
             for hit in hits:
                 metadata = hit.metadata
                 chunk_type = str(metadata.get("chunk_type", ""))
@@ -665,7 +670,20 @@ class DenseRetriever(Retriever):
 
     def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
         """The ``Retriever`` entry point used by ``POST /retrieve`` and triage."""
-        return [item.result for item in self.search(query_text, top_k, sources)]
+        results = self.search(query_text, top_k, sources)
+        evidence = e2e_capture.current.get()
+        if evidence is not None:
+            evidence["retrieval"] = [
+                {
+                    **item.result.model_dump(mode="json"),
+                    "chunk_id": item.chunk_id,
+                    "distance": item.distance,
+                    "metadata": dict(item.metadata),
+                    "content": item.content,
+                }
+                for item in results
+            ]
+        return [item.result for item in results]
 
 
 __all__ = [

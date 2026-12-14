@@ -133,6 +133,17 @@ la provenance structurée a une portée limitée. Les affirmations en texte libr
 une revue par un analyste. Le rapport communique ces limites dans `missing_evidence` en français
 et en anglais.
 
+**Vérification interne S6-10.** `X-SOC-E2E-Capture` est réservé à l'opérateur.
+Il est ignoré en mode factice et en mode réel par défaut (`REAL_E2E_CAPTURE=0`).
+Dans le déploiement de vérification (`REAL_E2E_CAPTURE=1`), l'opérateur arme
+localement un répertoire privé `/tmp/soc-e2e-<clé>` dans le conteneur API. Une
+clé de 32 caractères hexadécimaux minuscules ne peut consommer cet armement
+qu'une fois. Une clé invalide ou non armée est ignorée. L'en-tête seul ne
+crée aucun fichier. La trace privée peut contenir la requête de recherche,
+le texte des passages retrouvés et le corps brut du moteur de génération,
+ainsi que les temps et le motif de rejet. Elle n'est jamais renvoyée au
+client et ne modifie pas le schéma de la réponse.
+
 Requête (modèle `AnalyzeRequest`) :
 
 | Champ | Type | Obligatoire | Valeurs / limites |
@@ -1601,6 +1612,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + S6-10 (#65) | Capture interne à usage unique, désactivée par défaut, pour `POST /analyze` (§2.3). Les schémas de requête et de réponse sont inchangés. |
 | v0.2 + R1-F2 (#128) | Fake engine, abstention template: `missing_evidence` is built from what the alert lacks instead of a fixed list. Each item names the alert fields it covers (`Image`, `CommandLine`, `ParentImage`/`ParentCommandLine`, `Computer`, `User`/`SourceUser`) and is listed only when none of them is present. A field shown in `observed_facts` is therefore never called missing (the network sample no longer lists the process image). A final item that names no field (related activity on the same host, needed to decide) is always listed, so the list is never empty. FR/EN texts are equivalent. The abstention example in §2.3 is regenerated. The report format is unchanged. |
 | v0.2 + R1-O1 (#129) | Fake engine, LSASS access template: the T1003.001 justification no longer calls the source a "non-system process" (the alert does not establish that); it names only the recorded source process (`the recorded source process ({source})` / `le processus source enregistré ({source})`). FR/EN texts are equivalent. The report format is unchanged. |
 | v0.2 + RT-01 (#123) | A body containing an unpaired `\uD800`-`\uDFFF` escape (for example `"\ud800"` alone) is rejected before analysis with `400 invalid_json` instead of `500 internal_error` (step 6 of the `limits.py` middleware), on `/analyze`, `/chat` and `/retrieve`. Valid pairs (emoji) are accepted. Request and report formats are unchanged. |

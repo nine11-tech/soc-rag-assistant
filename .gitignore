@@ -46,6 +46,7 @@ data/**/*.jsonl
 *.log
 logs/
 artifacts/
+/reports/e2e-artifacts/
 chroma/
 qdrant_storage/
 

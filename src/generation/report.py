@@ -37,6 +37,7 @@ from api.pipeline import hash_alert
 from generation.prompts import PROMPT_VERSION, TriageGenerationOutput, build_report_prompt
 from generation.prompts import report as prompt_contract
 from generation.provider import LLMProvider, read_strict_json
+from observability import e2e_capture
 from retrieval.no_evidence import EvidenceDecision
 
 # ---------------------------------------------------------------------------
@@ -444,6 +445,7 @@ def _lookup_technique(corpus: CorpusRegistry, mitre_id: str) -> TechniqueMetadat
         raise ReportGenerationError("invalid_corpus") from None
 
 
+@e2e_capture.measure("validation")
 def _validate_generated(
     generated: TriageGenerationOutput,
     *,

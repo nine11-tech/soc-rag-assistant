@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from base64 import b64decode
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -32,6 +33,7 @@ from guardrails.provenance import check_report_provenance
 from knowledge_base import paths
 from knowledge_base.indexing.embeddings import EmbeddingError, MiniLmEmbedder
 from knowledge_base.sources import sha256_file
+from observability import e2e_capture
 from retrieval.dense import DenseRetrievalError, load_active_index
 from tests.api.test_analysis_wiring import OfflineWiring, RecordingEmbedder
 from tests.api.test_analyze import Search, assert_diagnostics, expected_input_hash
@@ -61,6 +63,7 @@ def test_default_fake_ignores_real_settings() -> None:
                 "REAL_INDEX_ROOT": "",
                 "LLM_TIMEOUT_SECONDS": "nan",
                 "REAL_REPORT_GENERATION": "compact",
+                "REAL_E2E_CAPTURE": "1",
             }
         )
         == Settings()
@@ -69,12 +72,30 @@ def test_default_fake_ignores_real_settings() -> None:
         asyncio.run(initialize_real_runtime(Settings()))
 
 
+def test_fake_analyze_ignores_locally_armed_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(e2e_capture, "ROOT", tmp_path)
+    monkeypatch.setattr(main, "get_settings", lambda: load_settings({"REAL_E2E_CAPTURE": "1"}))
+    key = "a" * 32
+    directory = tmp_path / f"soc-e2e-{key}"
+    directory.mkdir(mode=0o700)
+    (directory / "armed").touch()
+    with TestClient(main.app) as client:
+        result = client.post(
+            "/analyze", json={"source": "sysmon", "alert": ALERT}, headers={e2e_capture.HEADER: key}
+        )
+    assert result.status_code == 200
+    assert {path.name for path in directory.iterdir()} == {"armed"}
+
+
 def test_explicit_real_configuration_preserves_legacy_limits(tmp_path: Path) -> None:
     loaded = load_settings({**real_env(tmp_path), "PIPELINE": "fake"})
     assert loaded.analysis_mode == "real"
     assert loaded.analyze_timeout_seconds == 30
     real = loaded.real_analysis
     assert real is not None
+    assert real.e2e_capture_enabled is False
     assert real.index_root == tmp_path / "runtime"
     assert real.corpus_manifest == paths.MITRE_SOURCE_MANIFEST
     assert real.embedding_cache == tmp_path / "cache"
@@ -1023,9 +1044,12 @@ def test_compact_selected_runtime_preserves_native_boundaries(
             **real_env(prepared.runtime.parent),
             "REAL_CORPUS_MANIFEST": str(corpus_manifest),
             "REAL_REPORT_GENERATION": "compact",
+            "REAL_E2E_CAPTURE": "1",
         }
     )
     monkeypatch.setattr(main, "get_settings", lambda: config)
+    capture_root = prepared.runtime.parent
+    monkeypatch.setattr(e2e_capture, "ROOT", capture_root)
     monkeypatch.setenv("RETRIEVER", "dense")
     monkeypatch.setattr(real_runtime, "MiniLmEmbedder", lambda **_: prepared.wiring.embedder)
     preflights: list[bytes] = []
@@ -1089,16 +1113,16 @@ def test_compact_selected_runtime_preserves_native_boundaries(
         # An unrecognized missing field label (network) needs an explicit FR/EN
         # pair for the deterministic branch of the corrected compact contract.
         if outcome == "success":
-            weak = client.post(
-                "/analyze",
-                json={
-                    "source": "normalized",
-                    "alert": {
-                        "event_id": 3,
-                        "time": "2026-12-05T15:10:00Z",
-                    },
+            weak_payload = {
+                "source": "normalized",
+                "alert": {
+                    "event_id": 3,
+                    "time": "2026-12-05T15:10:00Z",
                 },
-            )
+            }
+            unarmed = "b" * 32
+            weak = client.post("/analyze", json=weak_payload, headers={e2e_capture.HEADER: unarmed})
+            assert not (capture_root / f"soc-e2e-{unarmed}").exists()
             assert weak.status_code == 200
             weak_report = weak.json()
             assert weak_report["abstained"] and weak_report["sources"] == []
@@ -1114,8 +1138,49 @@ def test_compact_selected_runtime_preserves_native_boundaries(
                 == 1
             )
             assert not preflights and not completions
-        result = client.post("/analyze", json=payload)
+            for key in ("c" * 31, "d" * 32):
+                ignored = capture_root / f"soc-e2e-{key}"
+                ignored.mkdir(mode=0o700)
+                (ignored / "armed").touch()
+                if len(key) == 32:
+                    assert config.real_analysis is not None
+                    monkeypatch.setattr(
+                        main,
+                        "get_settings",
+                        lambda: replace(
+                            config,
+                            real_analysis=replace(config.real_analysis, e2e_capture_enabled=False),
+                        ),
+                    )
+                response = client.post(
+                    "/analyze", json=weak_payload, headers={e2e_capture.HEADER: key}
+                )
+                assert response.status_code == 200
+                assert {path.name for path in ignored.iterdir()} == {"armed"}
+            monkeypatch.setattr(main, "get_settings", lambda: config)
+        key = "e" * 32
+        directory = capture_root / f"soc-e2e-{key}"
+        directory.mkdir(mode=0o700)
+        (directory / "armed").touch()
+        result = client.post("/analyze", json=payload, headers={e2e_capture.HEADER: key})
         assert result.status_code == status
+        capture = json.loads((directory / "trace.json").read_bytes())
+        assert capture["query"]
+        assert capture["retrieval"]
+        assert capture["gate"]["sufficient"] is True
+        assert any(ref["id"] == "T1059.001" for ref in capture["selected_references"])
+        assert {"embedding", "retrieval"} <= capture["timings"].keys()
+        assert capture["token_count_attempted"] is True
+        if outcome == "success":
+            timing = result.headers["Server-Timing"]
+            assert timing.startswith("soc_pipeline;dur=")
+            assert float(timing.split("=", 1)[1]) >= 0
+            assert {"generation", "validation"} <= capture["timings"].keys()
+            assert capture["model_response_complete"] is True
+            completion = json.loads(b64decode(capture["raw_model_response_base64"]))
+            assert completion["model"] == "test-model"
+        if outcome == "truncated":
+            assert capture["server_rejection"] == {"stage": "provider", "code": "output_truncated"}
         if code is not None:
             assert result.json() == error_body(code)
         if outcome in {"over-budget", "preflight-unavailable"}:

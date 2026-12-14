@@ -75,8 +75,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import StrEnum
+from typing import Any
 
 from api.schemas import BilingualText, RetrieveResult
 
@@ -210,6 +211,12 @@ class EvidenceDecision:
     weak_score: float
     supported_score: float
     reason: BilingualText | None
+
+    def as_json(self) -> dict[str, Any]:
+        """Represent the decision, including the bilingual reason, as JSON data."""
+        data = asdict(self)
+        data["reason"] = self.reason.model_dump(mode="json") if self.reason is not None else None
+        return data
 
 
 def _validate_thresholds(
