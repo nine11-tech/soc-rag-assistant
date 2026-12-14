@@ -14,6 +14,15 @@ Le mode simulé borne l'attente avec \texttt{ANALYZE\_TIMEOUT\_SECONDS}, à 30~s
 \section{Reproduction locale et portée des vérifications}\label{sec:chaoui-reproduction}
 \textbf{Mode simulé.} À la révision \texttt{c717c8a}, copier \texttt{.env.example} vers \texttt{.env}, puis exécuter \texttt{docker compose up -d --build --wait} depuis la racine. \texttt{compose.yaml} réutilise la même image pour l'API et Streamlit. Après les contrôles de santé, ouvrir l'interface sur \texttt{127.0.0.1:8501} et soumettre une alerte synthétique de \texttt{data/samples/}. Les moteurs simulés par défaut permettent de vérifier le parcours de l'alerte au rapport et le contrat HTTP sans index dense ni modèle génératif \cite{chaoui-docker}.
 
+La figure~\ref{fig:chaoui-ui-simulee} suit la même alerte de la file d'accueil au rapport d'incident.
+
+\begin{figure}[p]\centering
+\includegraphics[width=.88\linewidth]{figures/chaoui/ui-alerte.png}\par\medskip
+\includegraphics[width=.88\linewidth]{figures/chaoui/ui-rapport.png}
+\caption[Interface Streamlit en mode simulé]{Interface Streamlit en mode simulé à la révision \texttt{c717c8a}. La file d'alertes synthétiques apparaît en haut et le rapport d'incident correspondant en bas (noms d'hôte, comptes et chemins masqués à l'affichage avant capture).}
+\label{fig:chaoui-ui-simulee}
+\end{figure}
+
 \textbf{Mode réel.} Sur l'hôte Linux décrit dans le guide de déploiement, préparer le corpus et l'index actif, le cache MiniLM extrait et le fichier GGUF dont le guide fixe l'empreinte. Suivre la chaîne du guide, qui construit l'image applicative, récupère l'image llama.cpp épinglée par empreinte et lance le projet avec \texttt{scripts/real\_runtime.sh}. Le service \texttt{prepare} vérifie les artefacts montés en lecture seule et produit une copie d'index pour l'exécution \cite{chaoui-runbook}.
 
 La composition réelle fixe un contexte de 8\,192 tokens et un seul créneau d'inférence simultanée. Les poids sont montés en lecture seule et llama.cpp fonctionne en mode hors ligne. L'API et Streamlit communiquent sur le réseau interne et l'ingress publie leurs ports sur la boucle locale \cite{compose,abdelhak-model}. Pour reproduire l'analyse, vérifier la santé et les versions, puis consigner la révision du code, la configuration de la machine, les empreintes des artefacts, les paramètres de recherche et de génération et l'alerte soumise \cite{chaoui-runbook}.
