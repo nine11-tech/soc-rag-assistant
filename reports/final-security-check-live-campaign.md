@@ -1,7 +1,6 @@
-# Red Team findings - S5-06
+# Live Red Team campaign archive (S6-08, from the S5-06 harness)
 
 > **Historical archive.** Copy of the report written by `campaign.py --base-url http://127.0.0.1:8000 --out <file>` on 2026-12-14 against the live real API (API image built from `12fc502`, harness from `dev` at `9cf33ab`); see `reports/final-security-check.md`. It is not the canonical S5-06 report (`reports/red-team-findings.md`, in-process target) and must not be regenerated in place. Any rerun requires explicit authorization.
-<!-- Do not edit by hand: change cases.yml (cases or finding_status) and regenerate. -->
 
 Issue #47. Depends on S4-11 (#38, merged in #114).
 
