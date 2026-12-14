@@ -11,11 +11,113 @@ from typing import Any
 import httpx
 import pytest
 
+from api.analyze import _RealProvider
 from api.pipeline import FakePipeline
 from api.schemas import RealPipelineVersion
+from generation.provider import LlamaCppProvider, ProviderError, ProviderSettings
 from generation.report import DETERMINISTIC_MODEL
 from observability import e2e_capture
 from scripts import run_e2e_verification as runner
+
+
+def test_final_send_guard_blocks_request_after_capture_is_armed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "command", lambda *args: "")
+    body = json.dumps({"source": "sysmon", "language": "both", "alert": {"EventID": 1}}).encode()
+    with (
+        httpx.Client(
+            base_url=runner.ORIGIN,
+            transport=httpx.MockTransport(
+                lambda _: pytest.fail("Stopped run dispatched a request")
+            ),
+        ) as client,
+        pytest.raises(RuntimeError, match="stop observed"),
+    ):
+        runner.run_scenario(
+            client,
+            "api",
+            tmp_path,
+            body,
+            1,
+            VERSION,
+            before_dispatch=lambda: (_ for _ in ()).throw(RuntimeError("stop observed")),
+        )
+    assert (tmp_path / "dispatch.json").is_file()
+
+
+def test_control_also_blocks_native_provider_entry_and_preserves_partial_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from api.schemas import IncidentReport
+
+    monkeypatch.setattr(e2e_capture, "ROOT", tmp_path)
+    key = "c" * 32
+    directory = tmp_path / f"soc-e2e-{key}"
+    directory.mkdir(mode=0o700)
+    (directory / "armed").touch()
+    (directory / "provider-forbidden.json").write_text(json.dumps({"input_hash": "a" * 64}))
+    provider = LlamaCppProvider(
+        ProviderSettings(provider="llama_cpp"),
+        context_tokens=8192,
+        transport=httpx.MockTransport(lambda _: pytest.fail("Native provider was called")),
+    )
+    with e2e_capture.capture(key):
+        partial = json.loads((directory / "trace.json").read_text())
+        assert partial["capture_complete"] is False
+        with pytest.raises(ProviderError, match="disabled"):
+            asyncio.run(
+                _RealProvider(provider).generate(
+                    system_prompt="trusted", data={}, output_model=IncidentReport
+                )
+            )
+        assert (directory / "trace.json").is_file()
+    trace = json.loads((directory / "trace.json").read_text())
+    assert trace["forbid_provider"] is True
+    assert trace["token_count_attempted"] is False
+
+
+def test_resource_stop_can_read_checkpoint_from_durable_capture_after_api_stops(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts import bounded_e2e as bounded
+
+    volume = tmp_path / "runtime-volume"
+    volume.mkdir()
+    monkeypatch.setattr(e2e_capture, "ROOT", volume)
+    key = "a" * 32
+    directory = volume / f"soc-e2e-{key}"
+    directory.mkdir(mode=0o700)
+    (directory / "armed").touch()
+    monkeypatch.setattr(
+        bounded, "sample", lambda: {"available": 2 * bounded.GIB, "swap_used": 0, "groups": {}}
+    )
+    supervisor = bounded.Supervisor(tmp_path, "owned")
+    monkeypatch.setattr(
+        bounded,
+        "containers",
+        lambda **_: [{"Id": "api", "Config": {"Labels": {"soc.assistant.run": "owned"}}}],
+    )
+    stopped = []
+
+    def stop(*args: str) -> str:
+        assert (tmp_path / "stop.json").is_file()
+        stopped.append(args)
+        return ""
+
+    monkeypatch.setattr(bounded, "docker", stop)
+    with e2e_capture.capture(key):
+        evidence = e2e_capture.current.get()
+        assert evidence is not None
+        evidence["provider_entered"] = True
+        e2e_capture.checkpoint()
+        supervisor.fail("oom")
+        partial = json.loads((directory / "trace.json").read_text())
+        assert partial["provider_entered"] is True and partial["capture_complete"] is False
+        assert stopped == [("stop", "--time", "1", "api")]
 
 
 def test_capture_requires_local_arm_and_can_only_be_claimed_once(

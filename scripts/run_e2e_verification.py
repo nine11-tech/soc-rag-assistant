@@ -13,7 +13,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import Any, TextIO
 from uuid import uuid4
 
 import httpx
@@ -48,7 +48,7 @@ from api.schemas import ALL_SOURCES, DEFAULT_TOP_K
 from api.settings import get_settings
 from knowledge_base import paths
 from knowledge_base.sources import sha256_file
-from observability.e2e_capture import HEADER
+from observability.e2e_capture import HEADER, ROOT as CAPTURE_ROOT
 from scripts.real_prepare import PREPARED
 s = get_settings()
 r = s.real_analysis
@@ -59,6 +59,7 @@ manifest_bytes = (r.index_root / index_name / "manifest.json").read_bytes()
 index = json.loads(manifest_bytes)
 print(json.dumps({
     "capture_header": HEADER, "capture_enabled": r.e2e_capture_enabled,
+    "capture_root": str(CAPTURE_ROOT),
     "n_ctx": r.context_tokens, "max_tokens": p.max_output_tokens,
     "top_k": DEFAULT_TOP_K, "sources": ALL_SOURCES, "seed": p.seed, "temperature": p.temperature,
     "provider_timeout_seconds": p.timeout_seconds, "analysis_timeout_seconds": r.timeout_seconds,
@@ -227,6 +228,7 @@ def live_run(
     output: Path,
     *,
     before_dispatch: Callable[[], None] | None = None,
+    start_lifecycle: Callable[[TextIO], None] | None = None,
 ) -> int:
     if platform.system() != "Linux":
         raise ValueError("Run the real deployment from the approved Linux or WSL host")
@@ -260,22 +262,27 @@ def live_run(
         (directory / "input.json").write_bytes(body)
 
     with (output / "startup.log").open("w", encoding="utf-8") as log:
-        subprocess.run(
-            ["bash", "scripts/real_runtime.sh", "start"],
-            env={
-                **os.environ,
-                "SOC_REAL_REPORT_GENERATION": "compact",
-                "SOC_REAL_E2E_CAPTURE": "1",
-            },
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            check=True,
-            timeout=340,
-        )
+        if start_lifecycle is not None:
+            start_lifecycle(log)
+        else:
+            subprocess.run(
+                ["bash", "scripts/real_runtime.sh", "start"],
+                env={
+                    **os.environ,
+                    "SOC_REAL_REPORT_GENERATION": "compact",
+                    "SOC_REAL_E2E_CAPTURE": "1",
+                },
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+                timeout=340,
+            )
     api, llm = role_container("api"), role_container("llm")
     if command(*DOCKER, "inspect", "-f", label, api) != revision:
         raise ValueError("Running API image revision mismatch")
     runtime = json.loads(command(*DOCKER, "exec", api, "python", "-c", RUNTIME_PROBE))
+    if before_dispatch is not None and runtime.get("capture_root") != "/runtime/e2e":
+        raise ValueError("Bounded run requires durable capture")
     fingerprints = {
         "api_image_id": command(*DOCKER, "inspect", "-f", "{{.Image}}", api),
         "llama_image": command(*DOCKER, "inspect", "-f", "{{.Config.Image}}", llm),
@@ -343,7 +350,7 @@ def live_run(
             for scenario, body in bodies.items():
                 if before_dispatch is not None:
                     before_dispatch()
-                outcome = run_scenario(
+                scenario_args = (
                     client,
                     api,
                     output / scenario,
@@ -351,6 +358,15 @@ def live_run(
                     runtime["analysis_timeout_seconds"] + 10,
                     version,
                 )
+                if before_dispatch is None:
+                    outcome = run_scenario(*scenario_args)
+                else:
+                    outcome = run_scenario(
+                        *scenario_args,
+                        before_dispatch=before_dispatch,
+                        capture_root=runtime.get("capture_root", "/tmp"),
+                    )
+                    before_dispatch()
                 if outcome == "rejected":
                     good = False
                     break
@@ -385,12 +401,31 @@ def run_scenario(
     body: bytes,
     timeout: float,
     version: RealPipelineVersion,
+    *,
+    before_dispatch: Callable[[], None] | None = None,
+    capture_root: str = "/tmp",
 ) -> str:
     key = uuid4().hex
-    remote = f"/tmp/soc-e2e-{key}"
+    if capture_root not in {"/tmp", "/runtime/e2e"}:
+        raise ValueError("Unexpected capture root")
+    remote = f"{capture_root}/soc-e2e-{key}"
     command(
         *DOCKER, "exec", api, "sh", "-c", 'umask 077; mkdir "$1" && touch "$1/armed"', "sh", remote
     )
+    if directory.name == ABSTENTION_CONTROL and capture_root == "/runtime/e2e":
+        control = json.dumps(
+            {"input_hash": hash_alert(AnalyzeRequest.model_validate_json(body).alert)}
+        )
+        command(
+            *DOCKER,
+            "exec",
+            api,
+            "python",
+            "-c",
+            "import sys; from pathlib import Path; Path(sys.argv[1]).write_text(sys.argv[2])",
+            f"{remote}/provider-forbidden.json",
+            control,
+        )
     write_json(
         directory / "dispatch.json",
         {
@@ -402,6 +437,8 @@ def run_scenario(
     response = None
     response_body = bytearray()
     error = None
+    if before_dispatch is not None:
+        before_dispatch()
     started = perf_counter()
     try:
         with client.stream(
@@ -452,12 +489,15 @@ def run_scenario(
         and (report.hypotheses or report.sources or report.abstention_reason is None)
     )
     missing_control_evidence = directory.name == ABSTENTION_CONTROL and (
-        not deterministic or (trace.get("gate") or {}).get("sufficient") is not False
+        not deterministic
+        or (trace.get("gate") or {}).get("sufficient") is not False
+        or (capture_root == "/runtime/e2e" and trace.get("forbid_provider") is not True)
     )
     if (
         report is None
         or invalid_abstention
         or missing_control_evidence
+        or (capture_root == "/runtime/e2e" and trace.get("capture_complete") is not True)
         or "retrieval" not in trace
         or "gate" not in trace
         or not {"embedding", "retrieval", "validation"} <= trace.get("timings", {}).keys()

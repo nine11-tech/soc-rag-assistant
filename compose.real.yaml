@@ -1,6 +1,8 @@
 name: soc-rag-assistant-real
 
 x-hardened: &hardened
+  labels:
+    soc.assistant.run: ${SOC_REAL_RUN_ID:-unmanaged}
   pull_policy: never
   restart: "no"
   read_only: true

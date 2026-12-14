@@ -144,6 +144,15 @@ le texte des passages retrouvés et le corps brut du moteur de génération,
 ainsi que les temps et le motif de rejet. Elle n'est jamais renvoyée au
 client et ne modifie pas le schéma de la réponse.
 
+En supervision bornée (`SOC_INITIALIZATION_BOUNDED=1`), les captures sont
+conservées dans `/runtime/e2e/soc-e2e-<clé>`, sur le volume runtime persistant.
+Un contrôle local `provider-forbidden.json` lie le hash canonique de l'alerte
+à l'interdiction du fournisseur : une divergence d'entrée ou une décision de
+support inattendue est rejetée avant tout comptage natif ou génération. Ce
+contrôle est armé par l'opérateur ; aucun champ de log ni en-tête seul ne le
+crée. Les traces partielles portent `capture_complete=false` et ne prouvent
+pas une absence d'appel après interruption.
+
 Requête (modèle `AnalyzeRequest`) :
 
 | Champ | Type | Obligatoire | Valeurs / limites |
@@ -1612,6 +1621,7 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + bounded S6-10 | Captures internes persistantes et contrôle no-provider armé localement pour le scénario négatif (§2.3). Schémas publics inchangés ; aucune autorisation d'exécution implicite. |
 | v0.2 + S6-10 (#65) | Capture interne à usage unique, désactivée par défaut, pour `POST /analyze` (§2.3). Les schémas de requête et de réponse sont inchangés. |
 | v0.2 + R1-F2 (#128) | Fake engine, abstention template: `missing_evidence` is built from what the alert lacks instead of a fixed list. Each item names the alert fields it covers (`Image`, `CommandLine`, `ParentImage`/`ParentCommandLine`, `Computer`, `User`/`SourceUser`) and is listed only when none of them is present. A field shown in `observed_facts` is therefore never called missing (the network sample no longer lists the process image). A final item that names no field (related activity on the same host, needed to decide) is always listed, so the list is never empty. FR/EN texts are equivalent. The abstention example in §2.3 is regenerated. The report format is unchanged. |
 | v0.2 + R1-O1 (#129) | Fake engine, LSASS access template: the T1003.001 justification no longer calls the source a "non-system process" (the alert does not establish that); it names only the recorded source process (`the recorded source process ({source})` / `le processus source enregistré ({source})`). FR/EN texts are equivalent. The report format is unchanged. |

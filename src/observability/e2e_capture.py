@@ -1,7 +1,6 @@
 """One-shot private evidence, armed locally by the Docker operator for #65."""
 
 import json
-import logging
 import os
 import re
 import stat
@@ -14,7 +13,23 @@ from typing import Any
 
 HEADER = "X-SOC-E2E-Capture"
 ROOT = Path("/tmp")
+if os.getenv("SOC_INITIALIZATION_BOUNDED") == "1":
+    ROOT = Path("/runtime/e2e")
 current: ContextVar[dict[str, Any] | None] = ContextVar("e2e_capture", default=None)
+_directory: ContextVar[Path | None] = ContextVar("e2e_directory", default=None)
+
+
+def checkpoint() -> None:
+    """Persist partial evidence before work that can be interrupted by a stop."""
+    evidence, directory = current.get(), _directory.get()
+    if evidence is None or directory is None:
+        return
+    temporary = directory / "trace.tmp"
+    with temporary.open("w", encoding="utf-8") as stream:
+        json.dump(evidence, stream, allow_nan=False)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(directory / "trace.json")
 
 
 @contextmanager
@@ -39,20 +54,36 @@ def capture(key: str) -> Iterator[None]:
     except OSError:
         yield
         return
-    evidence: dict[str, Any] = {"generation_attempted": False, "token_count_attempted": False}
+    evidence: dict[str, Any] = {
+        "generation_attempted": False,
+        "token_count_attempted": False,
+        "provider_entered": False,
+        "capture_complete": False,
+    }
+    control = directory / "provider-forbidden.json"
+    if control.exists():
+        evidence["forbid_provider"] = True
+        try:
+            value = json.loads(control.read_bytes()[:512])
+            if set(value) != {"input_hash"} or not re.fullmatch(
+                r"[0-9a-f]{64}", value["input_hash"]
+            ):
+                raise ValueError("Invalid control")
+            evidence["control_input_hash"] = value["input_hash"]
+        except (OSError, ValueError, TypeError, KeyError):
+            evidence["control_invalid"] = True
     token = current.set(evidence)
+    directory_token = _directory.set(directory)
     try:
+        checkpoint()
         yield
     finally:
-        current.reset(token)
-        temporary = directory / "trace.tmp"
-        snapshot = evidence.copy()
-        snapshot["timings"] = snapshot.get("timings", {}).copy()
         try:
-            temporary.write_text(json.dumps(snapshot, allow_nan=False), encoding="utf-8")
-            temporary.rename(directory / "trace.json")
-        except OSError:
-            logging.getLogger("uvicorn.error").error("E2E capture could not be persisted")
+            evidence["capture_complete"] = True
+            checkpoint()
+        finally:
+            _directory.reset(directory_token)
+            current.reset(token)
 
 
 @contextmanager

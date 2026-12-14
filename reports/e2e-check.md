@@ -166,6 +166,16 @@ Exact-revision test results and attestation updates are recorded in
 
 ### Approved launch
 
+For the proposed bounded #64/#65 candidate, the direct runner command below
+is not a substitute for supervision. Follow
+[bounded verification](../docs/runbooks/bounded-verification.md), approve the
+complete resource/traffic policies and rebuild the exact reviewed source.
+Use `python -m scripts.bounded_e2e` for that candidate. It adds lifecycle
+ownership, persistent capture, hard full-run health quotas, resource stops
+and a server-enforced SC-03 no-provider control. Previous candidate receipts
+do not authorize this revised configuration. The legacy protocol below
+documents the underlying runner fields only.
+
 Use the [real deployment runbook](../docs/runbooks/real-deployment.md) for
 asset paths and Docker setup. From the approved Linux checkout, build the
 application image from the clean, frozen tree:

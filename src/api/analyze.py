@@ -31,7 +31,7 @@ from observability import e2e_capture
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate, observes_schtasks_create
 
 from .errors import ApiError, ApiTimeoutError
-from .pipeline import Pipeline
+from .pipeline import Pipeline, hash_alert
 from .retriever import Retriever, flat_query_fields_with_paths
 from .schemas import (
     ALL_SOURCES,
@@ -89,6 +89,12 @@ class _RealProvider:
     async def generate(
         self, *, system_prompt: str, data: Mapping[str, Any], output_model: type[OutputT]
     ) -> GenerationResult[OutputT]:
+        capture = e2e_capture.current.get()
+        if capture is not None and capture.get("forbid_provider"):
+            raise ProviderError("provider_disabled")
+        if capture is not None:
+            capture["provider_entered"] = True
+            e2e_capture.checkpoint()
         execution = None
         try:
             if isinstance(self.provider, LlamaCppProvider):
@@ -281,11 +287,20 @@ class GroundedAnalysis:
                     raise ApiError("internal_error")
                 evidence = e2e_capture.current.get()
                 if evidence is not None:
+                    if evidence.get("forbid_provider") and (
+                        evidence.get("control_invalid")
+                        or evidence.get("control_input_hash") != hash_alert(request.alert)
+                        or context.decision.sufficient
+                    ):
+                        evidence["control_rejected"] = True
+                        e2e_capture.checkpoint()
+                        raise ApiError("analysis_unavailable")
                     evidence["gate"] = context.decision.as_json()
                     evidence["selected_references"] = [
                         reference.model_dump(mode="json") for reference in context.references
                     ]
                     evidence["omitted_fields"] = context.omitted
+                    e2e_capture.checkpoint()
                 if real and self.report_generation == "compact":
                     known_gaps = tuple(_unavailable_field(field) for field in context.missing)
                     report = await generate_compact_report(

@@ -190,9 +190,11 @@ def prepare(
     MiniLmEmbedder(offline_cache=prepared_embedding)
 
     (runtime / GUARD_DIR).mkdir(mode=0o700)
+    (runtime / "e2e").mkdir(mode=0o700)
     finish_tree(reference, writable=False, owner=owner)
     finish_tree(runtime / "index", writable=True, owner=owner)
     finish_tree(runtime / GUARD_DIR, writable=True, owner=owner)
+    finish_tree(runtime / "e2e", writable=True, owner=owner)
     # This verifies manifest provenance and storage bytes without opening Chroma.
     load_active_index(index_root=runtime / "index")
     runtime.chmod(0o755)

@@ -7,6 +7,7 @@ import json
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
@@ -18,7 +19,8 @@ from starlette.types import Message
 
 from api import fake_corpus, main
 from api.analyze import GroundedAnalysis, SearchContext
-from api.errors import ApiTimeoutError, error_body
+from api.errors import ApiError, ApiTimeoutError, error_body
+from api.pipeline import hash_alert
 from api.real_runtime import RealRuntime
 from api.retriever import Retriever
 from api.schemas import AlertSource, AnalyzeRequest, IncidentReport, RetrieveResult
@@ -32,6 +34,7 @@ from generation.provider import (
     ProviderSettings,
 )
 from generation.report import ReportGenerationError
+from observability import e2e_capture
 from tests.generation.test_compact import compact_output
 from tests.generation.test_report import (
     ALERT,
@@ -45,6 +48,56 @@ SENSITIVE_ALERT = {**ALERT, "UserContext": "private-marker-alert"}
 SYNTHETIC_TASK_COMMAND = (
     'schtasks /create /tn "Synthetic Review Task" /tr "C:\\Lab\\review-job.exe" /sc daily'
 )
+
+
+@pytest.mark.parametrize("matching_input", [True, False])
+def test_locally_armed_zero_provider_control_rejects_supported_gate_before_generation(
+    offline: "OfflineAnalysis",
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    matching_input: bool,
+) -> None:
+    monkeypatch.setattr(e2e_capture, "ROOT", tmp_path)
+    key = "f" * 32
+    directory = tmp_path / f"soc-e2e-{key}"
+    directory.mkdir(mode=0o700)
+    (directory / "armed").touch()
+    (directory / "provider-forbidden.json").write_text(
+        json.dumps(
+            {
+                "input_hash": hash_alert(ALERT) if matching_input else "0" * 64,
+            }
+        )
+    )
+    request = AnalyzeRequest(source="sysmon", language="both", alert=ALERT)
+    with e2e_capture.capture(key), pytest.raises(ApiError):
+        asyncio.run(offline.service.analyze(request, real=True))
+    assert offline.provider.calls == []
+    trace = json.loads((directory / "trace.json").read_text())
+    assert trace["control_rejected"] is True
+    assert trace["token_count_attempted"] is False
+    assert trace["generation_attempted"] is False
+
+
+def test_matching_zero_provider_control_allows_deterministic_abstention(
+    offline: "OfflineAnalysis", tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(e2e_capture, "ROOT", tmp_path)
+    offline.search.rows = []
+    key = "b" * 32
+    directory = tmp_path / f"soc-e2e-{key}"
+    directory.mkdir(mode=0o700)
+    (directory / "armed").touch()
+    (directory / "provider-forbidden.json").write_text(
+        json.dumps({"input_hash": hash_alert(ALERT)})
+    )
+    request = AnalyzeRequest(source="sysmon", language="both", alert=ALERT)
+    with e2e_capture.capture(key):
+        report = asyncio.run(offline.service.analyze(request, real=True))
+    assert report.abstained and report.hypotheses == [] and report.sources == []
+    assert offline.provider.calls == []
+
+
 # Reuse the established repository corpus mapping rather than benchmark gold.
 SCHEDULED_TASK_REFERENCE = next(
     item for item in fake_corpus.ATTACK_TECHNIQUES if "schtasks" in item["keywords"]

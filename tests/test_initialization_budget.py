@@ -3,6 +3,7 @@
 import asyncio
 import json
 import subprocess
+import sys
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,17 @@ from api import real_runtime
 from api.settings import load_settings
 from observability import initialization
 from scripts import bounded_e2e as bounded
+from scripts.run_ownership import RunLease
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux", reason="Linux lifecycle/cgroup-v2 supervisor"
+)
+
+
+@pytest.fixture(autouse=True)
+def isolated_lease_and_docker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(bounded, "RunLease", lambda: RunLease(tmp_path / "lease"))
+    monkeypatch.setattr(bounded, "docker", lambda *args: "")
 
 
 @pytest.mark.parametrize("role", ["api", "ui", "ingress"])
@@ -34,8 +46,8 @@ def test_health_budget_never_sends_http_after_exhaustion(
     assert not initialization.probe(role, tmp_path)
     assert len(calls) == before == initialization.LIMITS[role] * len(initialization.ENDPOINTS[role])
     (tmp_path / "complete").touch()
-    assert initialization.probe(role, tmp_path)
-    assert len(calls) == before + len(initialization.ENDPOINTS[role])
+    assert not initialization.probe(role, tmp_path)
+    assert len(calls) == before
 
 
 @pytest.mark.parametrize(
@@ -235,13 +247,14 @@ def test_dispatch_guard_records_initialization_then_refuses_resource_stop(
 
     def mark(*args: str) -> str:
         calls.append(args)
-        return '{"reserved_checks": 2}'
+        return json.dumps({"reserved_checks": 2, "limit": initialization.LIMITS[args[-1]]})
 
     monkeypatch.setattr(bounded, "docker", mark)
     supervisor.guard()
     supervisor.guard()
-    assert len(calls) == 3
-    assert set(json.loads((tmp_path / "initialization-counts.json").read_text())) == {
+    assert len(calls) == 6
+    records = (tmp_path / "health-budget-snapshots.jsonl").read_text().splitlines()
+    assert set(json.loads(records[0])) == {
         "api",
         "ui",
         "ingress",
@@ -250,3 +263,142 @@ def test_dispatch_guard_records_initialization_then_refuses_resource_stop(
     supervisor.reason = "oom"
     with pytest.raises(RuntimeError, match="Resource stop: oom"):
         supervisor.guard()
+
+
+def test_competing_start_cannot_acquire_owner_or_touch_docker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    approval = tmp_path / "approval.json"
+    approval.write_text(
+        json.dumps(
+            {
+                "approved_by": ["Abdelhak", "Khalid"],
+                "resource_policy": bounded.RESOURCE_POLICY,
+                "initialization_policy": bounded.INITIALIZATION_POLICY,
+            }
+        )
+    )
+    monkeypatch.setattr(
+        bounded, "containers", lambda **_: pytest.fail("Losing start reached Docker")
+    )
+    with RunLease(tmp_path / "lease"), pytest.raises(BlockingIOError):
+        bounded.controlled_run(tmp_path, approval, tmp_path / "never-created")
+    assert not (tmp_path / "never-created").exists()
+
+
+def test_stop_record_is_durable_before_only_owned_containers_stop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        bounded, "sample", lambda: {"available": 2 * bounded.GIB, "swap_used": 0, "groups": {}}
+    )
+    supervisor = bounded.Supervisor(tmp_path, "owned")
+    items = [
+        {"Id": name, "Config": {"Labels": {"soc.assistant.run": name}}}
+        for name in ("owned", "foreign")
+    ]
+    monkeypatch.setattr(bounded, "containers", lambda **_: items)
+    stopped = []
+
+    def stop(*args: str) -> str:
+        assert json.loads((tmp_path / "stop.json").read_text())["reason"] == "oom"
+        stopped.append(args)
+        return ""
+
+    monkeypatch.setattr(bounded, "docker", stop)
+    supervisor.fail("oom")
+    assert stopped == [("stop", "--time", "1", "owned")]
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_startup_process_group_is_cancelled_on_timeout_or_host_interrupt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cancel: bool
+) -> None:
+    monkeypatch.setattr(
+        bounded, "sample", lambda: {"available": 2 * bounded.GIB, "swap_used": 0, "groups": {}}
+    )
+    supervisor = bounded.Supervisor(tmp_path, "owned", 51)
+    supervisor.observer_ready.set()
+    monkeypatch.setattr(supervisor.thread, "is_alive", lambda: True)
+    signals = []
+    monkeypatch.setattr(bounded.os, "killpg", lambda *args: signals.append(args))
+
+    class Process:
+        pid = 12345
+        calls = 0
+        done = False
+
+        def poll(self) -> int | None:
+            return 0 if self.done else None
+
+        def wait(self, timeout: float) -> int:
+            self.calls += 1
+            if self.calls == 1:
+                if cancel:
+                    raise KeyboardInterrupt()
+                raise subprocess.TimeoutExpired("startup", timeout)
+            self.done = True
+            return 0
+
+    process = Process()
+
+    def start(*args: Any, **kwargs: Any) -> Any:
+        assert kwargs["start_new_session"] and kwargs["pass_fds"] == (51,)
+        return process
+
+    monkeypatch.setattr(bounded.subprocess, "Popen", start)
+    expected = KeyboardInterrupt if cancel else subprocess.TimeoutExpired
+    with (tmp_path / "startup.log").open("w") as log, pytest.raises(expected):
+        supervisor.start(log)
+    assert signals == [(12345, bounded.signal.SIGTERM)]
+    assert process.done
+
+
+def test_exhausted_health_quota_is_recorded_and_blocks_dispatch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        bounded, "sample", lambda: {"available": 2 * bounded.GIB, "swap_used": 0, "groups": {}}
+    )
+    supervisor = bounded.Supervisor(tmp_path)
+    monkeypatch.setattr(supervisor.thread, "is_alive", lambda: True)
+    items = [
+        {
+            "Id": role,
+            "Config": {
+                "Labels": {"com.docker.compose.service": role},
+                "Env": ["SOC_INITIALIZATION_BOUNDED=1"],
+            },
+        }
+        for role in ("api", "ui", "ingress")
+    ]
+    monkeypatch.setattr(bounded, "containers", lambda **_: items)
+    monkeypatch.setattr(
+        bounded,
+        "docker",
+        lambda *args: json.dumps(
+            {
+                "reserved_checks": initialization.LIMITS[args[-1]],
+                "limit": initialization.LIMITS[args[-1]],
+            }
+        ),
+    )
+    with pytest.raises(RuntimeError, match="Health quota exhausted"):
+        supervisor.guard()
+    assert len((tmp_path / "health-budget-snapshots.jsonl").read_text().splitlines()) == 1
+
+
+def test_host_signals_enter_cleanup_once_and_restore_handlers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handlers: dict[Any, Any] = {}
+    monkeypatch.setattr(bounded.signal, "getsignal", lambda _: bounded.signal.SIG_DFL)
+    monkeypatch.setattr(
+        bounded.signal, "signal", lambda key, value: handlers.__setitem__(key, value)
+    )
+    with bounded.cancellation_signals() as requested:
+        with pytest.raises(KeyboardInterrupt, match="cancelled by signal"):
+            handlers[bounded.signal.SIGTERM](bounded.signal.SIGTERM, None)
+        assert requested.is_set()
+        handlers[bounded.signal.SIGHUP](bounded.signal.SIGHUP, None)
+    assert all(value == bounded.signal.SIG_DFL for value in handlers.values())

@@ -23,14 +23,21 @@ esac
 mkdir -m 0700 -- "$lock_dir" 2>/dev/null || :
 [[ -d "$lock_dir" && ! -L "$lock_dir" && -O "$lock_dir" ]] ||
     fail "Cannot use the real deployment lock; use the same host operator account."
-exec 9<"$lock_dir"
-flock -x 9
+if [[ -n ${SOC_REAL_LOCK_FD:-} ]]; then
+    [[ "$SOC_REAL_LOCK_FD" =~ ^[0-9]+$ && "/proc/$$/fd/$SOC_REAL_LOCK_FD" -ef "$lock_dir" ]] ||
+        fail "Invalid inherited lifecycle lease."
+    flock -n "$SOC_REAL_LOCK_FD" || fail "Lifecycle lease is not exclusive."
+else
+    exec 9<"$lock_dir"
+    flock -x 9
+fi
 
 model=${SOC_REAL_MODEL_FILE:-"$HOME/.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"}
 embedding=${SOC_REAL_EMBEDDING_CACHE:-"$HOME/.cache/soc-rag-assistant/chroma/onnx_models/all-MiniLM-L6-v2"}
 report_generation=${SOC_REAL_REPORT_GENERATION:-full}
 e2e_capture=${SOC_REAL_E2E_CAPTURE:-0}
 initialization_bounded=${SOC_INITIALIZATION_BOUNDED:-0}
+run_id=${SOC_REAL_RUN_ID:-unmanaged}
 uid=$(id -u)
 gid=$(id -g)
 client_config=$(mktemp -d)
@@ -42,6 +49,7 @@ engine() {
         SOC_REAL_UID="$uid" SOC_REAL_GID="$gid" SOC_REAL_REPORT_GENERATION="$report_generation" \
         SOC_REAL_E2E_CAPTURE="$e2e_capture" \
         SOC_INITIALIZATION_BOUNDED="$initialization_bounded" \
+        SOC_REAL_RUN_ID="$run_id" \
         docker --config "$client_config" --host unix:///var/run/docker.sock "$@"
 }
 
