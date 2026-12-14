@@ -47,12 +47,13 @@ valid, captured and independently judged cases. A zero denominator is
 [Evaluation protocol](../evaluation/protocole-v1.md) is a draft proposal;
 [S3-11](../../reports/retrieval-eval-v1.md) is a readiness assessment, not a
 measured baseline. [#134](https://github.com/nine11-tech/soc-rag-assistant/pull/134)
-is a draft freeze proposal. The candidate [#151](https://github.com/nine11-tech/soc-rag-assistant/pull/151)
-monitoring work is unmerged; its aggregate stage durations, abstentions and
-fingerprinted versions are local controls, not an approved reference run or
-proof of identity. Its feedback is unavailable, not an implicit human review.
-The demo plan must not rely on an unmerged feature until its actual interface and
-activation are reviewed.
+is merged, but its evaluation manifest remains proposed: the final configuration
+is not thereby frozen or approved. [#151](https://github.com/nine11-tech/soc-rag-assistant/pull/151)
+is merged, but [#61](https://github.com/nine11-tech/soc-rag-assistant/issues/61)
+remains open and monitoring activation on the final demo candidate is not yet
+verified or approved. Its aggregate stage durations, abstentions and fingerprinted
+versions are local controls, not an approved reference run or proof of identity.
+Feedback is unavailable, not an implicit human review.
 
 ## Proposed signal and response register
 
@@ -101,8 +102,9 @@ Proposed thresholds are triage prompts, not production SLOs or acceptance.
    rollback runbook](update-knowledge.md) and [#60](https://github.com/nine11-tech/soc-rag-assistant/issues/60)
    with the applicable operator, SecOps, deployment and evaluation approvals. The
    versioned comparison extension in [#131](https://github.com/nine11-tech/soc-rag-assistant/pull/131)
-   is still draft; follow its reviewed final form if adopted. It is not a second
-   executable procedure. A rollback recommendation is not permission to change
+   is merged; #60 remains open pending benchmark-comparability evidence and an
+   approved scoring policy. The extension is not a second executable procedure.
+   A rollback recommendation is not permission to change
    `ACTIVE.json` or restore source files.
 5. **Verify and close:** the authorized owner retains before/after identities,
    pointer, smoke and retrieval evidence, failures, approvals and any rollback
