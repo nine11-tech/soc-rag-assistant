@@ -69,9 +69,8 @@ Evidence mapping and blocked cases (decided before any request):
 Evaluated runs (not yet possible):
   An endpoint run is a development run. The evaluated campaign waits for the
   S5-01 freeze (#134) and the model/settings approvals (#64). The runtime
-  identity check before the first request and per-case retrieval capture are
-  not implemented: both are follow-ups that depend on #143 (X-SOC-E2E-Capture
-  and the fingerprint gate) being merged.
+  identity and fingerprint checks for an evaluated campaign remain deferred.
+  Development endpoint runs can opt in to per-case capture with --capture-dir.
 
 Output storage (operator responsibility):
   The runner does not guarantee where outputs go or who can read them. The
@@ -125,7 +124,10 @@ from api.pipeline import hash_alert
 from api.schemas import AnalyzeRequest, IncidentReport
 from ingestion.models import NormalizedAlert
 from ingestion.sysmon import SysmonParseError, parse_sysmon_event
+from observability.e2e_capture import HEADER as CAPTURE_HEADER
 from observability.retrieval_eval import latency_summary
+from scripts.benchmark_capture import STATUSES as CAPTURE_STATUSES
+from scripts.benchmark_capture import LocalCapture, prepare_directory
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE_REF = "85f081ba8e5312ad15a48e24eded7a6c115d2ec0"
@@ -624,6 +626,7 @@ def _record(
         "report_citations": citations,
         "retrieved_references": None,
         "retrieved_references_reason": RETRIEVAL_UNAVAILABLE,
+        "retrieval_capture": "not_attempted" if blocked_reason else "not_enabled",
         "blocked_reason": blocked_reason,
         "client_request_started": client_request_started,
         "dispatch": dispatch,
@@ -660,6 +663,7 @@ def _execute(
     *,
     timeout_s: float,
     on_adapter_entry: Callable[[str], None] | None = None,
+    capture_key: str | None = None,
 ) -> tuple[ExecutionRecord, ResponseEnvelope | None]:
     """Invoke the adapter once. on_adapter_entry(case_id) runs immediately before the
     adapter is called, so the runner knows whether an interrupted case reached it."""
@@ -673,7 +677,10 @@ def _execute(
     if on_adapter_entry is not None:
         on_adapter_entry(case.case_id)
     try:
-        result = adapter(request, timeout_s=timeout_s)
+        if capture_key is not None and isinstance(adapter, HttpAdapter):
+            result = adapter.send(request, timeout_s=timeout_s, capture_key=capture_key)
+        else:
+            result = adapter(request, timeout_s=timeout_s)
     except RequestBlocked as blocked:
         blocked_reason = blocked.reason
         failure = ("blocked", {"code": "blocked", "reason": blocked.reason})
@@ -763,6 +770,7 @@ CASE_META_KEYS = (
     "adapter_elapsed_ms",
     "retrieved_references",
     "retrieved_references_reason",
+    "retrieval_capture",
 )
 
 
@@ -930,6 +938,96 @@ def _counters(
     }
 
 
+def _capture_fields(raw: str, case_id: str) -> dict[str, Any]:
+    trace = _parse_json(raw)
+    if not isinstance(trace, dict) or trace.get("case_id", case_id) != case_id:
+        raise ValueError("wrong_case_or_invalid_trace")
+    gate = trace.get("gate")
+    if (
+        not isinstance(gate, dict)
+        or type(gate.get("sufficient")) is not bool
+        or "reason" not in gate
+    ):
+        raise ValueError("invalid_gate")
+    reason = gate["reason"]
+    if reason is not None and (
+        not isinstance(reason, dict)
+        or not all(isinstance(reason.get(lang), str) for lang in ("fr", "en"))
+    ):
+        raise ValueError("invalid_gate_reason")
+    retrieval = trace.get("retrieval")
+    if not isinstance(retrieval, list):
+        raise ValueError("invalid_retrieval")
+    references = []
+    for rank, item in enumerate(retrieval, start=1):
+        if (
+            not isinstance(item, dict)
+            or type(item.get("rank")) is not int
+            or item["rank"] != rank
+            or not isinstance(item.get("id"), str)
+            or not item["id"].strip()
+            or type(item.get("score")) not in (int, float)
+            or not math.isfinite(item["score"])
+            or item.get("type") not in ("attack", "sigma")
+        ):
+            raise ValueError("invalid_reference")
+        references.append({field: item[field] for field in ("rank", "id", "score", "type")})
+    selected = trace.get("selected_references")
+    if not isinstance(selected, list) or any(
+        not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip()
+        for item in selected
+    ):
+        raise ValueError("invalid_selected_references")
+    return {
+        "gate": {"sufficient": gate["sufficient"], "reason": reason},
+        "references": references,
+        "selected_reference_ids": [item["id"] for item in selected],
+    }
+
+
+def _read_capture(capture: LocalCapture, key: str, case_id: str) -> dict[str, Any]:
+    try:
+        kind, raw = capture.claim(key, case_id)
+    except UnicodeError:
+        return {"capture_status": "invalid", "reason": "invalid_trace_encoding"}
+    except (OSError, subprocess.SubprocessError):
+        return {"capture_status": "error", "reason": "capture_read_failed"}
+    if kind == "trace_missing":
+        return {"capture_status": "missing", "reason": kind}
+    if kind != "trace":
+        return {"capture_status": "invalid", "reason": kind or "invalid_claim"}
+    try:
+        fields = _capture_fields(raw, case_id)
+    except (ValueError, OverflowError, RecursionError):
+        return {"capture_status": "invalid", "reason": "invalid_trace"}
+    return {"capture_status": "captured", "reason": None, **fields}
+
+
+def _persist_capture(
+    directory: Path,
+    capture: LocalCapture,
+    case_id: str,
+    run_id: str,
+    provenance: dict[str, str | bool],
+    outcome: dict[str, Any],
+) -> None:
+    case_dir = directory / case_id
+    case_dir.mkdir(mode=0o700)
+    _write_json(
+        case_dir / "retrieval.json",
+        {
+            "case_id": case_id,
+            "run_id": run_id,
+            "deployed_commit": capture.deployed_commit,
+            "runner_commit": provenance["runner_code_revision"],
+            "gate": None,
+            "references": [],
+            "selected_reference_ids": [],
+            **outcome,
+        },
+    )
+
+
 def run_benchmark(
     benchmark: Benchmark,
     adapter: ExecutionAdapter,
@@ -940,6 +1038,7 @@ def run_benchmark(
     inputs_are_synthetic: bool,
     case_artifacts: bool = False,
     evidence_mapping: EvidenceMapping | None = None,
+    capture_dir: Path | None = None,
 ) -> RunSummary:
     """Create a development run and sync one journal record per case outcome.
 
@@ -966,8 +1065,20 @@ def run_benchmark(
             plan.case_id: plan
             for plan in plan_requests(benchmark.cases, mapping, baseline_sha=benchmark.baseline_sha)
         }
-    # Read before creating the run directory so the run's own output cannot affect it.
+    # Read before creating output so this run cannot affect its own provenance.
     provenance = runner_provenance(ROOT)
+    capture = None
+    if capture_dir is not None:
+        if not isinstance(adapter, HttpAdapter):
+            raise BenchmarkError("--capture-dir requires loopback endpoint mode")
+        capture_path, run_path = capture_dir.resolve(), run_dir.resolve()
+        if capture_path.is_relative_to(run_path) or run_path.is_relative_to(capture_path):
+            raise BenchmarkError("capture and run directories must be separate")
+        try:
+            prepare_directory(capture_dir)
+            capture = LocalCapture(adapter.origin)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise BenchmarkError(f"capture setup failed: {exc}") from None
     run_dir.parent.mkdir(parents=True, exist_ok=True)
     try:
         # Owner-only on POSIX: the run keeps raw responses verbatim.
@@ -1022,6 +1133,9 @@ def run_benchmark(
             "attempts_per_case": 1,
             "deadline": "whole operation (connect, headers and every chunk wait)",
         }
+    if capture is not None:
+        manifest["deployed_commit"] = capture.deployed_commit
+    capture_outcomes: dict[str, str] = {}
     journal_path = run_dir / "executions.jsonl"
     records = []
     active_case_id = None
@@ -1037,6 +1151,47 @@ def run_benchmark(
                 envelope = None
                 if plan is not None and plan.blocked_reason is not None:
                     record = _blocked_record(case, plan.blocked_reason)
+                elif capture is not None and capture_dir is not None:
+                    outcome = {"capture_status": "error", "reason": "capture_arm_failed"}
+                    key = None
+                    try:
+                        try:
+                            key = capture.arm(case.case_id)
+                        except (OSError, subprocess.SubprocessError, UnicodeError):
+                            now = _utc_timestamp()
+                            record = _record(
+                                case,
+                                started_at=now,
+                                finished_at=now,
+                                duration_ms=0.0,
+                                status="execution_error",
+                                error={"code": "capture_arm_failed"},
+                                citations=None,
+                                envelope=None,
+                            )
+                        else:
+                            record, envelope = _execute(
+                                case,
+                                adapter,
+                                timeout_s=timeout_s,
+                                on_adapter_entry=entered_case_ids.append,
+                                capture_key=key,
+                            )
+                    finally:
+                        if key is not None:
+                            outcome = _read_capture(capture, key, case.case_id)
+                        _persist_capture(
+                            capture_dir,
+                            capture,
+                            case.case_id,
+                            run_dir.name,
+                            provenance,
+                            outcome,
+                        )
+                        capture_outcomes[case.case_id] = outcome["capture_status"]
+                    record["retrieval_capture"] = outcome["capture_status"]
+                    record["retrieved_references"] = outcome.get("references")
+                    record["retrieved_references_reason"] = outcome["reason"]
                 else:
                     record, envelope = _execute(
                         case,
@@ -1111,7 +1266,21 @@ def run_benchmark(
             "timeout_s": timeout_s,
         },
         "quality_metrics": dict.fromkeys(QUALITY_REASONS),
-        "quality_metric_reasons": QUALITY_REASONS,
+        "quality_metric_reasons": (
+            QUALITY_REASONS
+            if capture is None
+            else {**QUALITY_REASONS, "retrieval_recall": "retrieval_recall_scoring_deferred"}
+        ),
+        "retrieval_capture_counts": {
+            **{
+                status: list(capture_outcomes.values()).count(status) for status in CAPTURE_STATUSES
+            },
+            "not_enabled": sum(record["retrieval_capture"] == "not_enabled" for record in records),
+            "not_attempted": counters["blocked_total"],
+        },
+        "retrieval_capture_not_attempted_case_ids": [
+            plan.case_id for plan in (plans or {}).values() if plan.blocked_reason is not None
+        ],
     }
     _write_json(run_dir / "metrics.json", summary)
     write_receipt(run_dir)
@@ -1456,13 +1625,20 @@ class HttpAdapter:
         self.current: AttemptState | None = None
 
     def __call__(self, request: ExecutionInput, *, timeout_s: float) -> ResponseEnvelope:
+        return self.send(request, timeout_s=timeout_s)
+
+    def send(
+        self, request: ExecutionInput, *, timeout_s: float, capture_key: str | None = None
+    ) -> ResponseEnvelope:
         # Raises RequestBlocked or RequestBuildError before any network access.
         body = build_analyze_request(request.events)
         attempt = AttemptState(request.case_id)
         self.current = attempt
-        return asyncio.run(self._post(body, timeout_s, attempt))
+        return asyncio.run(self._post(body, timeout_s, attempt, capture_key))
 
-    async def _post(self, body: bytes, timeout_s: float, attempt: AttemptState) -> ResponseEnvelope:
+    async def _post(
+        self, body: bytes, timeout_s: float, attempt: AttemptState, capture_key: str | None
+    ) -> ResponseEnvelope:
         transport = self._transport or httpx.AsyncHTTPTransport(retries=0, trust_env=False)
         status_code = None
         headers: tuple[tuple[str, str], ...] = ()
@@ -1497,6 +1673,7 @@ class HttpAdapter:
                         "Content-Type": "application/json",
                         "Accept": "application/json",
                         "Accept-Encoding": "identity",
+                        **({CAPTURE_HEADER: capture_key} if capture_key is not None else {}),
                     },
                 ) as response,
             ):
@@ -1596,6 +1773,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="required with --endpoint: confirm that each non-blocked case is sent once to "
         "the API at URL. Not an evaluated run: that waits for the #134 freeze and #64 approvals",
     )
+    parser.add_argument(
+        "--capture-dir", type=Path, help="private retrieval output for endpoint mode"
+    )
     parser.add_argument("--run-id", help="override the generated development run ID")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "artifacts" / "evaluation")
     parser.add_argument(
@@ -1609,6 +1789,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         _validate_timeout(args.timeout)
+        if args.capture_dir is not None and args.endpoint is None:
+            raise BenchmarkError("--capture-dir requires loopback endpoint mode")
         run_mode = args.fixture is not None or args.endpoint is not None
         if args.run_id is not None and (
             not run_mode or not re.fullmatch(RUN_ID_PATTERN, args.run_id)
@@ -1665,6 +1847,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             adapter_name="http_endpoint" if endpoint_run else "offline_fixture",
             inputs_are_synthetic=args.inputs_are_synthetic,
             case_artifacts=endpoint_run,
+            capture_dir=args.capture_dir,
         )
         counters = summary["counters"]
         print(
