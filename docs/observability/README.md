@@ -1,5 +1,15 @@
 # Pipeline trace logging (S3-12)
 
+**S4-13 instrumentation preparation:** `Trace` also accepts `normalization`,
+`generation`, `validation`, `serialization` and `initialization`, with the same
+privacy allowlist and monotonic clock. An optional operation-local `events`
+list captures the same sanitized events for evaluation. S4-07 is integrated;
+the analyze endpoint reports a separate operation-local pipeline duration in
+`Server-Timing`, without changing the existing trace logs. Internal retrieval
+and generation stages are not yet separately exposed. See
+[`reports/latency-alpha.md`](../../reports/latency-alpha.md) for the blocked
+campaign, measurement boundaries and integration procedure.
+
 **Sprint 3 release update (2026-11-16):** S3-12 is closed. The shared
 `/retrieve` tracing wrapper also covers the selected dense retriever when a
 local active index is configured. The trace records permitted reference IDs,
@@ -33,7 +43,8 @@ The top-level allowlist is `schema_version`, `timestamp`, `correlation_id`, `ale
   `alert_id` identifies this ingestion, not a caller-supplied ID, content hash,
   host or account. Repeated submissions receive new IDs. Stages in one call share
   both IDs. Direct query requests also receive an operation-local alert slot ID.
-- Stages are restricted to `analyze`, `query_build`, `retrieval`; status is `ok`
+- Stages are restricted to `analyze`, `query_build`, `retrieval`, `normalization`,
+  `pipeline`, `generation`, `validation`, `serialization` and `initialization`; status is `ok`
   or `error`; error codes are fixed `timeout`, `execution_error`, `analysis_busy`,
   `analysis_unavailable` or `context_budget_exceeded`, never exception
   messages or class names. The last three are allowlisted only for sanitized

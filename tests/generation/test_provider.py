@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+from base64 import b64decode
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import Any, Literal
@@ -27,6 +28,7 @@ from generation.provider import (
     get_provider,
     load_settings,
 )
+from observability import e2e_capture
 
 
 class BilingualText(BaseModel):
@@ -563,6 +565,30 @@ def test_byte_limits_are_checked_before_network_and_before_json_parsing() -> Non
     with pytest.raises(ProviderError) as error:
         generate(with_response(completion(), replace(SETTINGS, max_response_bytes=1)))
     assert error.value.code == "response_too_large"
+
+
+def test_oversized_completion_records_incomplete_raw_prefix() -> None:
+    class Chunks(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b"first"
+            yield b"exceeds the cap"
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/chat/completions")
+        return httpx.Response(200, stream=Chunks())
+
+    settings = replace(SETTINGS, max_response_bytes=8)
+    provider = LlamaCppProvider(settings, transport=httpx.MockTransport(respond))
+    evidence: dict[str, Any] = {}
+    token = e2e_capture.current.set(evidence)
+    try:
+        with pytest.raises(ProviderError) as error:
+            generate(provider)
+    finally:
+        e2e_capture.current.reset(token)
+    assert error.value.code == "response_too_large"
+    assert evidence["model_response_complete"] is False
+    assert b64decode(evidence["raw_model_response_base64"]) == b"firstexc"
 
 
 class RecordingStream(httpx.AsyncByteStream):

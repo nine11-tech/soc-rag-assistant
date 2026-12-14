@@ -16,9 +16,9 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any, TypeVar
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 
-from observability import Trace
+from observability import Trace, e2e_capture
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate
 
 from .analyze import AnalysisService, FakeAnalysisAdapter, analyze_connected
@@ -164,7 +164,9 @@ def get_analysis_service() -> AnalysisService:
 
 
 @app.post("/analyze", response_model=IncidentReport)
-async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentReport:
+async def analyze(
+    request: AnalyzeRequest, connection: Request, response: Response
+) -> IncidentReport:
     """Analyze one alert and return a structured incident report.
 
     The body was already checked by the middleware (size, depth, content
@@ -176,6 +178,7 @@ async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentRepor
     trace = Trace({"code_revision": code_version})
     with trace.stage("analyze"):
         runtime = get_real_runtime(connection)
+        capture_key = ""
         if runtime is None:
             work = get_analysis_service().analyze(request)
         else:
@@ -186,7 +189,15 @@ async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentRepor
                 }
             )
             work = runtime.analysis.analyze(request, real=True)
-        report = await analyze_connected(work, connection)
+            real_settings = get_settings().real_analysis
+            if real_settings is not None and real_settings.e2e_capture_enabled:
+                capture_key = connection.headers.get(e2e_capture.HEADER, "")
+        with e2e_capture.capture(capture_key), trace.interval("pipeline"):
+            report = await analyze_connected(work, connection)
+        _, pipeline_start, pipeline_end = trace.intervals[-1]
+        response.headers["Server-Timing"] = (
+            f"soc_pipeline;dur={(pipeline_end - pipeline_start) / 1_000_000:.3f}"
+        )
         trace.set_abstained(report.abstained)
         trace.set_versions(report.pipeline_version.model_dump())
         trace.set_references([(item.type, item.id, item.version) for item in report.sources])

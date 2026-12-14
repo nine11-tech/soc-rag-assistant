@@ -4,6 +4,7 @@ import asyncio
 import logging
 import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextvars import copy_context
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar, get_args
 
@@ -26,6 +27,7 @@ from generation.report import (
     ReportGenerationError,
     generate_report,
 )
+from observability import e2e_capture
 from retrieval.no_evidence import EvidenceDecision, apply_evidence_gate, observes_schtasks_create
 
 from .errors import ApiError, ApiTimeoutError
@@ -56,6 +58,9 @@ def _safe_code(value: object, allowed: frozenset[str]) -> str:
 
 
 def _log_rejection(stage: str, code: str) -> None:
+    evidence = e2e_capture.current.get()
+    if evidence is not None:
+        evidence["server_rejection"] = {"stage": stage, "code": code}
     _logger.error("Real analysis rejected: stage=%s code=%s", stage, code)
 
 
@@ -194,6 +199,7 @@ class GroundedAnalysis:
         self.slots = asyncio.BoundedSemaphore(concurrency)
 
     def _search(self, request: AnalyzeRequest) -> SearchContext:
+        evidence = e2e_capture.current.get()
         if request.source == "normalized":
             result = triage(
                 request.alert,
@@ -201,6 +207,8 @@ class GroundedAnalysis:
                 self.retriever,
                 analysis_embedding_fit=self.fits_embedding,
             )
+            if evidence is not None:
+                evidence["query"] = result.query_text
             return SearchContext(
                 result.results,
                 result.evidence,
@@ -221,6 +229,8 @@ class GroundedAnalysis:
             fields, get_settings().max_query_chars, self.fits_embedding
         )
         query = QUERY_SEPARATOR.join(text for _, text in included)
+        if evidence is not None:
+            evidence["query"] = query
         hits = self.retriever.retrieve(query, DEFAULT_TOP_K, list(ALL_SOURCES)) if query else []
         behavior = [(name, text) for name, text in included if name != "DestinationHostname"]
         selected, decision = apply_evidence_gate(
@@ -256,7 +266,7 @@ class GroundedAnalysis:
         deadline = loop.time() + self.timeout_seconds
         try:
             async with asyncio.timeout_at(deadline):
-                worker = loop.run_in_executor(None, self._search, request)
+                worker = loop.run_in_executor(None, copy_context().run, self._search, request)
                 try:
                     context = await self._await_search(worker, real=real)
                 except ApiError as exc:
@@ -269,6 +279,13 @@ class GroundedAnalysis:
                     if real:
                         _log_rejection("analysis", "missing_evidence_decision")
                     raise ApiError("internal_error")
+                evidence = e2e_capture.current.get()
+                if evidence is not None:
+                    evidence["gate"] = context.decision.as_json()
+                    evidence["selected_references"] = [
+                        reference.model_dump(mode="json") for reference in context.references
+                    ]
+                    evidence["omitted_fields"] = context.omitted
                 if real and self.report_generation == "compact":
                     known_gaps = tuple(_unavailable_field(field) for field in context.missing)
                     report = await generate_compact_report(
@@ -313,9 +330,11 @@ class GroundedAnalysis:
                 report.missing_evidence.extend(
                     limitation.model_copy() for limitation in self.evidence_limitations
                 )
-                if self.check_provenance(
-                    report, alert=request.alert, references=context.references
-                ):
+                with e2e_capture.measure("validation"):
+                    findings = self.check_provenance(
+                        report, alert=request.alert, references=context.references
+                    )
+                if findings:
                     if real:
                         _log_rejection("provenance", "provenance_rejected")
                     raise ApiError("internal_error")

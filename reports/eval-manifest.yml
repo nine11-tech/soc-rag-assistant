@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "status": "proposed",
-  "code_commit": "220b3494a3bdb0df87f377728c97f8ca16cf90ea",
+  "code_commit": "336e0888c55c33475f14ace6a810352e41232b3b",
   "identity_rules": "Code commit identifies evaluated source only. Record manifest Git commit and SHA-256 of exact manifest bytes in each run receipt; never embed its own commit or hash here. Normalize CRLF to LF only for listed repository file hashes.",
   "benchmark": {
     "selection": "BM-001..BM-020, synthetic alert arrays; context is analyst-provided, not observed evidence",
@@ -145,7 +145,7 @@
     "src/api/schemas.py": "3d419f2777e5a1f07c1f05a3fa699032c23483f0231fefbf46892fca89251e59",
     "src/generation/compact.py": "9351522d3f24e629e134636c40478425923a4b40db3e30ce109e20182d764716",
     "src/generation/prompts/report.py": "1f029cc88a06d2e41c5d96cec47616defeaa3803c05fe8044f2770e3e1c4aa18",
-    "src/generation/provider.py": "7ea31d5c3e4ea63f71660f9b688d00f67b56605b58dfb8dbe0ec92e6c48f17f2",
+    "src/generation/provider.py": "6ceac268af7e7fb27a5f3ede8a13b0bffd734109b0ec5a6e61f043375753765e",
     "requirements.txt": "ac55eb9b6b533032f9ff580ac47e0a6aa1e91d53c8b7d287eae908952f76fa35",
     "constraints.txt": "428f443dfaeea2763a921a0cc030b9fa5efc3a8091bfe68df0342d3a8a58ab72",
     "pyproject.toml": "8ea3e464db4140531eca01418d4bcd3fd04c92ce192e3e5e6ff53ed6c97a93a2",

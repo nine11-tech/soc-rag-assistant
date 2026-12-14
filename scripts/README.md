@@ -1,5 +1,15 @@
 # Scripts
 
+S4-13: `python -m scripts.latency_alpha --output NEW_DIRECTORY` records an
+offline readiness snapshot and a five-scenario measurement plan. Exit code 2
+means blocked; it makes no analysis or model calls. Existing destinations are
+refused; the default is a timestamp/UUID directory under `artifacts/latency/`.
+See [`reports/latency-alpha.md`](../reports/latency-alpha.md) for the reproducible
+procedure and remaining batch, runtime and provenance prerequisites. The opt-in
+`python -m scripts.latency_http` measures a supported single-event request to
+an already running local endpoint; it refuses multi-event cases until the team
+approves their handling. No service is started by either command.
+
 Uniquement des scripts reproductibles, documentés et revus, lancés depuis la racine du dépôt.
 
 - `build_gold_benchmark.py` — construit `data/benchmark/gold-v1.jsonl` à partir du benchmark S2-07 (S2-09).
