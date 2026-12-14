@@ -1,0 +1,142 @@
+\NeedsTeXFormat{LaTeX2e}
+% Adapté du paquet ensa-a d'Euler Med (2023/10/29).
+\ProvidesPackage{ensa-a}[2026/12/14 v2 Modèle de rapport de projet ENSA Agadir]
+\RequirePackage[a4paper,margin=2cm]{geometry}
+\RequirePackage{graphicx}
+\RequirePackage{tikz}
+\RequirePackage{xcolor}
+\RequirePackage[french,provide=*]{babel}
+\RequirePackage[explicit]{titlesec}
+\RequirePackage{titletoc}
+
+% Palette du fichier original.
+\definecolor{tiré}{HTML}{DC2F2F}
+%hada dyl lifih bara
+\definecolor{Ebrown}{HTML}{1C90AC}
+%hada dyl subsub
+\definecolor{Ebbrown}{HTML}{4DB5C9}
+%hada dyl chapitre et subsection
+\definecolor{Egreen}{HTML}{0B3255}
+
+\definecolor{Comment}{HTML}{5C469C}
+\definecolor{Function}{HTML}{3E00FF}
+\definecolor{codegray}{HTML}{323232}
+\definecolor{codepurple}{HTML}{C62A88}
+\definecolor{backcolour}{HTML}{B9EDDD}
+\definecolor{test}{HTML}{48c9b0}
+\definecolor{test2}{HTML}{B3D8A8}
+\definecolor{qqcp}{HTML}{B5C18E}
+\definecolor{qqcp1}{HTML}{F7DCB9}
+\definecolor{test3}{HTML}{C1D8C3}
+
+\setlength{\parindent}{0pt}
+
+% #1 Titre du projet, #2 Filière, #3 Année, #4 Tableau de l'équipe,
+% #5 Encadrement. Les valeurs sont définies dans main.tex.
+\newcommand{\pagedegarde}[5]{%
+  \begin{titlepage}
+    % Filigrane du logo fourni : uniquement sur la page de garde.
+    \begin{tikzpicture}[remember picture,overlay]
+      \node[inner sep=0pt,opacity=.085] at (current page.center)
+        {\includegraphics[width=.76\paperwidth,height=.64\paperheight,keepaspectratio]{images/UIZ-LOGO.pdf}};
+    \end{tikzpicture}%
+    \centering
+    \IfFileExists{images/ENSA-01.pdf}{%
+      \includegraphics[width=.47\textwidth,height=3.1cm,keepaspectratio]{images/ENSA-01.pdf}%
+    }{%
+      \IfFileExists{images/ENSA-Agadir.png}{%
+        \includegraphics[width=.47\textwidth,height=3.1cm,keepaspectratio]{images/ENSA-Agadir.png}%
+      }{%
+        \fbox{\parbox[c][2.4cm][c]{.44\textwidth}{\centering Logo ENSA Agadir}}%
+      }%
+    }\par
+    \vspace{.65cm}
+    {\Large\bfseries\color{Egreen} École Nationale des Sciences Appliquées d'Agadir\par}
+    \vspace{.35cm}
+    {\large\textbf{Filière :} #2\par}
+    \vfill
+    {\Large\bfseries\color{Egreen} Rapport de projet\par}
+    \vspace{.65cm}
+    {\color{Ebrown}\rule{\textwidth}{1.25mm}\par}
+    \vspace{.45cm}
+    {\Huge\bfseries\color{Egreen}\parbox{.93\textwidth}{\centering #1}\par}
+    \vspace{.45cm}
+    {\color{Ebrown}\rule{\textwidth}{1.25mm}\par}
+    \vfill
+    {\Large\bfseries\color{Egreen} Réalisé par :\par}
+    \vspace{.45cm}
+    {\large\renewcommand{\arraystretch}{1.45}#4\par}
+    \vspace{.95cm}
+    {\Large\bfseries\color{Egreen} Encadré par :\par}
+    \vspace{.25cm}
+    {\large #5\par}
+    \vfill
+    {\large\textbf{Année universitaire :} #3\par}
+  \end{titlepage}%
+}
+
+% Styles de chapitre, de section et de sous-section repris de la source.
+\renewcommand\thechapter{\arabic{chapter}}
+\renewcommand\thesection{\arabic{section}}
+\titleformat{\chapter}[display]
+  {\bfseries\Huge}{}{0pt}{%
+    \begin{tikzpicture}[remember picture,overlay]
+      \draw[Ebrown,line width=.5mm]
+        ([xshift=-2.5cm]current page.north east) --
+        ([xshift=-2.5cm,yshift=-5cm]current page.north east);
+      \node[scale=1.5,Egreen,opacity=.75]
+        at ([xshift=-1.5cm,yshift=-3cm]current page.north east) {\thechapter};
+      \node[anchor=west,scale=.85,Egreen]
+        at ([xshift=2cm,yshift=-1.2cm]current page.north west) {Chapitre};
+      \node[anchor=south east,Egreen,text width=.91\textwidth]
+        at ([xshift=-2.5cm,yshift=-4.5cm]current page.north east) {#1};
+    \end{tikzpicture}\vspace*{-1.85cm}%
+  }
+\titleformat{name=\chapter,numberless}[display]
+  {\Huge\bfseries\color{Ebrown}}{}{0pt}{%
+    \shortstack[l]{#1\\[-.2ex]{\color{Ebrown!35}\rule{\linewidth}{.8mm}}}%
+  }
+\titleformat{\section}[display]
+  {\bfseries\LARGE}{}{0pt}{%
+    \vspace*{-1cm}%
+    \begin{tikzpicture}
+      \fill[Egreen] (-.5,-.5) rectangle (.5,.5) node[midway,white] {\thesection};
+      \node[anchor=west,Egreen,text width=\dimexpr\linewidth-1.8cm\relax]
+        at (.75,0) {#1};
+    \end{tikzpicture}%
+  }
+\titleformat{name=\section,numberless}[display]
+  {\bfseries\LARGE\color{Egreen}}{}{0pt}{#1}
+\titleformat{\subsection}[display]
+  {\bfseries\Large}{}{0pt}{%
+    \vspace*{-.75cm}\textbf{\color{Ebrown}\thesubsection\ #1}%
+  }
+\titleformat{\subsubsection}[display]
+  {\bfseries\Large}{}{0pt}{%
+    \vspace*{-.25cm}\textbf{\color{Ebbrown}\thesubsubsection\ #1}%
+  }
+
+% Table des matières : mêmes couleurs, libellés à l'intérieur des marges.
+\titlecontents{chapter}[0pt]
+  {\addvspace{1em}\large\bfseries\color{Egreen}}
+  {\colorbox{Ebrown}{\color{white}\footnotesize Chapitre~\thecontentslabel}\enspace}
+  {}
+  {\hfill\thecontentspage}
+\titlecontents{section}[1.25em]{\addvspace{.4em}}
+  {\contentslabel{1.25em}}{}{\titlerule*[.5em]{.}\contentspage}
+\titlecontents{subsection}[3em]{\addvspace{.3em}}
+  {\contentslabel{2em}}{}{\titlerule*[.5em]{.}\contentspage}
+
+% Pied de page turquoise et numéro bleu nuit (palette d'origine).
+\makeatletter
+\newcommand{\ensapied}{%
+  \vbox{\hbox to\textwidth{\color{Ebrown}\leaders\hrule height .5mm\hfill}%
+  \vskip 3pt\hbox to\textwidth{\hfill\color{Egreen}\bfseries\thepage}}%
+}
+\def\ps@ensareport{%
+  \let\@oddhead\@empty\let\@evenhead\@empty
+  \def\@oddfoot{\ensapied}\let\@evenfoot\@oddfoot
+}
+\let\ps@plain\ps@ensareport
+\makeatother
+\endinput

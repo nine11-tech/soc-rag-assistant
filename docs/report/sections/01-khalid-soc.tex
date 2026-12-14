@@ -1,0 +1,44 @@
+% Owner: Khalid FAQIR. Draft from repository evidence, c717c8a.
+\chapter{Problématique et exigences SOC}\label{ch:khalid-soc}
+\section{Contexte et question de recherche}
+Le triage d'une alerte demande de rapprocher une télémétrie partielle de connaissances sur les comportements adverses. Une description de technique peut être pertinente sans que le journal suffise à établir ce comportement. Le problème étudié est donc le suivant : comment produire un rapport utile et traçable, en français ou en anglais, tout en limitant les conclusions qui dépassent les preuves ?
+
+Le prototype s'adresse à un analyste de niveau 1. Son entrée est une alerte JSON ou Sysmon et sa sortie un rapport structuré. La recherche documentaire fournit des références ; l'analyste conserve la décision d'investigation et de réponse. Le périmètre couvre cinq familles de scénarios : PowerShell, accès à LSASS, tâches planifiées, services distants et altération des défenses. Il s'agit d'un périmètre de travail et non d'une preuve de couverture exhaustive des attaques\cite{khalid-cadrage}.
+
+\section{Exigences et critères d'acceptation}
+Un rapport utile distingue les valeurs présentes dans l'alerte, les hypothèses qu'elles motivent et les éléments nécessaires pour conclure. Les impacts non établis sont formulés comme possibilités. Les recommandations proposent une vérification humaine, sans isolement, blocage, suppression ou remédiation exécutée par le système.
+
+Les objectifs du projet sont un benchmark de vingt alertes, un taux d'hallucination strictement inférieur à 5\,\% mesuré par affirmation, l'existence de tous les identifiants MITRE cités dans le corpus et des faits et citations identiques en FR/EN. Ce sont des \emph{cibles}, pas des résultats atteints. Un taux calculé par alerte répond à une autre question ; une erreur sur vingt alertes représente exactement 5\,\% et ne satisfait pas une borne stricte inférieure à 5\,\%\cite{khalid-metrics}.
+
+Les journaux constituent des données non fiables. Une commande, un nom de fichier ou un utilisateur ne peut pas devenir une instruction au modèle. Le contenu doit rester représenté comme donnée. La validité structurelle et l'existence d'une référence ne garantissent ni la vérité d'une phrase ni la pertinence du mapping pour le cas étudié.
+
+\section{Normalisation et conservation des observations}
+Le modèle \texttt{NormalizedAlert} utilise Pydantic. L'heure avec fuseau et l'identifiant d'événement constituent l'identité minimale ; les observations indisponibles sont représentées par \texttt{None}. Le modèle interdit les champs supplémentaires et expose les champs manquants applicables au type d'événement. La complétude ainsi calculée concerne le schéma, pas la suffisance des preuves pour conclure à une attaque\cite{khalid-ingestion}.
+
+Le parseur traite un événement sous \texttt{Event.System} et \texttt{Event.EventData}. Les données d'événement peuvent être un dictionnaire ou une liste nom/valeur. Le résultat conserve séparément le dictionnaire source dans \texttt{source\_event\_data}. Cette conservation locale ne garantit pas que toutes les observations seront transmises à une API ultérieure.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{p{.24\linewidth}XX}
+\hline
+Source Sysmon & Champ normalisé & Sens de la transformation \\
+\hline
+\texttt{Computer} & \texttt{host} & Hôte observé, sans enrichissement implicite. \\
+\texttt{Image}, sinon \texttt{SourceImage} & \texttt{image} & Processus observé selon les champs disponibles. \\
+\texttt{CommandLine} & \texttt{command\_line} & Texte non fiable, conservé comme donnée. \\
+\texttt{TargetImage} & \texttt{target\_image} & Processus cible enregistré. \\
+\hline
+\end{tabularx}
+\caption{Exemples vérifiés dans le parseur à la révision c717c8a.}\label{tab:khalid-normalisation}
+\end{table}
+
+Le constructeur de requête de recherche sérialise des artefacts étiquetés par champ, dans un ordre déterministe. Les chaînes sont rendues sous forme de littéraux JSON pour garder leurs limites explicites ; aucune technique ni aucun verdict n'est ajouté à la requête. Il faut distinguer ce constructeur du chemin de recherche réellement activé par la configuration de l'application\cite{khalid-ingestion}.
+
+L'inventaire du runner montre une limite concrète : vingt cas sont planifiés, treize sont éligibles au chemin normalisé actuel et sept sont bloqués. Trois blocages concernent plusieurs événements et quatre une perte d'éléments essentiels. Une information présente dans l'événement source mais absente de la requête ne peut pas soutenir une conclusion du modèle. Les cas bloqués restent visibles dans le bilan de couverture\cite{khalid-inventory}.
+
+\section{Cas de démonstration et raisonnement borné}
+BM-001 est une proposition de démonstration synthétique, distincte de la sélection finale. L'événement décrit Word comme parent de PowerShell avec un argument de commande encodée. Le contenu encodé est un marqueur fictif. La requête candidate de démonstration utilise une forme Sysmon aplatie, alors que BM-001 reste bloqué dans l'inventaire du benchmark normalisé : les deux chemins ne sont pas interchangeables\cite{khalid-demo}.
+
+\textbf{Faits observés dans les données synthétiques :} processus et parent enregistrés, argument encodé et valeurs de contexte de l'événement. \textbf{Hypothèse :} la chaîne mérite une investigation ; une automatisation autorisée reste possible. \textbf{Preuves absentes :} le marqueur ne permet pas d'observer une charge décodée, une macro, une exfiltration ou un impact. Aucun appariement de règle Sigma exécutée n'est revendiqué.
+
+L'explication de démonstration doit montrer la différence entre retrouver une référence, valider son identité et démontrer un comportement. La sélection finale dépend de l'audit SOC, d'un rapport réellement obtenu sur la révision retenue et d'une relecture croisée. Les répétitions en mode simulé ne valident pas une sortie réelle du modèle\cite{khalid-demo}.

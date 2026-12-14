@@ -1,0 +1,11 @@
+% Owner: Anass LAKOUTI. Editorial scaffold, not author sign-off.
+\chapter{Connaissances et état de l'art}\label{ch:anass-kb}
+\Attente{Anass : documenter l'état de l'art avec des sources primaires, puis les choix ATT\&CK/Sigma et la provenance.}
+\section{Référentiels et rôle dans l'analyse}
+La base candidate s'appuie sur ATT\&CK Enterprise v20.0 et une sélection de règles Sigma à la révision \texttt{f083329893e4f44869bf7d283c7aa001ad86a0cd}. La version et l'identité des sources sont enregistrées dans les manifestes du dépôt\cite{anass-corpus}.
+
+Une technique décrit un comportement ; une règle fournit une logique de détection liée à une source de journaux. La récupération d'une règle ou son tag ATT\&CK n'établit pas que sa condition de détection est satisfaite. Le rapport doit donner les conditions, les champs nécessaires et les limites de chaque rapprochement.
+\section{Travail attendu}
+Présenter une comparaison documentée de la recherche lexicale, de la recherche vectorielle et de la génération augmentée par récupération. Expliquer le choix du corpus, les exclusions, les licences, les dates et le processus de mise à jour. Ajouter les références bibliographiques vérifiées dans \path{references/anass.tex} ; ne pas transformer les seuls documents internes en état de l'art final.
+
+Coordonner la synthèse des limites avec les supports release et jury de la PR \#171, sans dupliquer ces fichiers. Confirmer la portée du gel du corpus : un manifeste source présent n'est pas un gel d'évaluation signé.

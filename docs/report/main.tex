@@ -1,0 +1,49 @@
+\documentclass[a4paper,11pt,openany]{report}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,array,tabularx}
+\usepackage{ensa-a}
+\usepackage[hidelinks]{hyperref}
+\input{frontmatter/meta}
+\hypersetup{pdftitle={SOC RAG Assistant - Aide à l'analyse des alertes de sécurité},pdfauthor={Équipe SOC RAG Assistant}}
+\setcounter{tocdepth}{1}
+\setlength{\parskip}{.45em}
+% Keep template palette and cover; fit multi-level section numbers cleanly.
+\titleformat{\section}[hang]{\bfseries\Large\color{Egreen}}{}{0pt}{\colorbox{Egreen}{\color{white}\normalsize\thesection}\quad #1}
+\titlespacing*{\section}{0pt}{1.2em}{.5em}
+\titlecontents{section}[2.2em]{\addvspace{.3em}}{\contentslabel{2.2em}}{}{\titlerule*[.5em]{.}\contentspage}
+\renewcommand{\thesection}{\thechapter.\arabic{section}}
+\newcommand{\Attente}[1]{\par\medskip\noindent\textbf{Contribution à valider :} #1\par}
+\newcommand{\Liminaire}[1]{\chapter*{#1}\phantomsection\addcontentsline{toc}{chapter}{#1}}
+% Shared file: Khalid only. Owner files and references are listed in CONTRIBUTING.md.
+\begin{document}
+\pagenumbering{gobble}
+\pagedegarde{\TitreProjet}{\FiliereProjet}{\AnneeProjet}{\EquipeProjet}{\EncadrementProjet}
+\clearpage\pagenumbering{roman}
+\input{frontmatter/abstracts}
+\tableofcontents
+\clearpage
+\chapter*{Figures et tableaux}
+\makeatletter\@starttoc{lof}\medskip\@starttoc{lot}\makeatother
+\clearpage\pagenumbering{arabic}\pagestyle{ensareport}
+\input{sections/01-khalid-soc}
+\input{sections/02-anass-connaissances}
+\input{sections/03-abdelhak-rag}
+\input{sections/04-chaoui-deploiement}
+\input{sections/05-mohamed-interface}
+\input{sections/06-hamza-evaluation}
+\input{sections/07-abdelaziz-securite}
+\input{frontmatter/conclusion}
+\clearpage
+\renewcommand{\bibname}{Bibliographie de travail}
+\begin{thebibliography}{99}
+\phantomsection\addcontentsline{toc}{chapter}{Bibliographie de travail}
+\input{references/khalid}
+\input{references/anass}
+\input{references/abdelhak}
+\input{references/chaoui}
+\input{references/mohamed}
+\input{references/hamza}
+\input{references/abdelaziz}
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,24 @@
+% Owner: Hamza LAHBAL. Evidence summary prepared for validation.
+\chapter{Évaluation et reproductibilité}\label{ch:hamza-eval}
+\Attente{Hamza : valider les dénominateurs, renseigner les mesures réellement obtenues et préciser la portée de chaque campagne.}
+\section{Protocole et dénominateurs}
+L'existence de vingt fichiers d'alertes ne signifie pas que vingt sorties ont été exécutées et annotées. Le manifeste d'évaluation est encore au statut \texttt{proposed}. Le bilan doit distinguer cas planifiés, éligibles, bloqués, tentés, valides et annotés. Une abstention ne constitue pas automatiquement une réponse correcte\cite{hamza-freeze}.
+
+\begin{table}[htbp]\centering
+\begin{tabularx}{\linewidth}{lX}
+\hline
+Effectif & Portée \\
+\hline
+20 & Cas synthétiques planifiés. \\
+13 & Éligibles selon l'inventaire de transmission. \\
+7 & Bloqués : 3 multi-événements et 4 pertes de preuves essentielles. \\
+\hline
+\end{tabularx}
+\caption{Couverture préparatoire, distincte d'une campagne finale exécutée.}\label{tab:hamza-coverage}
+\end{table}
+
+Le run exploratoire \texttt{s5-real-20261213} est rapporté comme treize réponses HTTP 200 avec abstention et sept cas bloqués. Le document de préexécution attribue ce résultat au gate avant LLM, tout en précisant que les artefacts et identités d'origine n'y ont pas été vérifiés indépendamment. Ce résultat rapporté ne constitue pas une mesure finale de qualité\cite{hamza-partial}.
+\section{Tests logiciels et limites d'interprétation}
+Le retest hors ligne de la révision \texttt{1c429e2} consigne 2674 tests réussis, 12 ignorés et 6 sous-tests réussis. Les tests ignorés concernent l'index local et une source Sigma absente. Ce bilan historique concerne cette révision et des tests hors ligne ; il n'établit ni un taux d'hallucination ni la sûreté d'une inférence réelle\cite{hamza-retest}.
+
+Le taux final d'hallucination, la parité bilingue finale et la distribution de latence restent à établir sur les sorties de la campagne retenue. Fournir les formules, les règles d'annotation, les exclusions et les intervalles ou limites justifiés. Conserver la vérité terrain et les arbitrages ; ne pas substituer automatiquement des identifiants historiques à ceux du corpus candidat.

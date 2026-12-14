@@ -1,0 +1,56 @@
+# Validation du squelette académique
+
+14 décembre 2026, checkout isolé `docs/S6-11-academic-report`, base applicative `c717c8a2d90989ddd4faf1fdc36d637b8615c022`. Contrôles documentaires et tests ciblés, pas une acceptation du rapport final.
+
+## Sorties locales
+
+```text
+./docs/report/build.sh
+Physical pages: 16 / 30
+PASS: compilation, page ceiling and reference/layout log checks
+
+sh -n docs/report/build.sh
+(exit 0)
+
+git diff --check
+(exit 0)
+
+ruff check src tests scripts
+All checks passed!
+
+ruff format --check
+300 files already formatted
+
+pytest -q tests/test_normalized_alert.py tests/test_sysmon_parser.py tests/test_query_builder.py tests/test_ci_workflow.py
+56 passed in 0.44s
+
+python scripts/run_benchmark.py --check-evidence-mapping
+Evidence mapping c242751be660 matches the inputs: 20 planned, 13 eligible, 7 blocked
+(essential_evidence_not_transmissible: 4, multi_event_unsupported_by_contract: 3)
+```
+
+Ruff 0.16.8 et pytest ont été exécutés avec l'environnement existant du checkout technique, depuis le **checkout rapport**. Python local 3.13.12 ; ce n'est pas le conteneur Python 3.12.16 de référence CI. Le code applicatif et les contrats ne sont pas modifiés. Les résultats CI de cette PR seront à vérifier séparément ; le retest historique de #170 ne se substitue pas à ces contrôles.
+
+La première commande de tests désignait `tests/ingestion`, dossier inexistant : exit 4, aucun test exécuté. Une tentative suivante sur parseur/requêtes/runner/workflow a affiché 35 points puis est restée sans terminaison ; interrompue, exit 130, aucun bilan accepté. La sélection corrigée ci-dessus exclut le test runner et passe intégralement. Aucun résultat de suite complète n'est revendiqué.
+
+## Contrôle de gel : échec conservé
+
+```text
+python scripts/check_eval_manifest.py --check-freeze-readiness
+exit 1
+```
+
+Prérequis encore `pending` : actual_runtime_and_assets, benchmark_review, event_and_context_policy, execution_and_receipt, gold_policy, human_approval, repeatability, scoring_protocol. Le contrôle conclut aussi que les approbations humaines et preuves de reproductibilité exigent une vérification indépendante. Cela confirme la limite décrite dans le rapport ; aucune campagne ni inférence n'a été lancée ici.
+
+## PDF et liens
+
+- pdfTeX 1.40.29 (TeX Live 2026/Debian), latexmk 4.88 ; A4, 11pt, marges 2 cm, compilation sans shell escape.
+- 16 pages physiques : garde 1, liminaires 5, corps/conclusion/bibliographie 10. La cible finale de 28 reste un budget, pas une longueur promise.
+- Rendu Poppler : chaque page inspectée visuellement. Garde, en-têtes de chapitre, numéros, textes et tableaux lisibles ; pas de chevauchement ni de découpe constaté. Le modèle source de 8 pages a également été rendu et inspecté.
+- Aucun débordement ni référence/citation non résolue dans le journal final. L'avertissement epstopdf sur shell escape désactivé est sans effet : aucun EPS n'est utilisé. Le shell escape reste désactivé.
+- pypdf : 44 liens internes, 13 liens externes, 65 destinations nommées. Toutes les destinations internes existent ; les liens externes pointent vers les chemins vérifiés au commit c717c8a. Leur résolution HTTP individuelle n'a pas été testée.
+- Liens Markdown relatifs vérifiés dans les fichiers de coordination.
+
+## Statut de livraison
+
+Ce PDF est une **prévisualisation de travail**, non prêt à imprimer : contributions et validations des propriétaires, bibliographie primaire, orthographe de Mohamed, licences des logos/modèle, notebook RAG et clarification pédagogique, captures et vidéo restent en attente. Aucune publication de PDF final, fusion, notification d'équipe ou remise Classroom n'a eu lieu.
