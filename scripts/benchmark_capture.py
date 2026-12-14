@@ -1,35 +1,40 @@
-"""Runner-side access to the local real API's one-shot capture directories."""
+"""Runner-side access to the local real API's one-shot capture directories.
+
+Attribution is by exclusive access, not by a cryptographic request binding: the
+server trace carries no request identity. The runner therefore holds a lock in
+the API container for the whole run, sends one request at a time, refuses to arm
+while any other capture directory exists, and accepts a trace only when its own
+directory is the only one present after the request.
+"""
 
 from __future__ import annotations
 
-import os
 import re
-import stat
 import subprocess
-from pathlib import Path
+import sys
 from uuid import uuid4
 
 DOCKER = ("docker", "--host", "unix:///var/run/docker.sock")
 PROJECT = "soc-rag-assistant-real"
 REVISION_LABEL = "org.opencontainers.image.revision"
 STATUSES = ("captured", "missing", "invalid", "error")
+# Outside the soc-e2e-* namespace, so it never counts as a capture directory.
+LOCK_PATH = "/tmp/soc-benchmark-capture.lock"
+ATTRIBUTION = "exclusive_access"
 
 
-def prepare_directory(path: Path) -> None:
-    """Reserve an empty owner-only output directory for a single run."""
-    if any(parent.is_symlink() for parent in path.parents):
-        raise ValueError("capture directory must not traverse symlinks")
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    info = path.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.geteuid()
-        or info.st_mode & 0o077
-        or any(path.iterdir())
-    ):
-        raise ValueError("capture directory must be empty, owner-only and free of symlinks")
-    # Atomic reservation even if two runners checked the same empty directory.
-    (path / ".benchmark-capture").touch(mode=0o600, exist_ok=False)
+class ArmRefused(Exception):
+    """The capture could not be armed; no request may be sent for the case."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def require_supported_platform(platform: str | None = None) -> None:
+    """Capture mode relies on owner-only run directories and the Docker unix socket."""
+    if not (platform or sys.platform).startswith("linux"):
+        raise ValueError("capture mode is supported on Linux only")
 
 
 def docker(*args: str) -> str:
@@ -66,31 +71,56 @@ class LocalCapture:
             raise ValueError(f"expected one running real {service} container")
         return ids[0]
 
+    def lock(self, owner: str) -> None:
+        """Take the run-wide lock atomically (noclobber is O_CREAT|O_EXCL); fail if held."""
+        script = 'set -C; umask 077; printf "%s" "$2" > "$1"'
+        try:
+            docker("exec", self.api, "sh", "-c", script, "sh", LOCK_PATH, owner)
+        except subprocess.CalledProcessError:
+            raise ValueError("another capture run holds the lock in the API container") from None
+
+    def unlock(self, owner: str) -> bool:
+        """Remove the lock only if it is still ours; False if it was not."""
+        script = 'if [ "$(cat "$1" 2>/dev/null)" = "$2" ]; then rm -f "$1"; echo released; fi'
+        return docker("exec", self.api, "sh", "-c", script, "sh", LOCK_PATH, owner).strip() == (
+            "released"
+        )
+
     def arm(self, case_id: str) -> str:
         key = uuid4().hex
-        docker(
+        result = docker(
             "exec",
             self.api,
             "sh",
             "-c",
-            'umask 077; mkdir "$1" && printf "%s" "$2" > "$1/armed"',
+            """
+            for other in /tmp/soc-e2e-*; do
+                [ -e "$other" ] && { echo stale_capture_present; exit 0; }
+            done
+            umask 077; mkdir "$1" && printf "%s" "$2" > "$1/armed" && echo armed
+            """,
             "sh",
             f"/tmp/soc-e2e-{key}",
             case_id,
         )
+        if result.strip() != "armed":
+            raise ArmRefused(result.strip() or "capture_arm_failed")
         return key
 
     def claim(self, key: str, case_id: str) -> tuple[str, str]:
         # The API claims by renaming armed to claimed and publishes trace.json atomically.
-        # Consume the marker when reading so a second read is detectable.
+        # Our directory must be the only capture directory present.
         result = docker(
             "exec",
             self.api,
             "sh",
             "-ec",
             """
+            count=0
+            for other in /tmp/soc-e2e-*; do [ -e "$other" ] && count=$((count + 1)); done
             cd "$1"
-            if [ -e consumed ]; then echo duplicate_claim
+            if [ "$count" -ne 1 ]; then echo unexpected_trace_count
+            elif [ -e consumed ]; then echo duplicate_claim
             elif { [ -e trace.json ] && [ ! -f claimed ]; } ||
                  { [ -e claimed ] && [ -e armed ]; }; then
                 echo inconsistent_claim
@@ -108,3 +138,7 @@ class LocalCapture:
         )
         kind, _, raw = result.partition("\n")
         return kind, raw
+
+    def release(self, key: str) -> None:
+        """Remove the case directory so the next case starts with none present."""
+        docker("exec", self.api, "rm", "-rf", "--", f"/tmp/soc-e2e-{key}")

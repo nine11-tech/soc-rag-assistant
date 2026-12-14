@@ -70,7 +70,9 @@ Evaluated runs (not yet possible):
   An endpoint run is a development run. The evaluated campaign waits for the
   S5-01 freeze (#134) and the model/settings approvals (#64). The runtime
   identity and fingerprint checks for an evaluated campaign remain deferred.
-  Development endpoint runs can opt in to per-case capture with --capture-dir.
+  Development endpoint runs can opt in to per-case capture with
+  --capture-retrieval (Linux only; records under <run_dir>/retrieval/, covered
+  by SHA256SUMS and --export-run).
 
 Output storage (operator responsibility):
   The runner does not guarantee where outputs go or who can read them. The
@@ -97,6 +99,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import contextlib
 import csv
 import hashlib
 import io
@@ -126,8 +129,13 @@ from ingestion.models import NormalizedAlert
 from ingestion.sysmon import SysmonParseError, parse_sysmon_event
 from observability.e2e_capture import HEADER as CAPTURE_HEADER
 from observability.retrieval_eval import latency_summary
+from scripts.benchmark_capture import ATTRIBUTION as CAPTURE_ATTRIBUTION
 from scripts.benchmark_capture import STATUSES as CAPTURE_STATUSES
-from scripts.benchmark_capture import LocalCapture, prepare_directory
+from scripts.benchmark_capture import (
+    ArmRefused,
+    LocalCapture,
+    require_supported_platform,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE_REF = "85f081ba8e5312ad15a48e24eded7a6c115d2ec0"
@@ -143,7 +151,20 @@ STATUSES = (
     "empty_output",
     "http_error",
     "blocked",
+    # Capture could not be armed: the adapter was never entered for the case.
+    "arming_failed",
 )
+# Per-case position in the run; only adapter_attempted counts as attempted.
+CASE_STATES = ("blocked", "arming_failed", "adapter_attempted")
+# What the HTTP client observed for an attempted case (never a server-side outcome).
+HTTP_STATES = (
+    "http_response",
+    "http_timeout",
+    "http_connection_error",
+    "http_no_response",
+    "http_not_started",
+)
+RETRIEVAL_DIR = "retrieval"
 # Team decision for S5-09: the request contract has one alert object per request,
 # so a case with several events is recorded as blocked and never sent.
 MULTI_EVENT_REASON = "multi_event_unsupported_by_contract"
@@ -605,8 +626,13 @@ def _record(
         client_request_started, dispatch = attempt.client_request_started, attempt.dispatch()
     else:
         client_request_started, dispatch = False, "not_started"
+    case_state = status if status in ("blocked", "arming_failed") else "adapter_attempted"
     return {
         "case_id": case.case_id,
+        "case_state": case_state,
+        "http_state": (
+            _http_state(envelope, dispatch, status) if case_state == "adapter_attempted" else None
+        ),
         "attempt_id": f"{case.case_id}-1",
         "started_at_utc": started_at,
         "finished_at_utc": finished_at,
@@ -639,6 +665,19 @@ def _record(
         "response_complete": envelope is not None and envelope.complete,
         "adapter_elapsed_ms": envelope.elapsed_ms if envelope is not None else None,
     }
+
+
+def _http_state(envelope: ResponseEnvelope | None, dispatch: str, status: str) -> str:
+    """Client-observed HTTP state of an attempted case (see HTTP_STATES)."""
+    if envelope is not None and envelope.status_code is not None:
+        return "http_response"
+    if dispatch == "connect_failed":
+        return "http_connection_error"
+    if status == "timeout":
+        return "http_timeout"
+    if dispatch == "no_response_headers":
+        return "http_no_response"
+    return "http_not_started"
 
 
 def _blocked_record(case: BenchmarkCase, reason: str) -> ExecutionRecord:
@@ -771,6 +810,8 @@ CASE_META_KEYS = (
     "retrieved_references",
     "retrieved_references_reason",
     "retrieval_capture",
+    "case_state",
+    "http_state",
 )
 
 
@@ -837,6 +878,36 @@ def verify_receipt(run_dir: Path) -> list[str]:
     for name in sorted(set(present) & set(listed)):
         if _file_sha256(run_dir / name) != listed[name]:
             problems.append(f"{name} does not match its digest")
+    return problems + _capture_problems(run_dir, present)
+
+
+def _capture_problems(run_dir: Path, present: Sequence[str]) -> list[str]:
+    """The retrieval/ tree must match, byte for byte, the capture files in metrics.json."""
+    in_tree = {name for name in present if name.startswith(f"{RETRIEVAL_DIR}/")}
+    try:
+        metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ["capture files present without a readable metrics.json"] if in_tree else []
+    files = metrics.get("retrieval_capture_files") if isinstance(metrics, dict) else None
+    if files is None:
+        return ["capture files are not listed in metrics.json"] if in_tree else []
+    if not isinstance(files, dict):
+        return ["metrics.json has invalid retrieval_capture_files"]
+    problems = []
+    bound: set[str] = set()
+    for entry in files.values():
+        name = entry.get("path") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not name.startswith(f"{RETRIEVAL_DIR}/"):
+            problems.append("metrics.json has an invalid capture file entry")
+            continue
+        bound.add(name)
+        if name not in in_tree:
+            problems.append(f"capture file {name} is missing")
+        elif _file_sha256(run_dir / name) != entry.get("sha256"):
+            problems.append(f"capture file {name} does not match metrics.json")
+    problems += [
+        f"capture file {name} is not bound in metrics.json" for name in sorted(in_tree - bound)
+    ]
     return problems
 
 
@@ -992,6 +1063,10 @@ def _read_capture(capture: LocalCapture, key: str, case_id: str) -> dict[str, An
         return {"capture_status": "invalid", "reason": "invalid_trace_encoding"}
     except (OSError, subprocess.SubprocessError):
         return {"capture_status": "error", "reason": "capture_read_failed"}
+    finally:
+        # A directory left behind makes the next arming refuse (stale_capture_present).
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            capture.release(key)
     if kind == "trace_missing":
         return {"capture_status": "missing", "reason": kind}
     if kind != "trace":
@@ -1004,28 +1079,93 @@ def _read_capture(capture: LocalCapture, key: str, case_id: str) -> dict[str, An
 
 
 def _persist_capture(
-    directory: Path,
+    run_dir: Path,
     capture: LocalCapture,
     case_id: str,
-    run_id: str,
     provenance: dict[str, str | bool],
     outcome: dict[str, Any],
-) -> None:
-    case_dir = directory / case_id
-    case_dir.mkdir(mode=0o700)
+) -> dict[str, str]:
+    """Write <run_dir>/retrieval/<case_id>/retrieval.json; return its path and digest.
+
+    Unavailable lists are null; [] only means a captured trace with no entries.
+    """
+    case_dir = run_dir / RETRIEVAL_DIR / case_id
+    case_dir.mkdir(mode=0o700, parents=True)
+    path = case_dir / "retrieval.json"
     _write_json(
-        case_dir / "retrieval.json",
+        path,
         {
             "case_id": case_id,
-            "run_id": run_id,
+            "run_id": run_dir.name,
             "deployed_commit": capture.deployed_commit,
             "runner_commit": provenance["runner_code_revision"],
+            "attribution": CAPTURE_ATTRIBUTION,
             "gate": None,
-            "references": [],
-            "selected_reference_ids": [],
+            "references": None,
+            "selected_reference_ids": None,
             **outcome,
         },
     )
+    return {"path": path.relative_to(run_dir).as_posix(), "sha256": _file_sha256(path)}
+
+
+def _capture_case(
+    case: BenchmarkCase,
+    adapter: ExecutionAdapter,
+    capture: LocalCapture,
+    *,
+    run_dir: Path,
+    timeout_s: float,
+    provenance: dict[str, str | bool],
+    entered_case_ids: list[str],
+    capture_outcomes: dict[str, str],
+    capture_files: dict[str, dict[str, str]],
+) -> tuple[ExecutionRecord, ResponseEnvelope | None]:
+    """Arm, send once, then read the trace. An arming failure never enters the adapter."""
+    try:
+        key = capture.arm(case.case_id)
+    except (ArmRefused, OSError, subprocess.SubprocessError, UnicodeError) as exc:
+        reason = exc.reason if isinstance(exc, ArmRefused) else "capture_arm_failed"
+        now = _utc_timestamp()
+        record = _record(
+            case,
+            started_at=now,
+            finished_at=now,
+            duration_ms=0.0,
+            status="arming_failed",
+            error={"code": "arming_failed", "reason": reason},
+            citations=None,
+            envelope=None,
+        )
+        outcome: dict[str, Any] = {"capture_status": "arming_failed", "reason": reason}
+        capture_files[case.case_id] = _persist_capture(
+            run_dir, capture, case.case_id, provenance, outcome
+        )
+        capture_outcomes[case.case_id] = "arming_failed"
+        record["retrieval_capture"] = "arming_failed"
+        record["retrieved_references"] = None
+        record["retrieved_references_reason"] = reason
+        return record, None
+    outcome = {"capture_status": "error", "reason": "capture_read_failed"}
+    try:
+        record, envelope = _execute(
+            case,
+            adapter,
+            timeout_s=timeout_s,
+            on_adapter_entry=entered_case_ids.append,
+            capture_key=key,
+        )
+    finally:
+        # Also after an interruption: the trace of a request already sent is kept.
+        outcome = _read_capture(capture, key, case.case_id)
+        capture_files[case.case_id] = _persist_capture(
+            run_dir, capture, case.case_id, provenance, outcome
+        )
+        capture_outcomes[case.case_id] = outcome["capture_status"]
+    record["retrieval_capture"] = outcome["capture_status"]
+    record["retrieved_references"] = outcome.get("references")
+    record["retrieved_references_reason"] = outcome["reason"]
+    return record, envelope
 
 
 def run_benchmark(
@@ -1038,7 +1178,7 @@ def run_benchmark(
     inputs_are_synthetic: bool,
     case_artifacts: bool = False,
     evidence_mapping: EvidenceMapping | None = None,
-    capture_dir: Path | None = None,
+    capture_retrieval: bool = False,
 ) -> RunSummary:
     """Create a development run and sync one journal record per case outcome.
 
@@ -1068,17 +1208,60 @@ def run_benchmark(
     # Read before creating output so this run cannot affect its own provenance.
     provenance = runner_provenance(ROOT)
     capture = None
-    if capture_dir is not None:
+    if capture_retrieval:
         if not isinstance(adapter, HttpAdapter):
-            raise BenchmarkError("--capture-dir requires loopback endpoint mode")
-        capture_path, run_path = capture_dir.resolve(), run_dir.resolve()
-        if capture_path.is_relative_to(run_path) or run_path.is_relative_to(capture_path):
-            raise BenchmarkError("capture and run directories must be separate")
+            raise BenchmarkError("--capture-retrieval requires loopback endpoint mode")
         try:
-            prepare_directory(capture_dir)
+            # Refuse rather than skip a check the platform cannot perform.
+            require_supported_platform()
             capture = LocalCapture(adapter.origin)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             raise BenchmarkError(f"capture setup failed: {exc}") from None
+    if run_dir.exists():
+        raise BenchmarkError("run directory already exists")
+    lock_owner = f"{run_dir.name} {os.getpid()}"
+    if capture is not None:
+        # Exclusive access: one capture run at a time against this API container.
+        try:
+            capture.lock(lock_owner)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise BenchmarkError(f"capture setup failed: {exc}") from None
+    try:
+        return _run(
+            benchmark,
+            adapter,
+            run_dir=run_dir,
+            timeout_s=timeout_s,
+            adapter_name=adapter_name,
+            case_artifacts=case_artifacts,
+            plans=plans,
+            mapping=mapping,
+            provenance=provenance,
+            capture=capture,
+        )
+    finally:
+        if capture is not None:
+            try:
+                released = capture.unlock(lock_owner)
+            except (OSError, subprocess.SubprocessError):
+                released = False
+            if not released:
+                print("warning: the capture lock was not released by this run", file=sys.stderr)
+
+
+def _run(
+    benchmark: Benchmark,
+    adapter: ExecutionAdapter,
+    *,
+    run_dir: Path,
+    timeout_s: float,
+    adapter_name: str,
+    case_artifacts: bool,
+    plans: dict[str, PlannedRequest] | None,
+    mapping: EvidenceMapping | None,
+    provenance: dict[str, str | bool],
+    capture: LocalCapture | None,
+) -> RunSummary:
     run_dir.parent.mkdir(parents=True, exist_ok=True)
     try:
         # Owner-only on POSIX: the run keeps raw responses verbatim.
@@ -1135,7 +1318,9 @@ def run_benchmark(
         }
     if capture is not None:
         manifest["deployed_commit"] = capture.deployed_commit
+        manifest["retrieval_capture_attribution"] = CAPTURE_ATTRIBUTION
     capture_outcomes: dict[str, str] = {}
+    capture_files: dict[str, dict[str, str]] = {}
     journal_path = run_dir / "executions.jsonl"
     records = []
     active_case_id = None
@@ -1151,47 +1336,18 @@ def run_benchmark(
                 envelope = None
                 if plan is not None and plan.blocked_reason is not None:
                     record = _blocked_record(case, plan.blocked_reason)
-                elif capture is not None and capture_dir is not None:
-                    outcome = {"capture_status": "error", "reason": "capture_arm_failed"}
-                    key = None
-                    try:
-                        try:
-                            key = capture.arm(case.case_id)
-                        except (OSError, subprocess.SubprocessError, UnicodeError):
-                            now = _utc_timestamp()
-                            record = _record(
-                                case,
-                                started_at=now,
-                                finished_at=now,
-                                duration_ms=0.0,
-                                status="execution_error",
-                                error={"code": "capture_arm_failed"},
-                                citations=None,
-                                envelope=None,
-                            )
-                        else:
-                            record, envelope = _execute(
-                                case,
-                                adapter,
-                                timeout_s=timeout_s,
-                                on_adapter_entry=entered_case_ids.append,
-                                capture_key=key,
-                            )
-                    finally:
-                        if key is not None:
-                            outcome = _read_capture(capture, key, case.case_id)
-                        _persist_capture(
-                            capture_dir,
-                            capture,
-                            case.case_id,
-                            run_dir.name,
-                            provenance,
-                            outcome,
-                        )
-                        capture_outcomes[case.case_id] = outcome["capture_status"]
-                    record["retrieval_capture"] = outcome["capture_status"]
-                    record["retrieved_references"] = outcome.get("references")
-                    record["retrieved_references_reason"] = outcome["reason"]
+                elif capture is not None:
+                    record, envelope = _capture_case(
+                        case,
+                        adapter,
+                        capture,
+                        run_dir=run_dir,
+                        timeout_s=timeout_s,
+                        provenance=provenance,
+                        entered_case_ids=entered_case_ids,
+                        capture_outcomes=capture_outcomes,
+                        capture_files=capture_files,
+                    )
                 else:
                     record, envelope = _execute(
                         case,
@@ -1236,7 +1392,14 @@ def run_benchmark(
         interrupted_attempt,
         interrupted,
     )
-    adapter_records = [record for record in records if record["status"] != "blocked"]
+    # Adapter entries only: blocked cases and arming failures never reached it.
+    adapter_records = [record for record in records if record["case_state"] == "adapter_attempted"]
+    not_reached = [
+        case_id for case_id in unattempted if plans is None or plans[case_id].blocked_reason is None
+    ]
+    blocked_ids = sorted(
+        plan.case_id for plan in (plans or {}).values() if plan.blocked_reason is not None
+    )
     complete = len(records) == len(planned)
     summary = {
         "run_id": run_dir.name,
@@ -1271,16 +1434,42 @@ def run_benchmark(
             if capture is None
             else {**QUALITY_REASONS, "retrieval_recall": "retrieval_recall_scoring_deferred"}
         ),
+        # Every planned case is in exactly one of these; they add up to planned_cases.
+        "case_states": {
+            **{state: sum(r["case_state"] == state for r in records) for state in CASE_STATES},
+            # Includes blocked cases not yet recorded when a run is interrupted.
+            "blocked": len(
+                set(blocked_ids) | {r["case_id"] for r in records if r["case_state"] == "blocked"}
+            ),
+            "adapter_attempted": len(adapter_records) + int(attempted_case is not None),
+            "not_reached_interrupted": len(not_reached),
+        },
+        # Client-observed only; the interrupted case counts once its adapter was entered.
+        "http_states": {
+            **{state: sum(r["http_state"] == state for r in records) for state in HTTP_STATES},
+            # Interrupted while the adapter ran: no complete response was recorded.
+            "http_interrupted": int(attempted_case is not None),
+        },
+        "not_attempted_case_ids": {
+            "blocked": blocked_ids,
+            "arming_failed": [r["case_id"] for r in records if r["case_state"] == "arming_failed"],
+            "not_reached_interrupted": not_reached,
+        },
         "retrieval_capture_counts": {
             **{
                 status: list(capture_outcomes.values()).count(status) for status in CAPTURE_STATUSES
             },
+            "arming_failed": list(capture_outcomes.values()).count("arming_failed"),
             "not_enabled": sum(record["retrieval_capture"] == "not_enabled" for record in records),
-            "not_attempted": counters["blocked_total"],
+            "not_attempted": len(blocked_ids) + (len(not_reached) if capture is not None else 0),
         },
-        "retrieval_capture_not_attempted_case_ids": [
-            plan.case_id for plan in (plans or {}).values() if plan.blocked_reason is not None
-        ],
+        "retrieval_capture_not_attempted_case_ids": {
+            "blocked": blocked_ids,
+            "not_reached_interrupted": not_reached if capture is not None else [],
+        },
+        "retrieval_capture_attribution": CAPTURE_ATTRIBUTION if capture is not None else None,
+        # Path and SHA-256 of every capture record; checked by verify_receipt.
+        "retrieval_capture_files": capture_files if capture is not None else None,
     }
     _write_json(run_dir / "metrics.json", summary)
     write_receipt(run_dir)
@@ -1774,7 +1963,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "the API at URL. Not an evaluated run: that waits for the #134 freeze and #64 approvals",
     )
     parser.add_argument(
-        "--capture-dir", type=Path, help="private retrieval output for endpoint mode"
+        "--capture-retrieval",
+        action="store_true",
+        help="endpoint mode, Linux only: record each case's retrieval trace under "
+        "<run_dir>/retrieval/ (needs exclusive use of the local real API)",
     )
     parser.add_argument("--run-id", help="override the generated development run ID")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "artifacts" / "evaluation")
@@ -1789,8 +1981,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         _validate_timeout(args.timeout)
-        if args.capture_dir is not None and args.endpoint is None:
-            raise BenchmarkError("--capture-dir requires loopback endpoint mode")
+        if args.capture_retrieval and args.endpoint is None:
+            raise BenchmarkError("--capture-retrieval requires loopback endpoint mode")
         run_mode = args.fixture is not None or args.endpoint is not None
         if args.run_id is not None and (
             not run_mode or not re.fullmatch(RUN_ID_PATTERN, args.run_id)
@@ -1847,7 +2039,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             adapter_name="http_endpoint" if endpoint_run else "offline_fixture",
             inputs_are_synthetic=args.inputs_are_synthetic,
             case_artifacts=endpoint_run,
-            capture_dir=args.capture_dir,
+            capture_retrieval=args.capture_retrieval,
         )
         counters = summary["counters"]
         print(

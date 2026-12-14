@@ -33,10 +33,10 @@ Uniquement des scripts reproductibles, documentés et revus, lancés depuis la r
 
 ### Per-case benchmark retrieval capture
 
-Add `--capture-dir PATH` to an authorized loopback endpoint run to collect the
-API's one-shot retrieval traces. Use a new or empty owner-only local directory
-separate from the run directory. Symlinks and directories accessible to other
-users are refused. The runner reserves the directory for one run.
+Add `--capture-retrieval` to an authorized loopback endpoint run to collect the
+API's one-shot retrieval traces. Capture mode is supported on Linux only; on
+other platforms the runner refuses it rather than skip its checks. The offline
+tests drive capture through a fake and patch only that platform guard.
 
 Capture uses the local Docker socket and the existing `soc-rag-assistant-real`
 API and ingress containers. The endpoint must match the ingress HTTP port
@@ -44,24 +44,45 @@ publication, and the API image must declare its deployed Git commit in
 `org.opencontainers.image.revision`. Enable the existing real API capture hook
 before the authorized run. The runner arms a fresh key in the API container's
 private `/tmp/soc-e2e-<key>` directory for each eligible case and sends it with
-`X-SOC-E2E-Capture`. It reads the completed trace from that same directory once
-and never retries the analysis request. An arming failure records an error
-before dispatch. The operator should stop the authorized stack when finished,
-which clears the container's temporary traces.
+`X-SOC-E2E-Capture`. It reads the completed trace from that same directory once,
+removes the directory, and never retries the analysis request. The operator
+should stop the authorized stack when finished.
 
-Each attempted case gets `PATH/<case_id>/retrieval.json` with `case_id`,
-`run_id`, `deployed_commit`, `runner_commit`, `capture_status`, and `reason`.
-A captured record includes `gate` (`sufficient` and the bilingual `reason` when
-present), ranked `references` (`rank`, `id`, `score`, `type`), and
+Attribution is by exclusive access, not by a cryptographic request binding: the
+server trace carries no request identity. A capture run needs exclusive use of
+the loopback endpoint and of the container's capture area: one runner, one
+request at a time, no other client. The runner enforces what it can. It holds an
+atomic lock (`/tmp/soc-benchmark-capture.lock` in the API container, holding the
+run ID and process ID) for the whole run and refuses to start while it exists;
+the lock is removed on normal exit and on interruption. It refuses to arm a case
+while any other `soc-e2e-*` directory is present (`stale_capture_present`), and
+after the request it accepts a trace only if its own directory is the only one
+(`unexpected_trace_count` otherwise). Each record says
+`attribution: "exclusive_access"`.
+
+Each case that reaches arming gets `<run_dir>/retrieval/<case_id>/retrieval.json`
+with `case_id`, `run_id`, `deployed_commit`, `runner_commit`, `attribution`,
+`capture_status` (`captured`, `missing`, `invalid`, `error` or `arming_failed`)
+and `reason`. A captured record includes `gate` (`sufficient` and the bilingual
+`reason` when present), ranked `references` (`rank`, `id`, `score`, `type`), and
 `selected_reference_ids`. Insufficient-evidence decisions count as captured.
-Missing, invalid, and error records include a reason, a null gate, and empty
-reference lists. The server trace has no benchmark case field, so the runner
-binds it to the case using the fresh key and the case ID in the claim marker.
-A repeated read or inconsistent claim state is invalid.
+When the capture is unavailable, `gate`, `references` and
+`selected_reference_ids` are `null`; `[]` means a captured trace with no entries.
+A repeated read, a wrong case marker or an inconsistent claim state is invalid.
 
-`metrics.json` reports all capture counts and lists the blocked cases as
-`not_attempted`. Without the flag, eligible outcomes have
+The capture files are inside the run directory, so `SHA256SUMS` covers their
+exact bytes and `--export-run` copies them. `metrics.json` also lists each one
+(`retrieval_capture_files`: relative path and SHA-256), and verification and
+export fail if a capture file is missing, extra or changed.
+
+An arming failure is recorded with status `arming_failed`: the HTTP adapter is
+never entered and the case is not counted in `attempted_cases`. `metrics.json`
+separates `case_states` (`blocked`, `arming_failed`, `adapter_attempted`,
+`not_reached_interrupted`; they add up to the planned cases), client-observed
+`http_states` for attempted cases (`http_response`, `http_timeout`,
+`http_connection_error`, `http_no_response`, `http_not_started`,
+`http_interrupted`), and `not_attempted_case_ids` by reason. After an
+interruption every eligible case not reached is listed as
+`not_reached_interrupted`. Without the flag, eligible outcomes have
 `retrieval_capture: "not_enabled"` and retain the existing retrieval fields.
-Capture files stay in the separate capture directory and are outside the
-benchmark run's receipt and export. Capture is available for development runs
-and does not score retrieval recall.
+Capture is available for development runs and does not score retrieval recall.

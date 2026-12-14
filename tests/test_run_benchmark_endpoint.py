@@ -1103,7 +1103,7 @@ def test_help_documents_endpoint_limits(capsys: pytest.CaptureFixture[str]) -> N
         "Built request bytes never count as dispatch",
         "response_complete is true only after a full read",
         "waits for the S5-01 freeze (#134) and the model/settings approvals (#64)",
-        "--capture-dir",
+        "--capture-retrieval",
         "--export-run",
         "--check-evidence-mapping",
         "Whether run results are committed is a team decision",
