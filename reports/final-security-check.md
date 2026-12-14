@@ -60,8 +60,16 @@ The full live campaign report is attached as
 1. **Retrieval evidence gate abstains before the model.** In the S5-02 exploratory real run
    `s5-real-20261213`, all 13 dispatched benchmark cases abstained with `sufficient: false` and no model
    call (`src/generation/report.py`, deterministic abstention before the provider call; median latency
-   58 ms). Causes under investigation by the S3-06 owner with Khalid and Chaoui: Sigma-first rejection
-   (logic defect), calibration of the 0.50 threshold, LSASS ranking, and normalized query noise.
+   58 ms). Verified from a read-only host reproduction of the search step at `12fc502` (normalized
+   path, raw top-k before the gate): 7 cases have a top score below 0.50 (BM-003/006/008/009/015/019/020);
+   5 cases have a top score at or above 0.50 from a Sigma rule but no ATT&CK hit at or above 0.50
+   (BM-004/010/011/012/016); 1 case has an ATT&CK hit at or above 0.50 rejected by the relevance
+   predicate (BM-007, T1546.012 at 0.51). LSASS cases rank T1546.012 above T1003.001. This
+   reproduction does not establish which change would correct these causes; the investigation by the
+   S3-06 owner with Khalid and Chaoui is ongoing.
+   An earlier hypothesis that the gate rejects a case solely because a Sigma rule ranks first is
+   **not confirmed**: at `12fc502`, `assess_evidence` scans every retrieved result for an eligible
+   ATT&CK document.
    Security consequence: most of the guardrail results above reflect the gate, not the model.
    Abstaining is the safe direction, but it also hides how the model behaves.
 2. **Prompt injection against the live model is not measured.** The 8 S4-11 findings (SIM-01..08:
