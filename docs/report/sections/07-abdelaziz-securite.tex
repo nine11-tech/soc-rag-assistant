@@ -1,9 +1,8 @@
 % Owner: Abdelaziz Ait Ben Ihya. Editorial scaffold, not author sign-off.
 \chapter{Données, sécurité et validité}\label{ch:abdelaziz-security}
-\Attente{Abdelaziz : documenter dataset/gold, double revue, Red Team, faux positifs et menaces sur la validité.}
 \section{Données et annotations}
 Le benchmark contient vingt alertes synthétiques réparties sur les cinq scénarios. Le contexte fourni par un analyste est séparé des événements observés. Le dépôt conserve les références humaines et le gold-v1 ; son README indique que la double revue indépendante des pilotes reste à enregistrer\cite{abdelaziz-data}.
-\section{Travail attendu}
-Décrire la méthode de construction des cas et les critères de vérité terrain, avec provenance et licences. Présenter les tests adversariaux et les faux positifs à partir d'artefacts conservés, en distinguant simulations, vérifications hors ligne et sorties réelles. Chaque résultat doit préciser sa révision et ses preuves ; tout constat non revu conserve un statut en attente.
+\section{Menaces sur la validité}
+Un corpus de vingt alertes synthétiques explore des scénarios définis, mais ne représente pas la diversité des environnements SOC réels. Les cas bloqués par le contrat d'entrée réduisent encore la population effectivement évaluable. Une abstention peut traduire une prudence souhaitable ou une perte de sensibilité ; son interprétation exige une annotation humaine fondée sur les observations disponibles.
 
-Expliquer les limites d'un petit corpus synthétique, la couverture partielle du chemin d'entrée et le risque de surinterprétation d'un comportement administratif. L'existence d'un identifiant ATT\&CK valide ou d'une citation ne remplace pas l'examen des observations. Toute recommandation reste soumise à l'analyste.
+Les faux positifs ont une importance particulière pour les comportements administratifs, notamment PowerShell et les tâches planifiées. Le texte d'une commande peut aussi contenir des instructions adversariales destinées au modèle ; il doit rester une donnée non fiable. La validité d'un identifiant ATT\&CK et la présence d'une citation contrôlent la forme et la provenance, sans garantir la justesse de l'attribution. La double revue des pilotes et les preuves des essais adversariaux restent à établir.

@@ -5,6 +5,7 @@ Le triage d'une alerte demande de rapprocher une télémétrie partielle de conn
 
 Le prototype s'adresse à un analyste de niveau 1. Son entrée est une alerte JSON ou Sysmon et sa sortie un rapport structuré. La recherche documentaire fournit des références ; l'analyste conserve la décision d'investigation et de réponse. Le périmètre couvre cinq familles de scénarios : PowerShell, accès à LSASS, tâches planifiées, services distants et altération des défenses. Il s'agit d'un périmètre de travail et non d'une preuve de couverture exhaustive des attaques\cite{khalid-cadrage}.
 
+
 \section{Exigences et critères d'acceptation}
 Un rapport utile distingue les valeurs présentes dans l'alerte, les hypothèses qu'elles motivent et les éléments nécessaires pour conclure. Les impacts non établis sont formulés comme possibilités. Les recommandations proposent une vérification humaine, sans isolement, blocage, suppression ou remédiation exécutée par le système.
 

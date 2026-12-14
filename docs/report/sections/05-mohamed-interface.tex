@@ -1,9 +1,8 @@
 % Owner proposed: Mohamed ABHRY (spelling in supplied sprint plan; confirmation pending).
 \chapter{Interface et parcours analyste}\label{ch:mohamed-ui}
-\Attente{Mohamed : confirmer le nom sur la garde, décrire l'interface FR/EN, le parcours, les captures et le tutoriel vidéo.}
 \section{Parcours à présenter}
 Le runbook propose un parcours avec saisie, chargement d'alerte, consultation du rapport, suivi et erreurs contrôlées. Les répétitions documentées sont en mode simulé et ne démontrent pas la qualité du RAG réel. Les captures finales doivent indiquer la révision, la date, le mode, les versions et les données synthétiques utilisées\cite{mohamed-demo}.
-\section{Livrables attendus}
-Fournir une ou deux captures lisibles, une explication des faits, hypothèses et sources affichés, et un exemple contrôlé d'entrée invalide. Comparer les faits et citations FR/EN. Décrire le périmètre réel du suivi conversationnel ; ne pas présenter un suivi déterministe comme une nouvelle analyse libre du modèle.
-
-Préparer un tutoriel vidéo montrant le lancement, l'analyse, les limites et le repli hors ligne. Indiquer clairement toute sortie simulée. Un scénario commenté sans capture de l'application ne remplace pas la vidéo demandée ; le lien final et sa lisibilité restent à vérifier.
+La figure~\ref{fig:analyst-workflow} résume le parcours de revue. Les faits, hypothèses, limites et sources doivent rester visibles dans le rapport ; le suivi conversationnel explique ce rapport existant. Les recommandations demeurent des propositions à soumettre au jugement de l'analyste.
+\DiagramWorkflow
+\section{Lisibilité et contrôle humain}
+L'interface doit permettre de remonter d'une technique proposée à la source citée et aux champs effectivement observés. Le suivi conversationnel peut expliquer les sections du rapport existant, mais il n'ajoute pas une nouvelle preuve. La présentation bilingue appelle une comparaison de contenu : les faits et les références doivent rester les mêmes dans les deux langues, même si la formulation change. Les captures finales et le tutoriel vidéo devront être rattachés au mode et à la révision utilisés ; ils ne sont pas encore des résultats de cette étude.

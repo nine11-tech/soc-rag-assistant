@@ -14,8 +14,8 @@
 \titlespacing*{\section}{0pt}{1.2em}{.5em}
 \titlecontents{section}[2.2em]{\addvspace{.3em}}{\contentslabel{2.2em}}{}{\titlerule*[.5em]{.}\contentspage}
 \renewcommand{\thesection}{\thechapter.\arabic{section}}
-\newcommand{\Attente}[1]{\par\medskip\noindent\textbf{Contribution à valider :} #1\par}
 \newcommand{\Liminaire}[1]{\chapter*{#1}\phantomsection\addcontentsline{toc}{chapter}{#1}}
+\input{figures/anass/diagrammes}
 % Shared file: Khalid only. Owner files and references are listed in CONTRIBUTING.md.
 \begin{document}
 \pagenumbering{gobble}
@@ -27,6 +27,7 @@
 \chapter*{Figures et tableaux}
 \makeatletter\@starttoc{lof}\medskip\@starttoc{lot}\makeatother
 \clearpage\pagenumbering{arabic}\pagestyle{ensareport}
+\input{frontmatter/introduction}
 \input{sections/01-khalid-soc}
 \input{sections/02-anass-connaissances}
 \input{sections/03-abdelhak-rag}
@@ -34,7 +35,6 @@
 \input{sections/05-mohamed-interface}
 \input{sections/06-hamza-evaluation}
 \input{sections/07-abdelaziz-securite}
-\input{sections/08-atlas-visuel}
 \input{frontmatter/conclusion}
 \clearpage
 \renewcommand{\bibname}{Bibliographie de travail}

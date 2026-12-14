@@ -1,10 +1,4 @@
-% Synthèse visuelle préparée par Anass ; à relire avec les propriétaires des chapitres.
-\chapter{Atlas visuel du système}\label{ch:atlas}
-\noindent Ces schémas sont des synthèses éditoriales à valider par les
-responsables des chapitres. Ils relient les chemins documentés dans les chapitres
-\ref{ch:khalid-soc} à \ref{ch:abdelaziz-security}. Ils distinguent l'architecture,
-les contrôles et les résultats observés. Les flèches décrivent un flux de
-données ou une décision, jamais une action SOC automatique.
+% Schémas éditoriaux ; chaque figure est appelée dans son chapitre.
 
 \tikzset{
   atlasbox/.style={draw=Egreen,fill=Egreen!6,rounded corners=3pt,
@@ -17,12 +11,8 @@ données ou une décision, jamais une action SOC automatique.
   atlasnote/.style={font=\footnotesize,align=center,text=Egreen}
 }
 
-\section{Du journal au rapport d'incident}
-\noindent Le chemin réel combine une recherche locale et une génération
-conditionnelle. Un résultat de recherche est une référence candidate ; le
-rapport ne peut citer que les références conservées par le filtre de preuves.
-
-\begin{figure}[!htbp]\centering
+\newcommand{\DiagramArchitecture}{%
+\begin{figure}[htbp]\centering
 \begin{tikzpicture}
   \node[atlasbox,text width=3.45cm] (a) at (0,0)
     {\textbf{1. Alerte}\par Sysmon / JSON\par faits observés};
@@ -48,15 +38,10 @@ rapport ne peut citer que les références conservées par le filtre de preuves.
 l'interface résume le rapport de façon déterministe ; il ne relance pas le LLM.}
 \label{fig:atlas-architecture}
 \end{figure}
-\clearpage
+}
 
-\section{Origine et version des connaissances}
-\noindent Les deux sources suivent une préparation distincte avant d'être
-indexées ensemble. Les manifestes, empreintes et identifiants de version
-permettent de relier une citation à son corpus ; ils ne prouvent pas que la
-technique décrite s'est produite dans l'alerte.
-
-\begin{figure}[!htbp]\centering
+\newcommand{\DiagramProvenance}{%
+\begin{figure}[htbp]\centering
 \begin{tikzpicture}
   \node[atlasbox,text width=4.05cm] (attack) at (0,0)
     {\textbf{MITRE ATT\&CK}\par Enterprise v20.0\par STIX et manifeste épinglé};
@@ -79,14 +64,10 @@ technique décrite s'est produite dans l'alerte.
 décrivent l'index de référence documenté, pas une mesure de qualité.}
 \label{fig:atlas-provenance}
 \end{figure}
-\clearpage
+}
 
-\section{Décision de preuve et abstention}
-\noindent Le classement sémantique propose des candidats. Le seuil de
-pertinence actuel et les prédicats de comportement filtrent ensuite les
-citations. Un identifiant ATT\&CK valide n'est pas une preuve suffisante à lui seul.
-
-\begin{figure}[!htbp]\centering
+\newcommand{\DiagramGate}{%
+\begin{figure}[htbp]\centering
 \begin{tikzpicture}
   \node[atlasbox,text width=4.3cm] (hits) at (0,0)
     {Résultats de recherche\par scores + métadonnées};
@@ -108,15 +89,10 @@ citations. Un identifiant ATT\&CK valide n'est pas une preuve suffisante à lui 
 préserve les faits observés, mais ne constitue pas à elle seule une réponse correcte.}
 \label{fig:atlas-gate}
 \end{figure}
-\clearpage
+}
 
-\section{Parcours analyste et portée de l'évaluation}
-\noindent L'interface présente un rapport à un analyste. Les recommandations
-restent des propositions à valider ; aucune action de confinement n'est
-exécutée automatiquement. La campagne de référence finale doit encore
-documenter ses sorties, ses captures de recherche et son arbitrage.
-
-\begin{figure}[!htbp]\centering
+\newcommand{\DiagramWorkflow}{%
+\begin{figure}[htbp]\centering
 \begin{tikzpicture}
   \node[atlasbox,text width=3.55cm] (queue) at (0,0)
     {File d'alertes\par chargement ou sélection};
@@ -128,28 +104,14 @@ documenter ses sorties, ses captures de recherche et son arbitrage.
   \draw[atlasarrow] (report.east) -- (analyst.west);
   \node[atlasnote,text width=14cm] at (5.05,-1.85)
     {Le chat explique le rapport existant ; les recommandations demandent une approbation humaine.};
-  \node[atlasbox,text width=4.0cm] (planned) at (0,-4.45)
-    {\textbf{20} cas synthétiques\par planifiés};
-  \node[atlasaccent,text width=4.0cm] (eligible) at (5.05,-4.45)
-    {\textbf{13} éligibles\par transmission actuelle};
-  \node[atlaswarn,text width=4.0cm] (blocked) at (10.1,-4.45)
-    {\textbf{7} bloqués\par multi-événement ou perte de champs};
-  \draw[atlasarrow] (planned.east) -- (eligible.west);
-  \draw[atlasdash] (planned.north) -- ++(0,.65) -| (blocked.north);
-  \node[atlasnote,text width=14cm] at (5.05,-6.2)
-    {Run exploratoire : 13 abstentions ; qualité finale non mesurée.};
 \end{tikzpicture}
-\caption{Revue humaine et population de l'évaluation préparatoire. Les nombres
-13/7 décrivent la couverture d'entrée, pas la précision ou la sûreté du modèle.}
-\label{fig:atlas-workflow}
+\caption{Parcours de revue humaine. Les recommandations restent soumises à l'analyste ; le suivi conversationnel explique le rapport existant.}
+\label{fig:analyst-workflow}
 \end{figure}
+}
 
-\section{Déploiement local et séparation des services}
-\noindent Dans le mode réel, le navigateur accède aux ports locaux publiés par
-l'ingress. L'interface, l'API et le modèle communiquent dans le projet Docker ;
-le modèle et l'index ne sont pas directement exposés au navigateur.
-
-\begin{figure}[!htbp]\centering
+\newcommand{\DiagramDeployment}{%
+\begin{figure}[htbp]\centering
 \begin{tikzpicture}
   \node[atlasbox,text width=3.45cm] (browser) at (0,0)
     {Navigateur analyste\par machine locale};
@@ -175,3 +137,23 @@ le modèle et l'index ne sont pas directement exposés au navigateur.
 requêtes ; les volumes locaux de modèle, corpus et index restent dans l'hôte Docker.}
 \label{fig:atlas-deployment}
 \end{figure}
+}
+
+\newcommand{\DiagramCoverage}{%
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+  \node[atlasbox,text width=3.75cm] (planned) at (0,0)
+    {\textbf{20} cas synthétiques\\ planifiés};
+  \node[atlasaccent,text width=3.75cm] (eligible) at (5.05,0)
+    {\textbf{13} éligibles\\ transmission actuelle};
+  \node[atlaswarn,text width=3.75cm] (blocked) at (10.1,0)
+    {\textbf{7} bloqués\\ multi-événement ou perte de champs};
+  \draw[atlasarrow] (planned.east) -- (eligible.west);
+  \draw[atlasdash] (planned.north) -- ++(0,.65) -| (blocked.north);
+  \node[atlasnote,text width=13.8cm] at (5.05,-1.8)
+    {Run exploratoire : 13 abstentions ; qualité finale non mesurée.};
+\end{tikzpicture}
+\caption{Population de l'évaluation préparatoire. Les nombres 13/7 décrivent la couverture d'entrée, sans mesurer la précision ou la sûreté du modèle.}
+\label{fig:evaluation-coverage}
+\end{figure}
+}

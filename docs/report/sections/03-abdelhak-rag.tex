@@ -1,11 +1,14 @@
 % Owner: Abdelhak Ait Kadir. Editorial scaffold, not author sign-off.
 \chapter{Recherche et génération}\label{ch:abdelhak-rag}
-\Attente{Abdelhak : décrire les chemins réellement actifs, le chunking, l'index, le classement, les prompts, les paramètres effectifs et les limites matérielles.}
 \section{Configuration candidate documentée}
 La fiche modèle propose \texttt{all-MiniLM-L6-v2} pour les embeddings de dimension 384, ChromaDB pour l'index local et Qwen3-4B-Instruct-2507 en quantification \texttt{Q4\_K\_M} via llama.cpp pour la génération. Cette fiche décrit une configuration candidate, pas un gel accepté ni une mesure de performance générale\cite{abdelhak-model}.
 
 Les réglages candidats incluent un contexte de 8192 tokens, une température de 0 et une graine de 42. La limite de sortie dépend du mode et peut être surchargée : elle doit être relevée dans le reçu d'exécution. Les empreintes du modèle, de l'index, des sources et des schémas doivent accompagner tout résultat.
-\section{Chaîne à documenter et preuve à fournir}
-Décrire la séparation entre recherche de documents, seuil de preuves, génération et validation des références. Illustrer le chemin d'abstention avant génération avec un artefact vérifié et décrire ses limites. Fournir un schéma de l'architecture réelle, sans confondre les chemins simulés et réels.
-
-Khalid a confirmé le 14 décembre 2026 qu'aucun modèle n'a été entraîné par l'équipe. Le système utilise un modèle d'embeddings préentraîné et un LLM préentraîné dans une chaîne RAG. Aucun notebook n'est présent dans la révision inspectée. Un notebook authentique peut documenter la préparation du corpus, l'indexation, l'évaluation de la recherche et les essais de calibration du gate effectivement réalisés. Un notebook de préparation, indexation ou évaluation doit porter sa véritable désignation ; la demande académique d'un notebook d'entraînement reste à clarifier.
+La figure~\ref{fig:atlas-architecture} situe la récupération et la génération dans le flux complet, depuis l'alerte normalisée jusqu'au rapport. Chaque transition change la nature de l'information : observation, référence candidate, preuve retenue, puis texte généré. Cette séparation est nécessaire pour attribuer une conclusion à son appui documentaire et à ses faits d'entrée.
+\DiagramArchitecture
+\clearpage
+\section{Filtrage des preuves et abstention}
+Le classement sémantique produit des documents candidats, que le système filtre avant toute génération. La figure~\ref{fig:atlas-gate} décrit la décision courante : score de pertinence, champs observés et adéquation de la source. Le seuil de 0,50 représente un réglage du chemin actuel ; il doit être calibré sur des cas positifs et négatifs revus. Un refus de citer peut éviter une affirmation non étayée, mais peut aussi masquer une observation pertinente.
+\DiagramGate
+\section{Portée du modèle et reproductibilité}
+Le projet emploie un modèle d'embeddings préentraîné et un LLM préentraîné ; l'équipe n'a pas entraîné de modèle. Le comportement du système dépend du corpus, du découpage documentaire, de l'index, du prompt, des paramètres d'inférence et du seuil de preuves. Une sortie isolée ne permet pas de départager ces facteurs. Toute campagne reproductible doit enregistrer leurs versions et les artefacts d'entrée, puis annoter séparément la recherche et les affirmations du rapport. Aucun notebook d'entraînement n'est présent dans la révision inspectée ; la documentation des opérations de préparation et d'évaluation reste à compléter.

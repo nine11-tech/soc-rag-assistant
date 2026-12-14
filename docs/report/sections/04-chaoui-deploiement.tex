@@ -1,9 +1,8 @@
 % Owner: Abderrahmane CHAOUI. Editorial scaffold, not author sign-off.
 \chapter{Application et déploiement}\label{ch:chaoui-app}
-\Attente{Abderrahmane : décrire API, orchestration, erreurs, délais, Docker et reproduction à partir d'un clone propre.}
 \section{Contrat et modes d'exécution}
 Le dépôt décrit un point d'entrée FastAPI et des modes simulé et réel. Le mode, le modèle, le prompt et le corpus doivent être identifiés dans les preuves ; un démarrage réussi ne suffit pas à valider le comportement du modèle. La présente contribution documentaire ne modifie pas le contrat partagé\cite{chaoui-contract}.
-\section{Travail attendu}
-Décrire le flux d'une requête, les erreurs contrôlées et les délais effectifs en renvoyant au contrat existant. Fournir le schéma de déploiement, les versions épinglées et les commandes vérifiées sur la révision candidate. Séparer démarrage, health checks, analyse simulée, analyse réelle et reproduction indépendante. Rattacher chaque résultat à son opérateur, sa machine et sa révision.
-
-Ne pas publier de fichiers d'environnement, de secrets ou de poids de modèle. L'acceptation finale du déploiement exige un reçu et les preuves correspondantes ; cette section est réservée à son propriétaire.
+La figure~\ref{fig:atlas-deployment} montre la séparation des services du mode réel sur la machine locale. Le navigateur accède à l'interface par l'ingress ; l'API interroge l'index et le serveur d'inférence. Ce schéma décrit la circulation des requêtes, sans constituer une mesure de disponibilité ou de qualité des réponses.
+\DiagramDeployment
+\section{Conditions de reproduction}
+L'application sépare l'ingress, l'interface, l'API, l'index local et l'inférence. Cette séparation facilite l'identification du composant responsable d'une erreur, mais une réponse saine des services ne vérifie que leur disponibilité. La reproduction d'une analyse exige en plus le mode d'exécution, la révision du code, les versions du corpus et du modèle, ainsi que l'alerte soumise. Les délais et les erreurs contrôlées doivent être mesurés sur ce chemin complet. Les reçus de déploiement et d'inférence finale restent à joindre à la campagne retenue.
