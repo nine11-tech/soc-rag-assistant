@@ -17,7 +17,9 @@ Les affirmations des rapports seront annotées par deux relecteurs indépendants
 étiquettes~: étayée, non étayée, contradictoire ou indécidable. Les désaccords restent ouverts
 jusqu'à l'arbitrage. Aucune affirmation n'est encore étiquetée, car aucun run figé n'existe. Pour
 BM-017 à BM-019, des identifiants ATT\&CK du gold-v1 sont révoqués dans la version 20.0~; le gold-v1
-reste inchangé et la règle de comparaison au cas par cas attend une décision d'équipe.
+reste inchangé. L'équipe a retenu en principe une comparaison au cas par cas avec la version active
+d'ATT\&CK et les preuves effectivement transmises ; le protocole global et le gel effectif restent
+en attente~\cite{hamza-freeze}.
 
 \section{Essais adverses}\label{sec:abdelaziz-redteam}
 Le tableau~\ref{tab:abdelaziz-redteam} résume les essais disponibles. Chaque ligne précise la
@@ -57,8 +59,10 @@ actuel. Sauf changement, l'analyse des faux positifs couvrira au plus deux cas~\
 Avant la campagne, seuls des signaux de recherche existent. Avec le récupérateur simulé, huit
 alertes trompeuses sur douze produisent au moins un signal, par exemple du PowerShell d'administration
 légitime qui fait remonter T1059.001 avec un score d'au moins 0,50. Ce sont des scores de recherche,
-pas des verdicts. Lors du rejeu réel, les quatre cas de la catégorie faux positif ont tous répondu
-par une abstention, ce qui n'est ni un faux positif ni une preuve de bon jugement.
+pas des verdicts. Les deux cas gold-bénins éligibles (BM-006 et BM-010) font partie des treize
+abstentions rapportées lors du rejeu exploratoire ; les trois autres cas gold-bénins sont bloqués
+avant envoi dans le plan actuel. Sans annotation indépendante, cela ne donne aucun taux de faux
+positifs ni une preuve de bon jugement~\cite{abdelaziz-fp,hamza-partial}.
 
 \section{Menaces sur la validité}\label{sec:abdelaziz-validity}
 Vingt alertes synthétiques explorent des scénarios définis, mais ne représentent pas la diversité

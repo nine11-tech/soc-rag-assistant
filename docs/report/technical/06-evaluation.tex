@@ -23,7 +23,7 @@ L'évaluation doit distinguer la couverture des entrées, la qualité de récup�
 Type de preuve & Observation & Portée\\
 \midrule
 Test logiciel hors ligne & 2\,674 tests réussis, 12 ignorés, 6 sous-tests réussis \cite{hamza-retest}. & Révision historique \texttt{1c429e2}. Des tests exigent des artefacts absents.\\
-Préexécution du benchmark & 13 réponses HTTP 200 avec abstention, 7 cas bloqués \cite{hamza-partial}. & Résultat rapporté. Les artefacts d'origine n'ont pas été vérifiés indépendamment dans la note.\\
+Préexécution du benchmark & 13 réponses HTTP 200 avec abstention, 7 cas bloqués \cite{hamza-partial}. & Résultat rapporté. Aucun journal d'appels au fournisseur par cas n'a été conservé ; l'arrêt avant le modèle n'est pas vérifié ici.\\
 Sonde de génération & Sur une entrée PowerShell, 1\,352 tokens et 184,242 s pour la sortie rejetée. La variante compacte émet 536 tokens en 65,634 s et passe les contrôles mécaniques \cite{compact-report}. & Deux essais isolés sur des références choisies manuellement. La mesure concerne le composant de génération.\\
 \bottomrule
 \end{tabularx}
