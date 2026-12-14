@@ -145,6 +145,19 @@ The exact SHA-256 of the Git blob for
 exact SHA-256 `e9b88f4f8691f819dcca5e8085c2e67e3e4ddbdb838148390d5dd218f2b5e6ed`;
 the runner hashes actual checkout bytes. Verify and record the exact bytes of
 the checkout used for a future run, rather than treating these hashes as equal.
+The manifest checker verifies the exact LF Git blob and accepts only an
+identical checkout or its CRLF form; a changed checkout or stale blob digest
+fails validation. Git and the committed mapping blob must be available.
+
+The claim-annotation checker requires one outcome for each case: `annotated`,
+`abstained`, `failed`, or `missing`. An `annotated` case has at least one claim.
+For `abstained`, a strictly valid report-level abstention has `abstained: true`,
+an abstention reason, no hypotheses and no claim rows. Its `run_id` and
+`case_id` must match the run and case, and `output_path` must name that case's
+canonical report in the run, using the configured report name. The run receipt
+must list that report with the SHA-256 of its exact bytes. This structural and
+provenance check does not review abstention quality or automatically make it
+scorable in H_alert. Do not invent claims or campaign artifacts.
 
 ## Runner and population
 

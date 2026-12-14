@@ -437,6 +437,7 @@
     "mapping_sha256_exact": "c242751be6600f9f52b9b5f9f6324cd8d360795e892ecc805c547bdd198fe48e",
     "mapping_identity_scope": {
       "file": "docs/evaluation/s5-09-evidence-mapping.json",
+      "byte_convention": "git_blob_lf",
       "sha256_exact_scope": "exact LF bytes of Git blob at reviewed HEAD, 29309 bytes",
       "windows_checkout_example_sha256": "e9b88f4f8691f819dcca5e8085c2e67e3e4ddbdb838148390d5dd218f2b5e6ed",
       "windows_checkout_note": "exact CRLF checkout bytes, 30053 bytes; not the Git blob digest. The runner hashes actual bytes; verify the checkout used for execution."
@@ -458,7 +459,7 @@
       "manifest_identity": "manifest repository revision plus SHA-256 of exact manifest bytes",
       "code_identity": "evaluated code commit and clean/dirty state; distinct from manifest revision",
       "receipt_inventory": "SHA256SUMS with exact report-byte digests; layout pending team agreement",
-      "case_outcomes": "one outcome per case: annotated, failed with failure record, or missing with note",
+      "case_outcomes": "one outcome per case: annotated (one or more claims), abstained (strictly valid report-level abstention with reason and no hypotheses; no claim rows), failed with failure record, or missing with note. For abstained, preserve run_id/case_id and use the canonical report output_path for that case and run, with its exact-byte SHA-256 in the receipt. Outcome does not establish abstention quality or automatically make it scorable in H_alert.",
       "annotation": "claim/report and evidence JSON pointers, two independent reviewer labels/rationales, disagreements and third-party adjudication",
       "limits": "No proposed receipt or checker proves independent work, complete claim extraction, semantic validity or an actual run."
     },
