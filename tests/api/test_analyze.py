@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from starlette.types import Message
 
-from api import main
+from api import fake_corpus, main
 from api.analyze import GroundedAnalysis, SearchContext
 from api.errors import ApiTimeoutError, error_body
 from api.real_runtime import RealRuntime
@@ -42,6 +42,13 @@ from tests.generation.test_report import (
 )
 
 SENSITIVE_ALERT = {**ALERT, "UserContext": "private-marker-alert"}
+SYNTHETIC_TASK_COMMAND = (
+    'schtasks /create /tn "Synthetic Review Task" /tr "C:\\Lab\\review-job.exe" /sc daily'
+)
+# Reuse the established repository corpus mapping rather than benchmark gold.
+SCHEDULED_TASK_REFERENCE = next(
+    item for item in fake_corpus.ATTACK_TECHNIQUES if "schtasks" in item["keywords"]
+)
 
 
 def assert_diagnostics(caplog: pytest.LogCaptureFixture, *categories: str) -> None:
@@ -127,23 +134,71 @@ def expected_input_hash(alert: dict[str, Any]) -> str:
 @pytest.mark.parametrize(
     ("image", "command", "score", "fits", "supported"),
     [
-        pytest.param(None, "schtasks /create", 0.51, True, True, id="create"),
+        pytest.param(None, SYNTHETIC_TASK_COMMAND, 0.51, True, True, id="create"),
         pytest.param(
             None,
-            r'"C:\Windows\System32\schtasks.exe" /CREATE',
+            r'"C:\Windows\System32\schtasks.exe" /CREATE /TN SyntheticJob /TR job.exe /SC daily',
             0.51,
             True,
             True,
             id="quoted-executable",
         ),
         pytest.param(None, 'schtasks /query "/create"', 0.51, True, False, id="query"),
+        pytest.param(
+            None,
+            'schtasks /query /tn "Synthetic Review Task" /tr job.exe',
+            0.51,
+            True,
+            False,
+            id="query-with-title-overlap",
+        ),
+        pytest.param(None, "schtasks /create", 0.51, True, False, id="bare-prefix"),
+        pytest.param(
+            None,
+            "schtasks /create /tn SyntheticJob /tr",
+            0.51,
+            True,
+            False,
+            id="truncated-action",
+        ),
+        pytest.param(None, "schtasks /create /tr job.exe", 0.51, True, False, id="missing-name"),
+        pytest.param(
+            None, 'schtasks /create /tn "" /tr job.exe', 0.51, True, False, id="empty-name"
+        ),
+        pytest.param(
+            None,
+            'schtasks /create /tn SyntheticJob /tr ""',
+            0.51,
+            True,
+            False,
+            id="empty-action",
+        ),
+        pytest.param(
+            None,
+            'schtasks /create /tn SyntheticJob /tr "job.exe',
+            0.51,
+            True,
+            False,
+            id="unclosed-quote",
+        ),
+        pytest.param(
+            None, "schtasks /create /tn /tr job.exe", 0.51, True, False, id="switch-as-name"
+        ),
+        pytest.param(
+            None,
+            "schtasks /create /tn First /tn Second /tr job.exe",
+            0.51,
+            True,
+            False,
+            id="duplicate-name",
+        ),
         pytest.param(None, "schtasks /createx", 0.51, True, False, id="different-switch"),
         pytest.param(None, "echo schtasks /create", 0.51, True, False, id="embedded-text"),
         pytest.param(
-            r"C:\Temp\schtasks.exe", "schtasks /create", 0.51, True, False, id="lookalike"
+            r"C:\Temp\schtasks.exe", SYNTHETIC_TASK_COMMAND, 0.51, True, False, id="lookalike"
         ),
-        pytest.param(None, "schtasks /create", 0.49, True, False, id="below-threshold"),
-        pytest.param(None, "schtasks /create", 0.51, False, False, id="command-omitted"),
+        pytest.param(None, SYNTHETIC_TASK_COMMAND, 0.49, True, False, id="below-threshold"),
+        pytest.param(None, SYNTHETIC_TASK_COMMAND, 0.51, False, False, id="command-omitted"),
     ],
 )
 def test_scheduled_task_reference_requires_fitted_creation_evidence(
@@ -154,7 +209,7 @@ def test_scheduled_task_reference_requires_fitted_creation_evidence(
     fits: bool,
     supported: bool,
 ) -> None:
-    offline = OfflineAnalysis(fits=lambda query: fits or command not in query)
+    offline = OfflineAnalysis(fits=lambda query: fits or "command" not in query.lower())
     offline.search.rows = [
         RetrieveResult(
             rank=1,
@@ -170,18 +225,18 @@ def test_scheduled_task_reference_requires_fitted_creation_evidence(
         RetrieveResult(
             rank=2,
             type="attack",
-            id="T1053.005",
+            id=SCHEDULED_TASK_REFERENCE["id"],
             version="20.0",
-            title="Scheduled Task",
+            title=SCHEDULED_TASK_REFERENCE["title"],
             score=score,
-            snippet="Adversaries may use the task scheduler to execute programs.",
+            snippet=SCHEDULED_TASK_REFERENCE["snippet"],
             tags=[],
         ),
     ]
     image = image or r"C:\Windows\System32\schtasks.exe"
     alert = (
         {
-            "time": "2026-01-14T21:07:33Z",
+            "time": "2025-06-19T09:42:11Z",
             "event_id": 1,
             "image": image,
             "command_line": command,
@@ -192,7 +247,9 @@ def test_scheduled_task_reference_requires_fitted_creation_evidence(
     context = offline.service._search(AnalyzeRequest(source=source, alert=alert))
 
     assert context.decision is not None and context.decision.sufficient is supported
-    assert [hit.id for hit in context.references] == (["T1053.005"] if supported else [])
+    assert [hit.id for hit in context.references] == (
+        [SCHEDULED_TASK_REFERENCE["id"]] if supported else []
+    )
 
 
 @pytest.mark.parametrize("source", ["sysmon", "json"])

@@ -24,17 +24,30 @@ hypothesis.
 For normalized and flat `/analyze` alerts, the evidence gate now recognizes
 a recorded `schtasks /create` invocation in Sysmon Event ID 1 when the
 observed image has a standard Windows system path and the image and command
-line fit in the retrieval query. This lets a
+line fit in the retrieval query. A complete requested task name (`/tn`) and
+action (`/tr`) are required as nonempty, unambiguous argument values.
+Incomplete or query-only Schtasks commands fail this mapping even if their
+other words overlap the reference title. This lets a
 retrieved T1053.005 document pass the relevance check. The command
 records a requested operation. Task creation and execution require separate
 evidence. The `/query` regression, command text quoted by another executable,
 and omitted command line cases do not satisfy this rule.
 
-In a retrieval-only comparison on the same 13 eligible normalized inputs
+In the initial retrieval-only comparison on the same 13 eligible normalized inputs
 from `12fc502`, with the local `idx-17e1ba32b830ce09` index, effective queries
 and raw hits matched the baseline. T1053.005 passed relevance for BM-010
 (0.4292) and BM-012 (0.4628). Both scores remain below 0.50, so all 13 gate
-decisions remained weak. Separately, an offline regression with a ranked
+decisions remained weak. That initial prefix-only rule was superseded after
+review identified incomplete creation commands. The current rule rejects
+truncated task/action evidence at the same qualifying score used for complete
+synthetic invocations in both normalized and flat analysis tests.
+The regression uses an independent timestamp and the established repository
+corpus mapping rather than benchmark gold. A separate generic Sigma-first
+regression uses a synthetic reference identifier.
+After requiring task and action values, a fresh retrieval-only replay of
+the same 13 inputs still returned 13 weak decisions. The incomplete BM-012
+command failed the creation-invocation check.
+Separately, an offline regression with a ranked
 Sigma result at 0.55 and T1053.005 at 0.51 verifies that a supported creation
 invocation yields the ATT&CK citation. Sigma remains unevaluated.
 

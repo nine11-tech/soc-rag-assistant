@@ -523,6 +523,18 @@ def test_fake_keyword_scores_are_not_gated() -> None:
     assert gated == found and decision is None
 
 
+def test_sigma_first_does_not_veto_independently_supported_synthetic_reference() -> None:
+    found = [
+        sigma_result(1, "synthetic-rule", 0.55, "Synthetic marker detection"),
+        attack_result(2, "T9999", 0.51, title="SyntheticMarker"),
+    ]
+    citations, decision = apply_evidence_gate(
+        found, "cosine_similarity", evidence_text="SyntheticMarker"
+    )
+    assert decision is not None and decision.sufficient
+    assert [item.id for item in citations] == ["T9999"]
+
+
 def test_calibrated_scores_are_gated() -> None:
     gated, decision = apply_evidence_gate(results(0.49), "cosine_similarity")
 

@@ -125,6 +125,8 @@ _SCHTASKS_CREATE = re.compile(
     r'[ \t]*(?:"([^"\r\n]+)"|([^ \t"\r\n]+))[ \t]+/create(?=[ \t]|$)',
     re.ASCII | re.IGNORECASE,
 )
+_COMMAND_ARGUMENT = r'(?:"[^"\r\n]*"|[^ \t"\r\n]+)'
+_COMMAND_ARGUMENTS = re.compile(rf"{_COMMAND_ARGUMENT}(?:[ \t]+{_COMMAND_ARGUMENT})*[ \t]*")
 # Four characters minimum and underscores allowed: short particles, hostname
 # labels such as "may" from MAY-LAB-01 and path fragments cannot authorize
 # evidence, while "t1003_001" stays one token.
@@ -317,7 +319,25 @@ def observes_schtasks_create(event_id: object, image: object, command_line: obje
     if match is None:
         return False
     executable = (match[1] or match[2]).replace("/", "\\").lower()
-    return executable in {"schtasks", "schtasks.exe", image.replace("/", "\\").lower()}
+    if executable not in {"schtasks", "schtasks.exe", image.replace("/", "\\").lower()}:
+        return False
+    arguments = command_line[match.end() :].strip(" \t")
+    if _COMMAND_ARGUMENTS.fullmatch(arguments) is None:
+        return False
+    tokens = re.findall(_COMMAND_ARGUMENT, arguments)
+    lowered = [token.lower() for token in tokens]
+    if any(token in lowered for token in ("/query", "/delete", "/change", "/run", "/end")):
+        return False
+    for switch in ("/tn", "/tr"):
+        if lowered.count(switch) != 1:
+            return False
+        index = lowered.index(switch) + 1
+        if index == len(tokens):
+            return False
+        value = tokens[index].strip('"').strip()
+        if not value or value.startswith("/"):
+            return False
+    return True
 
 
 def is_supporting_document(
@@ -341,9 +361,9 @@ def is_supporting_document(
     """
     if result.type != "attack" or not evidence_text.strip():
         return False
-    if result.id == "T1053.005" and schtasks_create_observed:
-        return True
     query_tokens = evidence_tokens(evidence_text, allow_attack_identifiers=allow_attack_identifiers)
+    if result.id == "T1053.005" and (schtasks_create_observed or "schtasks" in query_tokens):
+        return schtasks_create_observed
     if not query_tokens:
         return False
     title_tokens = evidence_tokens(result.title, allow_attack_identifiers=allow_attack_identifiers)
