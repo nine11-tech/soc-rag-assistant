@@ -10,7 +10,7 @@ against which target, and what remains open.
 
 | Item | Value |
 | --- | --- |
-| Code | `dev` at `12fc502` |
+| Code | API image built from `12fc502`; campaign harness run from `dev` at `9cf33ab` |
 | Deployment | real stack (`compose.real.yaml`, `scripts/real_runtime.sh`), local loopback only |
 | `/version` | `analysis_mode: real`, model `qwen3-4b-instruct-2507-q4-k-m`, prompt `0.3.6`, ATT&CK `20.0`, index `idx-17e1ba32b830ce09` (`active_full`), retrieval `dense` |
 | Image build | `Dockerfile` with a longer pip timeout only (`PIP_DEFAULT_TIMEOUT=300 PIP_RETRIES=10`, slow network); same requirements and constraints |
