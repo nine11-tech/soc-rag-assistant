@@ -199,7 +199,7 @@ def test_live_dispatch_gates_and_first_rejection(
             **expected,
             "git_commit": revision,
             "host": "approved-host",
-            "operator": "m7d",
+            "operator": "kadir",
             "approved_by": ["Abdelhak", "Khalid"],
             "attempt_budget": 5,
             "inputs_manifest_sha256": hashlib.sha256(manifest).hexdigest(),
@@ -226,6 +226,8 @@ def test_live_dispatch_gates_and_first_rejection(
         observed[field][source] = {"source_revision": "different"}
 
     def command(*args: str) -> str:
+        if args == ("id", "-un"):
+            return "kadir"
         if args[0] == "git":
             return revision if args[1] == "rev-parse" else ""
         action = args[len(runner.DOCKER)]
@@ -290,3 +292,28 @@ def test_live_dispatch_gates_and_first_rejection(
         assert not requests
     assert (output / "runtime_fingerprints.json").is_file()
     assert not list(output.glob("*/dispatch.json"))
+
+
+def test_wrong_operator_stops_before_runtime_or_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(runner.socket, "gethostname", lambda: "host")
+    monkeypatch.setattr(runner, "load_inputs", lambda _: {})
+    approval = tmp_path / "approval.json"
+    runner.write_json(
+        approval, {"git_commit": "revision", "host": "host", "operator": "other-user"}
+    )
+    calls = []
+
+    def command(*args: str) -> str:
+        calls.append(args)
+        assert args in {("git", "rev-parse", "HEAD"), ("id", "-un")}
+        return "revision" if args[0] == "git" else "kadir"
+
+    monkeypatch.setattr(runner, "command", command)
+    monkeypatch.setattr(runner.httpx, "Client", lambda **_: pytest.fail("HTTP must not open"))
+    with pytest.raises(ValueError, match="Approval, host"):
+        runner.live_run(tmp_path, approval, tmp_path / "evidence")
+    assert calls == [("git", "rev-parse", "HEAD"), ("id", "-un")]
+    assert not (tmp_path / "evidence").exists()
