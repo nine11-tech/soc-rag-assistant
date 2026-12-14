@@ -16,8 +16,9 @@ does not claim ARM64 performance or a completed endpoint campaign.
 
 Both modes use an 8192-token context, one slot, six CPU threads, a 5 GiB
 container memory limit, temperature 0, seed 42, offline networking and
-loopback-only access. Compact mode uses a maximum of 1,200 output tokens; the
-documented full-mode default is 2,048. The shared provider deadline is 300
+loopback-only access. Compact mode defaults to 1,200 output tokens; the
+documented full-mode default is 2,048. `LLM_MAX_OUTPUT_TOKENS` can override
+the default; record the effective limit in the receipt. The shared provider deadline is 300
 seconds. API and deployment defaults are not changed by this document.
 
 ## Re-execution record
@@ -39,25 +40,38 @@ ARM64. Local inference has no API-key cost; it consumes host CPU/RAM and may
 exceed the 300-second budget on small machines. MiniLM/ChromaDB also requires
 local storage and writable runtime files. No remote fallback is allowed.
 
-This candidate remains pending the #42 evaluation freeze, a reproducible
-controlled run, and team sign-off on the limitations above.
+Issue #42 governs its own evaluation freeze. The separate five-scenario #65
+verification requires a signed #64 runtime receipt, a host-suitability decision
+and separate campaign execution approval. Neither track authorizes the other.
+Stable re-execution and team sign-off remain pending.
 
 ## Required freeze record before #65
 
 This card must not authorize a live campaign by itself. The final reviewed
 record must attach one immutable receipt containing:
 
+Use the candidate [S6-10 operator receipt](../../reports/e2e-check.md) in
+PR #143 as the field-level reference; reconcile it with the final reviewed
+revision before signing. Record verified values only.
+
 - application commit, full versus compact generation mode, prompt version and
   response-schema version;
 - verified embedding model, active-index manifest, ATT&CK corpus and model-file
-  fingerprints;
+  fingerprints, complete ATT&CK and Sigma source identities (versions,
+  revisions and checksums), application and llama.cpp image identities, and
+  the five-input manifest hash;
 - host OS/WSL and runtime versions, CPU count, total RAM, container limits,
   operator and private evidence location;
-- at most one model call per eligible scenario, the SC-03 insufficient-evidence
-  no-call decision, timeout, and an explicit no-retry policy. If SC-03 remains
-  a no-call control, five inputs permit at most four model calls; the final
-  budget still requires team agreement;
+- a proposed ceiling of five endpoint requests, at most one per scenario,
+  no retries and stop on the first failure. SC-03 consumes one endpoint
+  request and must make zero token-count calls and zero completion calls.
+  If the other four scenarios all generate, the maximum is four completion
+  calls; generating requests may also perform token counting. Record the
+  effective timeouts and the final agreed budget;
 - effective prompt/schema hashes, the execution command, and output locations.
+
+Record named Abdelhak and Khalid sign-off and the operator's identity with
+the final receipt; unverified fields and missing approvals remain pending.
 
 The 5 GiB LLM container limit is only one process limit; it is not a statement
 of the total RAM required by the host or by other services. Khalid's SecOps
