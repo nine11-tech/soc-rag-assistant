@@ -112,6 +112,40 @@ request a signed final receipt before it exists. If the final combination
 differs, repeat identity, image, assets/index, mapping, settings, capture and
 resource checks as applicable and reconcile the final receipt.
 
+## Exploratory outcome and evidence-gate limitation
+
+[Aziz reports](https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314)
+that exploratory run `s5-real-20261213` returned HTTP 200 for 13 eligible
+cases, with 13/13 reports abstaining and seven cases blocked. He attributes the
+abstentions before the LLM to the retrieval evidence gate. The original run's
+server revision, runner revision and index identity are unknown here; its
+underlying per-case evidence has not been independently reviewed in this update.
+This is an exploratory observation, not the frozen #42 campaign or an official
+metric. [#165](https://github.com/nine11-tech/soc-rag-assistant/pull/165)
+reports a retrieval-only replay of the same 13 inputs against index
+`idx-17e1ba32b830ce09`, compared to baseline `12fc502`, still yielding 13/13
+abstentions. Those replay identities must not be assumed to identify the
+original run. #165 is a separate proposed narrow relevance change under
+[#49](https://github.com/nine11-tech/soc-rag-assistant/issues/49), not a
+complete ranking/calibration resolution.
+
+Code inspection of `src/retrieval/no_evidence.py` at this checkout confirms
+the default support threshold is 0.50: Sigma results cannot establish support,
+and each supporting ATT&CK result, including a lower-ranked one, must itself
+meet that threshold and pass the relevance check. This confirms the mechanism,
+not its causality for each exploratory case. Before finalizing the campaign
+receipt, the responsible owners and reviewers must resolve the limitation or
+document explicit acceptance of its consequences. Do not change the threshold
+or the shared gate as part of this preparation.
+
+The exact SHA-256 of the Git blob for
+`docs/evaluation/s5-09-evidence-mapping.json` is
+`c242751be6600f9f52b9b5f9f6324cd8d360795e892ecc805c547bdd198fe48e` (LF,
+29,309 bytes). The Windows CRLF checkout examined here has 30,053 bytes and
+exact SHA-256 `e9b88f4f8691f819dcca5e8085c2e67e3e4ddbdb838148390d5dd218f2b5e6ed`;
+the runner hashes actual checkout bytes. Verify and record the exact bytes of
+the checkout used for a future run, rather than treating these hashes as equal.
+
 ## Runner and population
 
 The integrated runner #146 (`2d7d74b`, merged as `c4d1fb4`) was checked offline

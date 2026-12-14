@@ -434,7 +434,13 @@
     "identity": "Separately record runner commit and dirty state, input snapshot and hashes, server code commit, manifest revision and exact-byte digest, and independently verified effective runtime and asset identities. No identity is inferred from a different one.",
     "integrated_merge_commit": "c4d1fb46a1fb37a75810913538c5441132a71c12",
     "runner_code_candidate": "220b3494a3bdb0df87f377728c97f8ca16cf90ea",
-    "mapping_sha256_exact": "e9b88f4f8691f819dcca5e8085c2e67e3e4ddbdb838148390d5dd218f2b5e6ed"
+    "mapping_sha256_exact": "c242751be6600f9f52b9b5f9f6324cd8d360795e892ecc805c547bdd198fe48e",
+    "mapping_identity_scope": {
+      "file": "docs/evaluation/s5-09-evidence-mapping.json",
+      "sha256_exact_scope": "exact LF bytes of Git blob at reviewed HEAD, 29309 bytes",
+      "windows_checkout_example_sha256": "e9b88f4f8691f819dcca5e8085c2e67e3e4ddbdb838148390d5dd218f2b5e6ed",
+      "windows_checkout_note": "exact CRLF checkout bytes, 30053 bytes; not the Git blob digest. The runner hashes actual bytes; verify the checkout used for execution."
+    }
   },
   "run": {
     "state": "no evaluated S5-01 run recorded",
@@ -455,7 +461,8 @@
       "case_outcomes": "one outcome per case: annotated, failed with failure record, or missing with note",
       "annotation": "claim/report and evidence JSON pointers, two independent reviewer labels/rationales, disagreements and third-party adjudication",
       "limits": "No proposed receipt or checker proves independent work, complete claim extraction, semantic validity or an actual run."
-    }
+    },
+    "offline_preflight": "python scripts/run_benchmark.py --check-evidence-mapping; must pass on the intended checkout before any endpoint execution"
   },
   "approvals": {
     "legacy_policy": "Khalid and Aziz agree; Anass accepts; Hamza confirms necessary partial-run agreements; no individual signature inferred",
@@ -494,7 +501,7 @@
     "execution_and_receipt": {
       "status": "pending",
       "owner": "Hamza, Chaoui, runtime operator",
-      "evidence": "before freeze: reviewed command, per-case retrieval capture capability, receipt design, evidence location, budget, no-call and retry policy; during/after campaign: actual capture, exact-byte receipt and case outcomes"
+      "evidence": "before freeze: reviewed command, per-case retrieval capture capability, receipt design, evidence location, budget, no-call and retry policy; during/after campaign: actual capture, exact-byte receipt and case outcomes; before receipt finalization resolve the evidence-gate limitation or record responsible owners and reviewers acceptance of its consequences (#49/#165)"
     },
     "repeatability": {
       "status": "pending",
@@ -671,6 +678,35 @@
         },
         "final_combination": "pending Chaoui confirmation; do not equate manual session or stacked reviewed code with integrated capture-enabled campaign runtime"
       }
+    },
+    "exploratory_run": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314",
+      "reporter": "aziz-benihya",
+      "run_id_reported": "s5-real-20261213",
+      "http_200_reported": 13,
+      "eligible_reports_abstained_reported": "13/13",
+      "blocked_reported": 7,
+      "interpretation": "Aziz attributes abstentions before the LLM to the retrieval evidence gate; underlying case artifacts and exact run server/runner revisions are not available here, so causality is not independently verified.",
+      "frozen_42_campaign": false,
+      "original_run_server_revision": null,
+      "original_run_runner_revision": null,
+      "original_run_index_identity": null,
+      "related_replay": {
+        "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/165",
+        "pr_head_reported": "6b98cb618f969bcdbb2d24e041e684cef6eacd71",
+        "baseline_revision_reported": "12fc50253f24ef2aaa17286c41356ff70da86169",
+        "index_reported": "idx-17e1ba32b830ce09",
+        "note": "PR #165 reports a retrieval-only replay of the same 13 inputs; its baseline and index are not independently established as original-run identities."
+      }
+    },
+    "evidence_gate_requirement": {
+      "status": "pending",
+      "condition": "Before finalizing the campaign receipt, resolve the evidence-gate limitation or obtain documented acceptance of its consequences from the responsible owners and reviewers.",
+      "code_observation": "Sigma cannot establish support; an ATT&CK result, including a lower-ranked one, must independently meet the default 0.50 supported_score and relevance check.",
+      "interpretation": "Code behavior checked; link to the 13 reported abstentions is attributed to Aziz and has not been independently verified.",
+      "tracking_issue": "https://github.com/nine11-tech/soc-rag-assistant/issues/49",
+      "tracking_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/165",
+      "note": "PR #165 reports a narrow relevance fix with 13/13 still abstaining in retrieval-only replay; ranking and calibration remain open."
     }
   }
 }
