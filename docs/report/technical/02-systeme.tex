@@ -27,7 +27,4 @@ Docker Compose regroupe les services du mode réel sur un même hôte. Le naviga
 \label{fig:stack}
 \end{figure}
 
-\section{Préparation et modes d'exécution}
-Le service \texttt{prepare} vérifie et prépare les artefacts de référence et la copie d'index utilisée à l'exécution. Le démarrage sain établit que les points de service répondent, puis une requête métier permet de vérifier le parcours complet. Le mode simulé sert à exercer le contrat et l'interface sans charger la chaîne RAG et les poids du mode réel.
-
-Le déploiement réel fixe un contexte de 8\,192 tokens et un créneau d'inférence simultanée. Les poids sont montés en lecture seule. Le mode hors ligne de llama.cpp et les interfaces locales limitent les communications du chemin documenté. La reproduction requiert la version du code, les empreintes des artefacts, les paramètres de recherche et de génération, et la configuration de la machine \cite{compose,abdelhak-model}.
+\input{sections/04-chaoui-deploiement}
