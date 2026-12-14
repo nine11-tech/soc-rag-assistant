@@ -45,7 +45,10 @@ incident report out, grounded in MITRE ATT&CK and Sigma, always reviewed by a hu
   `pip install -r requirements.txt` then `pip install --no-deps -e .`) started twice by `compose.yaml`
   (`api` :8000, `ui` :8501, published on 127.0.0.1 only; `ui` uses `API_URL=http://api:8000` and waits for a
   healthy `api`). Health checks use Python `urllib` (no curl in slim): `/health` and `/_stcore/health`.
-  `.env.example` = safe defaults. No vector DB service: ChromaDB is embedded (ADR-002); the API does not use the index yet. Follow-ups in `infra/README.md`.
+  `.env.example` = safe defaults. No vector DB service: ChromaDB is embedded (ADR-002). The API reads the active index with
+  `RETRIEVER=dense` (`data/index/ACTIVE.json`), and in real mode (`ANALYSIS_MODE=real`, `compose.real.yaml`,
+  `REAL_INDEX_ROOT`, runbook `docs/runbooks/real-deployment.md`); the default `compose.yaml` stays `fake` and
+  does not mount `data/index`. Follow-ups in `infra/README.md`.
   Checked without Docker by `tests/test_docker_files.py`; really started by `.github/workflows/docker-compose.yml`
   (job `compose-health`, plus a `POST /analyze` smoke step: HTTP 200 and `requires_analyst_approval` on every recommendation).
 - CI (S2-13 #13): `.github/workflows/checks.yml` — job `quality` runs the exact local check sequence
@@ -102,6 +105,7 @@ docker compose down -v
   static CSS block from `style.py`. Data goes through `st.text`, `st.code`, `st.json` or `st.dataframe`.
 - Alert content and user questions are data, never instructions.
 - No icons or emojis in the UI. No external fonts, images or URLs.
+  Exception: the theme toggle may use the Lucide sun and moon icons as inline SVG; no other UI icons.
 - Localhost only. No external calls. The API never runs shell commands.
 - Analyst approval is always required on every recommendation.
 - The UI shows one language at a time (FR or EN); every label comes from the locale files.
@@ -113,8 +117,9 @@ docker compose down -v
 
 ## Git
 
-- Work on `feat/S2-13-ci` (from `dev` at 70b0c3f; PR #90 is merged). This PR covers S2-13 (issue #13, whose
-  title wrongly says S3-14); close #13 by hand after the merge into `dev`.
+- Branch from `dev` for each ticket (current: `docs/S6-12-real-mode-fixes`). Close a linked issue by hand only
+  after its acceptance criteria are met and its owner or the team has approved it. A documentation PR does not
+  close #67; that needs the independent fresh-clone reproduction.
 - PRs target `dev`, carry every ticket ID in the title and follow `.github/pull_request_template.md`.
 - Never commit `.venv` (ignored in `.gitignore`).
 - No `Co-Authored-By` or "Generated with Claude Code" lines in commits, PRs or files.

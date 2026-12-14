@@ -45,26 +45,34 @@ or dependency-lock changes are needed for this adapter.
 
 Install the project's existing dependencies and editable package as described
 in the root README. Download the public model during preparation only, using
-the installed Hugging Face CLI (no token is required for this repository):
+the installed Hugging Face CLI (no token is required for this repository).
+The target folder is the default model location of `scripts/real_runtime.sh`,
+and the file is made owner-only as the real deployment expects:
 
 ```bash
-hf download unsloth/Qwen3-4B-Instruct-2507-GGUF Qwen3-4B-Instruct-2507-Q4_K_M.gguf --revision a06e946bb6b655725eafa393f4a9745d460374c9 --local-dir models
+hf download unsloth/Qwen3-4B-Instruct-2507-GGUF Qwen3-4B-Instruct-2507-Q4_K_M.gguf --revision a06e946bb6b655725eafa393f4a9745d460374c9 --local-dir "$HOME/.cache/soc-rag-assistant/models"
+chmod 600 "$HOME/.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 ```
 
 Verify it before starting the server; this command works in Bash and PowerShell:
 
 ```bash
-python -c "import hashlib; from pathlib import Path; f=Path('models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf').open('rb'); actual=hashlib.file_digest(f, 'sha256').hexdigest(); f.close(); print(actual); assert actual == '3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597'"
+python -c "import hashlib; from pathlib import Path; f=(Path.home()/'.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf').open('rb'); actual=hashlib.file_digest(f, 'sha256').hexdigest(); f.close(); print(actual); assert actual == '3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597'"
 ```
 
-GGUF weights and `models/` are ignored by Git and Docker. The provider never
+For the real Docker deployment, do not run these commands on their own: the
+[real deployment provisioning chain](../runbooks/real-deployment.md#provision-build-and-start)
+runs them only after the MiniLM cache copy is verified, then builds and starts.
+
+The model folder is outside the checkout. GGUF weights and a repository `models/`
+folder are also ignored by Git and Docker. The provider never
 downloads files, spawns processes or starts a server.
 
 For an installed native llama.cpp runtime, record `llama-server --version`
 and run the following on the same host as Python:
 
 ```bash
-llama-server -m models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf --alias qwen3-4b-instruct-2507-q4-k-m --host 127.0.0.1 --port 8080 --ctx-size 8192 --parallel 1 --no-context-shift --offline --no-webui --log-disable
+llama-server -m "$HOME/.cache/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf" --alias qwen3-4b-instruct-2507-q4-k-m --host 127.0.0.1 --port 8080 --ctx-size 8192 --parallel 1 --no-context-shift --offline --no-webui --log-disable
 ```
 
 Alternatively, on a Docker-capable Linux/macOS host, use the pinned CPU image:
@@ -73,7 +81,7 @@ Alternatively, on a Docker-capable Linux/macOS host, use the pinned CPU image:
 docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280
 docker run --rm --name soc-llm \
   --publish 127.0.0.1:8080:8080 \
-  --mount "type=bind,src=${PWD}/models,dst=/models,readonly" \
+  --mount "type=bind,src=${HOME}/.cache/soc-rag-assistant/models,dst=/models,readonly" \
   ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280 \
   -m /models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf \
   --alias qwen3-4b-instruct-2507-q4-k-m --host 0.0.0.0 --port 8080 \

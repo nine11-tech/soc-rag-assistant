@@ -16,8 +16,8 @@ maxUploadSize = 1
 toolbarMode = "minimal"
 
 [theme]
-# Modern AI-security look: near-black, flat cards, violet accent.
-# Every colour here must match PALETTE in src/ui/style.py (a test checks it).
+# Native fallback for Streamlit overlays. The app's Preferences theme applies
+# its own palette to the UI. These colours match PALETTE["dark"] in style.py.
 base = "dark"
 primaryColor = "#8b5cf6"             # violet: buttons, links, focus
 backgroundColor = "#0a0a0b"          # page

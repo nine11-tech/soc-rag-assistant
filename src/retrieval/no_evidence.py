@@ -11,8 +11,9 @@ query. This module therefore requires three things before citing:
    (Sigma evaluation is not available yet, so a rule is never support);
 3. that ATT&CK document shares a distinctive token with the alert/query text
    in its **title**, or shares an identifier-like token (one containing a
-   digit) anywhere in the document. Description prose cannot authorize a
-   citation; this is the conservative replacement for a reranker.
+   digit) anywhere in the document. The structured exception for Scheduled
+   Task requires a recorded Schtasks creation invocation in fitted process
+   fields. Description prose cannot authorize a citation by itself.
 
 Only behavior-bearing alert artifacts participate in the token check: host and
 user identity, event id, destination hostnames, short tokens (< 4 characters),
@@ -116,6 +117,16 @@ FILE_NAME_RE = re.compile(
     r"\b[\w.-]+\.(?:exe|dll|sys|ps1|bat|cmd|js|vbs|scr|com|msi|jar|py)\b",
     re.IGNORECASE,
 )
+_SYSTEM_SCHTASKS = re.compile(
+    r"[A-Z]:[\\/]Windows[\\/](?:System32|SysWOW64)[\\/]schtasks\.exe",
+    re.ASCII | re.IGNORECASE,
+)
+_SCHTASKS_CREATE = re.compile(
+    r'[ \t]*(?:"([^"\r\n]+)"|([^ \t"\r\n]+))[ \t]+/create(?=[ \t]|$)',
+    re.ASCII | re.IGNORECASE,
+)
+_COMMAND_ARGUMENT = r'(?:"[^"\r\n]*"|[^ \t"\r\n]+)'
+_COMMAND_ARGUMENTS = re.compile(rf"{_COMMAND_ARGUMENT}(?:[ \t]+{_COMMAND_ARGUMENT})*[ \t]*")
 # Four characters minimum and underscores allowed: short particles, hostname
 # labels such as "may" from MAY-LAB-01 and path fragments cannot authorize
 # evidence, while "t1003_001" stays one token.
@@ -296,13 +307,47 @@ def evidence_tokens(text: str, *, allow_attack_identifiers: bool = False) -> set
     )
 
 
+def observes_schtasks_create(event_id: object, image: object, command_line: object) -> bool:
+    """Recognize a recorded command in process creation telemetry, without inferring its outcome."""
+    if not ((type(event_id) is int and event_id == 1) or event_id == "1"):
+        return False
+    if not isinstance(image, str) or not _SYSTEM_SCHTASKS.fullmatch(image):
+        return False
+    if not isinstance(command_line, str) or any(char in command_line for char in "\r\n\0"):
+        return False
+    match = _SCHTASKS_CREATE.match(command_line)
+    if match is None:
+        return False
+    executable = (match[1] or match[2]).replace("/", "\\").lower()
+    if executable not in {"schtasks", "schtasks.exe", image.replace("/", "\\").lower()}:
+        return False
+    arguments = command_line[match.end() :].strip(" \t")
+    if _COMMAND_ARGUMENTS.fullmatch(arguments) is None:
+        return False
+    tokens = re.findall(_COMMAND_ARGUMENT, arguments)
+    lowered = [token.lower() for token in tokens]
+    if any(token in lowered for token in ("/query", "/delete", "/change", "/run", "/end")):
+        return False
+    for switch in ("/tn", "/tr"):
+        if lowered.count(switch) != 1:
+            return False
+        index = lowered.index(switch) + 1
+        if index == len(tokens):
+            return False
+        value = tokens[index].strip('"').strip()
+        if not value or value.startswith("/"):
+            return False
+    return True
+
+
 def is_supporting_document(
     result: RetrieveResult,
     evidence_text: str,
     *,
     allow_attack_identifiers: bool = False,
+    schtasks_create_observed: bool = False,
 ) -> bool:
-    """Whether one ATT&CK document is tied to the alert/query by a shared token.
+    """Whether one ATT&CK document is tied to the alert/query by observed evidence.
 
     Relevance uses the document **title**, or an identifier-like token (one
     containing a digit) anywhere in the document. Free prose in the description
@@ -317,6 +362,14 @@ def is_supporting_document(
     if result.type != "attack" or not evidence_text.strip():
         return False
     query_tokens = evidence_tokens(evidence_text, allow_attack_identifiers=allow_attack_identifiers)
+    # This flag identifies explicit analyst lookups at the /retrieve boundary.
+    # Their relevance follows the existing title/identifier matching below.
+    if (
+        not allow_attack_identifiers
+        and result.id == "T1053.005"
+        and (schtasks_create_observed or "schtasks" in query_tokens)
+    ):
+        return schtasks_create_observed
     if not query_tokens:
         return False
     title_tokens = evidence_tokens(result.title, allow_attack_identifiers=allow_attack_identifiers)
@@ -337,6 +390,7 @@ def assess_evidence(
     *,
     evidence_text: str = "",
     allow_attack_identifiers: bool = False,
+    schtasks_create_observed: bool = False,
     weak_score: float = DEFAULT_WEAK_SCORE,
     supported_score: float = DEFAULT_SUPPORTED_SCORE,
     citation_score: float = DEFAULT_CITATION_SCORE,
@@ -383,6 +437,7 @@ def assess_evidence(
             result,
             evidence_text,
             allow_attack_identifiers=allow_attack_identifiers,
+            schtasks_create_observed=schtasks_create_observed,
         )
     ]
     if supporting:
@@ -410,6 +465,7 @@ def select_citations(
     *,
     evidence_text: str = "",
     allow_attack_identifiers: bool = False,
+    schtasks_create_observed: bool = False,
     citation_score: float = DEFAULT_CITATION_SCORE,
 ) -> list[RetrieveResult]:
     """The results a supported answer may cite, preserving the ranking.
@@ -430,6 +486,7 @@ def select_citations(
             result,
             evidence_text,
             allow_attack_identifiers=allow_attack_identifiers,
+            schtasks_create_observed=schtasks_create_observed,
         )
     ]
     return [result.model_copy(update={"rank": rank}) for rank, result in enumerate(cited, start=1)]
@@ -441,6 +498,7 @@ def apply_evidence_gate(
     *,
     evidence_text: str = "",
     allow_attack_identifiers: bool = False,
+    schtasks_create_observed: bool = False,
     weak_score: float = DEFAULT_WEAK_SCORE,
     supported_score: float = DEFAULT_SUPPORTED_SCORE,
     citation_score: float = DEFAULT_CITATION_SCORE,
@@ -456,6 +514,7 @@ def apply_evidence_gate(
         results,
         evidence_text=evidence_text,
         allow_attack_identifiers=allow_attack_identifiers,
+        schtasks_create_observed=schtasks_create_observed,
         weak_score=weak_score,
         supported_score=supported_score,
         citation_score=citation_score,
@@ -466,6 +525,7 @@ def apply_evidence_gate(
             decision,
             evidence_text=evidence_text,
             allow_attack_identifiers=allow_attack_identifiers,
+            schtasks_create_observed=schtasks_create_observed,
             citation_score=citation_score,
         ),
         decision,
@@ -487,5 +547,6 @@ __all__ = [
     "assess_evidence",
     "evidence_tokens",
     "is_supporting_document",
+    "observes_schtasks_create",
     "select_citations",
 ]
