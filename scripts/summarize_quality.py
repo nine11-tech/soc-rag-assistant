@@ -226,6 +226,7 @@ def summarize(documents: list[dict[str, Any]]) -> dict[str, Any]:
                 "missing_durations": latency_missing[key],
                 "missing_failed_durations": latency_missing_failed[key],
                 **summary,
+                "percentile_population": "successful_attempts_with_duration",
                 "p95_method": "nearest_rank_ceil_0.95n",
             }
         )

@@ -56,8 +56,9 @@ irrelevant. The cutoff is applied before deduplication.
 ## Offline synthesis adapter
 
 `python scripts/summarize_quality.py --input path/to/run.json --output path/to/new-summary.json`
-reads a **proposed interchange format**, not a claim of compatibility with an
-unmerged runner. `--input` may be repeated for disjoint case partitions of the
+reads a **proposed interchange format**. The #146 runner is merged, but its
+runner-to-interchange adapter remains to be provided and reviewed. `--input` may
+be repeated for disjoint case partitions of the
 same run; mismatched provenance or duplicate cases are refused. The output is
 always provisional, carries exact input-file hashes, and is created exclusively:
 existing files and historical runs are never overwritten. `PYTHONPATH=src` is

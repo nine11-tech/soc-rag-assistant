@@ -103,9 +103,30 @@ def test_failures_blocked_and_incomplete_latency_remain_visible() -> None:
     assert groups[("pipeline", "cold", "compact")]["failed"] == 1
     assert groups[("pipeline", "cold", "compact")]["missing_failed_durations"] == 1
     assert groups[("pipeline", "cold", "compact")]["n"] == 0
+    assert groups[("pipeline", "cold", "compact")]["median_ms"] is None
+    assert groups[("pipeline", "cold", "compact")]["p95_ms"] is None
+    assert all(
+        group["percentile_population"] == "successful_attempts_with_duration"
+        for group in groups.values()
+    )
     assert groups[("pipeline", "warm", "compact")]["missing_durations"] == 1
     assert groups[("http", "warm", "full")]["n"] == 1
     assert groups[("http", "warm", "compact")]["p95_method"] == "nearest_rank_ceil_0.95n"
+
+
+def test_latency_percentiles_use_successes_with_duration() -> None:
+    data = fixture()
+    data["cases"][0]["attempts"] = [attempt()]
+    data["cases"][0]["attempts"][0]["duration_ms"]["http"] = 12.0
+    data["cases"][1]["attempts"] = [attempt("timeout")]
+    data["cases"][1]["attempts"][0]["duration_ms"]["http"] = 900.0
+    data["cases"][2]["attempts"] = [attempt()]
+    data["cases"][2]["attempts"][0]["duration_ms"]["http"] = None
+    groups = {(g["kind"], g["phase"], g["mode"]): g for g in summarize([data])["latency"]}
+    group = groups[("http", "warm", "compact")]
+    assert group["percentile_population"] == "successful_attempts_with_duration"
+    assert (group["n"], group["median_ms"], group["p95_ms"]) == (1, 12.0, 12.0)
+    assert (group["failed"], group["missing_durations"]) == (1, 1)
 
 
 @pytest.mark.parametrize(
