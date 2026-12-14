@@ -1,0 +1,33 @@
+\chapter{Architecture de déploiement}\label{ch:stack}
+\section{Composants et réseau}
+Docker Compose regroupe les services du mode réel sur un même hôte. Le navigateur accède à Streamlit via l'ingress local. Streamlit transmet les demandes d'analyse à FastAPI sur le réseau interne. Chroma est ouvert par le processus API avec les fichiers d'index locaux. Le serveur llama.cpp partage l'espace réseau de l'API et écoute sur sa boucle locale \cite{compose,chaoui-contract}.
+
+\begin{figure}[htbp]\centering
+\newcommand{\stackmark}[2]{%
+  \includegraphics[trim=#1bp 176bp #2bp 190bp,clip,height=8mm]{technical/stack-marks.png}}
+\begin{tikzpicture}[stack/.style={bloc,fill=white,minimum height=2cm}]
+\node[bloc] (browser) at (0,0) {\layer{Navigateur}{Analyste SOC}};
+\node[bloc] (ingress) at (5.2,0) {\layer{Ingress}{Hôte local : 8501 / 8000}};
+\node[stack] (ui) at (10.4,0) {\stackmark{443}{1307}\\[2pt]\layer{Streamlit}{Interface bilingue}};
+\node[stack,draw=Ebrown] (assets) at (0,-3.3) {\stackmark{1295}{448}\\[2pt]\layer{Chroma}{Index embarqué}};
+\node[stack] (api) at (5.2,-3.3) {\stackmark{890}{890}\\[2pt]\layer{FastAPI + Pydantic}{Recherche avec MiniLM}};
+\node[stack,draw=reportviolet] (llm) at (10.4,-3.3) {\stackmark{1752}{25}\\[2pt]\layer{llama.cpp + Qwen}{GGUF, port local 8080}};
+\begin{scope}[on background layer]
+\node[boundary,fit=(ingress)(ui)(api)(llm)] (host) {};
+\end{scope}
+\node[tag,anchor=south east] at (host.north east) {\stackmark{26}{1740}\enspace Services Docker Compose};
+\draw[flow] (browser) -- (ingress);
+\draw[flow] (ingress) -- (ui);
+\draw[prep] (ingress) -- node[tag,left]{Port 8000} (api);
+\draw[flow] (ui.south) -- ++(0,-.56) -| ([xshift=9mm]api.north);
+\draw[flow] (api) -- node[tag,above]{HTTP} (llm);
+\draw[flow] (api) -- node[tag,above]{Accès local} (assets);
+\end{tikzpicture}
+\caption[Architecture de la pile locale]{Architecture de la pile locale. Les flèches indiquent qui appelle chaque service ou ouvre l'index. Les réponses reviennent par les mêmes liaisons. Le lien pointillé représente l'accès direct à l'API publiée sur l'hôte. Les marques sont des illustrations générées.}
+\label{fig:stack}
+\end{figure}
+
+\section{Préparation et modes d'exécution}
+Le service \texttt{prepare} vérifie et prépare les artefacts de référence et la copie d'index utilisée à l'exécution. Le démarrage sain établit que les points de service répondent, puis une requête métier permet de vérifier le parcours complet. Le mode simulé sert à exercer le contrat et l'interface sans charger la chaîne RAG et les poids du mode réel.
+
+Le déploiement réel fixe un contexte de 8\,192 tokens et un créneau d'inférence simultanée. Les poids sont montés en lecture seule. Le mode hors ligne de llama.cpp et les interfaces locales limitent les communications du chemin documenté. La reproduction requiert la version du code, les empreintes des artefacts, les paramètres de recherche et de génération, et la configuration de la machine \cite{compose,abdelhak-model}.

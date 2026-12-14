@@ -1,6 +1,6 @@
 # Rapport académique SOC RAG Assistant
 
-**Brouillon, non prêt à imprimer.** Base : `dev` c717c8a, 14 décembre 2026. Filière SITCN, ENSA Agadir ; encadrant Aimad Qazdar confirmé par Khalid. Aucun modèle entraîné par l'équipe (confirmation de Khalid) : chaîne RAG sur modèles préentraînés.
+**Version pour relecture.** Base : `dev` c717c8a, 14 décembre 2026. Filière SITCN, ENSA Agadir ; encadrant Aimad Qazdar confirmé par Khalid. Aucun modèle entraîné par l'équipe (confirmation de Khalid) : chaîne RAG sur modèles préentraînés.
 
 - [Répartition et procédure anti-conflits](CONTRIBUTING.md)
 - [Plan, budget et échéances](PLAN.md)
@@ -11,15 +11,21 @@
 
 ## Compilation
 
-Dépendances : pdfLaTeX, latexmk, Poppler (`pdfinfo`, `pdftoppm`), paquets LaTeX du modèle (dont babel français, lmodern, tikz, titlesec, titletoc, geometry) et tabularx. Aucun téléchargement ni modèle ML n'est nécessaire à la compilation.
+Sur Debian ou Ubuntu, installer les outils de compilation si nécessaire :
+
+```bash
+sudo apt-get install latexmk texlive-latex-base texlive-latex-extra texlive-lang-french texlive-pictures lmodern poppler-utils
+```
+
+Depuis la racine du dépôt, lancer la compilation :
 
 ```bash
 ./docs/report/build.sh
 ```
 
-Depuis `docs/report`, la commande manuelle est `latexmk -pdf -interaction=nonstopmode -halt-on-error -no-shell-escape -outdir=build main.tex`. Sortie locale ignorée : `build/main.pdf`. Le script échoue au-delà de 30 pages physiques, sur citations/références non résolues ou débordements. Il ne remplace ni la relecture du fond, ni le contrôle visuel des pages, ni la vérification des liens PDF.
+Ouvrir le fichier `docs/report/build/main.pdf`. Le script vérifie la limite de 30 pages, les références et les débordements signalés par LaTeX. Les modèles et les services applicatifs sont indépendants de la compilation du PDF.
 
-Le squelette contient sept fichiers d'auteur ; les parties autres que Khalid restent à compléter/valider par leurs propriétaires. Le PDF actuel est une prévisualisation, pas une preuve de livraison finale. Les références internes sont épinglées au commit source ; ajouter une bibliographie primaire vérifiée avant finalisation. Aucun entraînement, campagne live ni changement applicatif n'est effectué ici.
+Le document compilé à partir de `main.tex` utilise les chapitres de `technical/`. Les schémas TikZ y décrivent la pile Docker, le RAG, le filtre de preuves, l'inférence Qwen et le parcours analyste. Les références associent littérature primaire et sources versionnées du projet. Les anciens chapitres et illustrations restent disponibles pour consultation dans leurs dossiers d'origine.
 
 ## Modèle fourni
 

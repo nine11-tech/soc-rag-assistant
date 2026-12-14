@@ -1,0 +1,32 @@
+\chapter{Architecture du LLM local}\label{ch:llm}
+\section{Modèle et calcul d'inférence}
+Qwen3-4B-Instruct-2507 est un Transformer décodeur dense de la famille Qwen3. La fiche du modèle indique 36 couches, 32 têtes de requête et 8 têtes de clés et valeurs. L'attention causale limite chaque position au contexte déjà disponible. L'attention à requêtes groupées partage les clés et valeurs entre plusieurs têtes de requête. Dans chaque couche, l'attention agrège le contexte et un réseau à propagation avant transforme les représentations. La projection finale produit les scores du prochain token \cite{qwen-card,qwen-paper}.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+\node[bloc] (prompt) at (0,0) {\layer{Messages d'analyse}{Consignes, faits et sources}};
+\node[model] (tokens) at (5.15,0) {\layer{Entrée du modèle}{ID de tokens et embeddings}};
+\node[model] (transformer) at (10.3,0) {\layer{36 blocs Qwen3}{Attention causale GQA, MLP}};
+\node[bloc] (checks) at (0,-2.4) {\layer{Validation côté Python}{Schéma, faits, références}};
+\node[model] (output) at (5.15,-2.4) {\layer{Séquence produite}{JSON selon le contrat}};
+\node[model] (next) at (10.3,-2.4) {\layer{Projection et décodage}{Token suivant}};
+\draw[flow] (prompt) -- (tokens);
+\draw[flow] (tokens) -- (transformer);
+\draw[flow] (transformer) -- (next);
+\draw[flow] (next) -- (output);
+\draw[flow] (output) -- (checks);
+\draw[prep] (next.east) -- ++(.55,0) |- ([yshift=6mm]tokens.north)
+  node[pos=.65,above,tag]{Réinjecter le token sélectionné} -- (tokens.north);
+\end{tikzpicture}
+\caption[Architecture d'inférence de Qwen]{Architecture d'inférence simplifiée. Les blocs violets correspondent au traitement par le moteur local. Les contrôles Python sont exécutés à l'extérieur du modèle.}
+\label{fig:llm}
+\end{figure}
+
+Le moteur tokenise le prompt, convertit les identifiants en embeddings, puis traite la séquence initiale et mémorise les clés et valeurs d'attention. Le décodage réutilise ce cache et ajoute les tokens un par un. Le contexte de 8\,192 tokens configuré pour le service est un budget local qui couvre l'entrée et la génération. Le fichier GGUF en quantification \texttt{Q4\_K\_M} réduit l'espace occupé par les poids. Le cache, les buffers et les autres services contribuent aussi à l'usage mémoire \cite{compose,abdelhak-model}.
+
+\section{Intégration au rapport}
+FastAPI effectue la recherche et la décision de preuve avant l'appel à llama.cpp. Le fournisseur transmet les messages et un schéma de sortie au point d'entrée de complétion locale. La configuration du fournisseur prévoit une température par défaut de 0 et une graine de 42. Ces réglages aident à encadrer les essais, dont la reproduction dépend aussi de l'image du moteur, du modèle et des entrées exactes \cite{provider-code}.
+
+Le chemin \texttt{full} est le défaut de la composition réelle. Le chemin \texttt{compact} est activable par configuration. Il restreint certaines sélections à des identifiants autorisés et reconstruit ensuite leurs données depuis les champs et références conservés. L'équipe utilise des modèles préentraînés et ne modifie pas leurs poids \cite{compose,compact-report}.
+
+Le schéma JSON contrôle la structure. Le code contrôle aussi les identifiants de technique, les références et le rattachement d'éléments structurés aux observations. Ces vérifications réduisent plusieurs classes d'erreurs. Une phrase libre, un impact supposé ou une recommandation peuvent encore demander un arbitrage humain \cite{generation-code}.

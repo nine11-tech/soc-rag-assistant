@@ -1,51 +1,41 @@
 \documentclass[a4paper,11pt,openany]{report}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage{lmodern,array,tabularx}
+\usepackage{lmodern,array,tabularx,booktabs,amsmath,microtype}
+\PassOptionsToPackage{english}{babel}
 \usepackage{ensa-a}
-\usetikzlibrary{arrows.meta,positioning,calc}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds}
 \usepackage[hidelinks]{hyperref}
 \input{frontmatter/meta}
-\hypersetup{pdftitle={SOC RAG Assistant - Aide à l'analyse des alertes de sécurité},pdfauthor={Équipe SOC RAG Assistant}}
-\setcounter{tocdepth}{1}
-\setlength{\parskip}{.45em}
-% Keep template palette and cover; fit multi-level section numbers cleanly.
-\titleformat{\section}[hang]{\bfseries\Large\color{Egreen}}{}{0pt}{\colorbox{Egreen}{\color{white}\normalsize\thesection}\quad #1}
-\titlespacing*{\section}{0pt}{1.2em}{.5em}
-\titlecontents{section}[2.2em]{\addvspace{.3em}}{\contentslabel{2.2em}}{}{\titlerule*[.5em]{.}\contentspage}
+\hypersetup{pdftitle={SOC RAG Assistant — Architecture et évaluation},pdfauthor={Équipe SOC RAG Assistant}}
+\setcounter{tocdepth}{0}
+\setlength{\parskip}{.55em}
+\setlength{\textfloatsep}{12pt plus 3pt minus 2pt}
+\setlength{\intextsep}{10pt plus 3pt minus 2pt}
 \renewcommand{\thesection}{\thechapter.\arabic{section}}
+\titleformat{\chapter}[hang]{\huge\bfseries\color{Egreen}}{\thechapter}{.65em}{#1}
+\titleformat{name=\chapter,numberless}[hang]{\huge\bfseries\color{Egreen}}{}{0pt}{#1}
+\titlespacing*{\chapter}{0pt}{8pt}{18pt}
+\titleformat{\section}[hang]{\Large\bfseries\color{Egreen}}{\thesection}{.65em}{#1}
+\titlespacing*{\section}{0pt}{1.15em}{.35em}
 \newcommand{\Liminaire}[1]{\chapter*{#1}\phantomsection\addcontentsline{toc}{chapter}{#1}}
-\input{figures/anass/diagrammes}
-% Shared file: Khalid only. Owner files and references are listed in CONTRIBUTING.md.
+\input{technical/styles}
 \begin{document}
 \pagenumbering{gobble}
 \pagedegarde{\TitreProjet}{\FiliereProjet}{\AnneeProjet}{\EquipeProjet}{\EncadrementProjet}
-\clearpage\pagenumbering{roman}
-\input{frontmatter/abstracts}
+\clearpage\pagenumbering{roman}\pagestyle{ensareport}
+\input{technical/summary}
 \tableofcontents
-\clearpage
-\chapter*{Figures et tableaux}
-\makeatletter\@starttoc{lof}\medskip\@starttoc{lot}\makeatother
-\clearpage\pagenumbering{arabic}\pagestyle{ensareport}
-\input{frontmatter/introduction}
-\input{sections/01-khalid-soc}
-\input{sections/02-anass-connaissances}
-\input{sections/03-abdelhak-rag}
-\input{sections/04-chaoui-deploiement}
-\input{sections/05-mohamed-interface}
-\input{sections/06-hamza-evaluation}
-\input{sections/07-abdelaziz-securite}
-\input{frontmatter/conclusion}
-\clearpage
-\renewcommand{\bibname}{Bibliographie de travail}
-\begin{thebibliography}{99}
-\phantomsection\addcontentsline{toc}{chapter}{Bibliographie de travail}
-\input{references/khalid}
-\input{references/anass}
-\input{references/abdelhak}
-\input{references/chaoui}
-\input{references/mohamed}
-\input{references/hamza}
-\input{references/abdelaziz}
-\end{thebibliography}
+\vspace{1.4em}
+{\Large\bfseries\color{Egreen} Liste des figures}\par\medskip
+\makeatletter{\c@tocdepth=1\relax\@starttoc{lof}}\makeatother
+\clearpage\pagenumbering{arabic}
+\input{technical/01-introduction}
+\input{technical/02-systeme}
+\input{technical/03-rag}
+\input{technical/04-llm}
+\input{technical/05-analyse}
+\input{technical/06-evaluation}
+\input{technical/07-conclusion}
+\input{technical/bibliographie}
 \end{document}

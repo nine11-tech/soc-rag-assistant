@@ -1,0 +1,16 @@
+\definecolor{reportorange}{HTML}{A3462A}
+\definecolor{reportviolet}{HTML}{50468C}
+\tikzset{
+  bloc/.style={draw=Egreen!65,fill=Egreen!4,rounded corners=3pt,
+    align=center,text width=3.55cm,minimum height=1.4cm,
+    inner sep=5pt,font=\small\sffamily},
+  data/.style={bloc,draw=Ebrown!85!black,fill=Ebrown!9},
+  model/.style={bloc,draw=reportviolet!80,fill=reportviolet!8},
+  decision/.style={bloc,draw=reportorange!80,fill=reportorange!8},
+  flow/.style={-{Latex[length=2.1mm]},draw=Egreen!85,line width=.8pt},
+  prep/.style={flow,draw=Ebrown!85!black,dashed},
+  tag/.style={font=\footnotesize\sffamily\bfseries,text=Egreen,fill=white,inner sep=2pt,align=center},
+  boundary/.style={draw=Egreen!40,fill=Egreen!2,rounded corners=6pt,inner sep=10pt}
+}
+\newcommand{\layer}[2]{\textbf{#1}\\[-.5pt]{\footnotesize #2}}
+\newcommand{\repo}[2]{\href{https://github.com/nine11-tech/soc-rag-assistant/blob/c717c8a2d90989ddd4faf1fdc36d637b8615c022/#1}{#2}}

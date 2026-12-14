@@ -1,0 +1,29 @@
+\begingroup
+\small
+\let\originalbibitem\bibitem
+\renewcommand{\bibitem}[1]{\setlength{\itemsep}{2pt}\originalbibitem{#1}}
+\begin{thebibliography}{99}
+\phantomsection\addcontentsline{toc}{chapter}{Bibliographie}
+\bibitem{lewis} P. Lewis et al., \emph{Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks}, NeurIPS, 2020. \href{https://arxiv.org/abs/2005.11401}{arXiv:2005.11401}.
+\bibitem{minilm-paper} W. Wang et al., \emph{MiniLM: Deep Self-Attention Distillation for Task-Agnostic Compression of Pre-Trained Transformers}, NeurIPS, 2020. \href{https://arxiv.org/abs/2002.10957}{arXiv:2002.10957}.
+\bibitem{minilm-card} Sentence Transformers, \emph{all-MiniLM-L6-v2}, \href{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}{fiche du modèle}.
+\bibitem{qwen-paper} A. Yang et al., \emph{Qwen3 Technical Report}, 2025. \href{https://arxiv.org/abs/2505.09388}{arXiv:2505.09388}.
+\bibitem{qwen-card} Qwen Team, \emph{Qwen3-4B-Instruct-2507}, \href{https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507}{fiche du modèle}.
+\bibitem{mitre} MITRE, \emph{ATT\&CK Enterprise}, \href{https://attack.mitre.org/}{référentiel officiel}.
+\bibitem{sigma} SigmaHQ, \emph{Sigma Detection Format: Rules}, \href{https://sigmahq.io/docs/basics/rules.html}{documentation officielle}.
+\bibitem{compose} Équipe SOC RAG Assistant, \emph{Composition Docker du mode réel}, \repo{compose.real.yaml}{configuration versionnée}.
+\bibitem{rag-code} Équipe SOC RAG Assistant, \emph{Indexation et récupération}, \repo{src/knowledge_base/indexing}{indexation} et \repo{src/retrieval/dense.py}{récupération dense}.
+\bibitem{gate-code} Équipe SOC RAG Assistant, \emph{Admissibilité des preuves}, \repo{src/retrieval/no_evidence.py}{implémentation du filtre}.
+\bibitem{analysis-code} Équipe SOC RAG Assistant, \emph{Orchestration de l'analyse}, \repo{src/api/analyze.py}{analyse} et \repo{src/api/triage_orchestrator.py}{triage normalisé}.
+\bibitem{provider-code} Équipe SOC RAG Assistant, \emph{Fournisseur d'inférence locale}, \repo{src/generation/provider.py}{implémentation}.
+\bibitem{generation-code} Équipe SOC RAG Assistant, \emph{Validation du rapport}, \repo{src/generation/report.py}{génération} et \repo{src/guardrails/provenance.py}{provenance}.
+\bibitem{chat-code} Équipe SOC RAG Assistant, \emph{Suivi du rapport}, \repo{src/api/chat.py}{moteur de questions de suivi}.
+\bibitem{compact-report} Équipe SOC RAG Assistant, \emph{Sondes isolées de génération compacte}, \repo{reports/compact-generation/README.md}{compte rendu et artefacts}.
+\input{technical/biblio-khalid}
+\input{references/anass}
+\input{references/abdelhak}
+\input{references/chaoui}
+\input{references/hamza}
+\input{references/abdelaziz}
+\end{thebibliography}
+\endgroup

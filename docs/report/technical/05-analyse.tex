@@ -1,0 +1,42 @@
+\chapter{Du journal au tableau de bord}\label{ch:case}
+\section{Lecture d'un cas d'abstention}
+Dans l'exemple local \texttt{sysmon\_suspicious\_powershell.json} rapporté lors de la démonstration, le tableau de bord affiche le processus \texttt{powershell.exe} et l'hôte \texttt{WS-LAB-042.lab.local}. Il affiche aussi le motif « Les meilleurs résultats sont trop faibles pour être cités ». Cette formulation correspond à la branche des résultats faibles du filtre. L'observation de l'interface ne donne ni les scores exacts ni les passages retrouvés. Ces valeurs demandent une capture de recherche associée à l'exécution \cite{gate-code,analysis-code}.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+\node[bloc] (in) at (0,0) {\layer{Observation}{Processus et hôte affichés}};
+\node[decision] (proof) at (5.15,0) {\layer{Appui insuffisant}{Aucune référence autorisée}};
+\node[data] (report) at (10.3,0) {\layer{Rapport d'abstention}{Faits préservés, impact inconnu}};
+\node[bloc] (question) at (0,-2.3) {\layer{Question de suivi}{« Que manque-t-il ? »}};
+\node[bloc] (handle) at (5.15,-2.3) {\layer{Thème reconnu}{Lecture du rapport}};
+\node[data] (answer) at (10.3,-2.3) {\layer{Réponse de suivi}{Informations à collecter}};
+\draw[flow] (in) -- (proof);
+\draw[flow] (proof) -- (report);
+\draw[flow] (question) -- (handle);
+\draw[flow] (handle) -- (answer);
+\draw[prep] (report.south) -- ++(0,-.37)
+  -| node[pos=.35,above,tag]{Rapport en session} (handle.north);
+\end{tikzpicture}
+\caption[Parcours analyste avec abstention]{Parcours analyste avec abstention. La ligne du haut résume l'analyse initiale. Le suivi utilise le rapport déjà produit.}
+\label{fig:cas}
+\end{figure}
+
+Le nom du processus indique un outil observé. Pour étayer une hypothèse, l'analyste peut rechercher le processus parent, la ligne de commande, le contexte utilisateur, puis d'éventuels effets corrélés dans la télémétrie disponible. L'absence de technique dans le rapport est cohérente avec les règles du système. Elle ne détermine pas si l'activité était légitime.
+
+\begin{table}[htbp]\centering\small
+\begin{tabularx}{\linewidth}{@{}p{.27\linewidth}p{.23\linewidth}X@{}}
+\toprule
+Champ Sysmon & Champ normalisé & Lecture analyste\\
+\midrule
+\texttt{Computer} & \texttt{host} & Machine rapportée par le journal.\\
+\texttt{Image} & \texttt{image} & Processus rapporté, utile pour orienter la recherche.\\
+\texttt{CommandLine} & \texttt{command\_line} & Valeur de télémétrie à examiner si elle est disponible.\\
+\bottomrule
+\end{tabularx}
+\caption{Exemples de correspondance dans le parseur de normalisation \cite{khalid-ingestion}.}
+\end{table}
+
+\section{Pourquoi le suivi ne répond pas comme un chatbot généraliste}
+Le suivi associe la question à un thème, par exemple preuves manquantes, impact, confiance ou recommandations. Le moteur compose une réponse à partir du rapport de la session. Une question hors thème peut afficher un résumé et des suggestions. Le chemin de suivi est déterministe et ne déclenche ni nouvelle recherche documentaire ni inférence Qwen \cite{chat-code}.
+
+Les faits et sources restent inspectables dans le rapport structuré. La comparaison bilingue doit vérifier l'équivalence du sens, l'identité des faits et la cohérence des références. La collecte et l'escalade demeurent des décisions prises par une personne.

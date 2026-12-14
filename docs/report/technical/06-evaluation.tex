@@ -1,0 +1,60 @@
+\chapter{Évaluation et discussion}\label{ch:evaluation}
+\section{Protocole et population}
+L'évaluation doit distinguer la couverture des entrées, la qualité de récupération et la qualité des rapports. L'inventaire de transmission identifie treize cas éligibles parmi vingt cas synthétiques planifiés. Trois cas exigent plusieurs événements et quatre perdent des éléments nécessaires au passage par le contrat courant. Leur exclusion modifie la population susceptible d'être analysée \cite{khalid-inventory,hamza-freeze}.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+\node[bloc] (set) at (0,0) {\layer{20 cas planifiés}{Benchmark synthétique}};
+\node[data] (eligible) at (5.15,0) {\layer{13 cas éligibles}{Chemin normalisé actuel}};
+\node[bloc] (run) at (10.3,0) {\layer{13 abstentions rapportées}{Préexécution exploratoire}};
+\node[decision] (blocked) at (5.15,-2.15) {\layer{7 cas bloqués}{3 multi-événements, 4 pertes}};
+\draw[flow] (set) -- (eligible);
+\draw[flow] (eligible) -- (run);
+\draw[flow] (set.south) |- (blocked.west);
+\end{tikzpicture}
+\caption[Couverture et préexécution]{Couverture et préexécution. L'inventaire mesure la transmission des cas. Les treize abstentions sont des sorties signalées, sans jugement annoté de leur pertinence.}
+\label{fig:coverage}
+\end{figure}
+
+\section{Résultats disponibles}
+\begin{table}[htbp]\centering\small
+\begin{tabularx}{\linewidth}{@{}p{.26\linewidth}XX@{}}
+\toprule
+Type de preuve & Observation & Portée\\
+\midrule
+Test logiciel hors ligne & 2\,674 tests réussis, 12 ignorés, 6 sous-tests réussis \cite{hamza-retest}. & Révision historique \texttt{1c429e2}. Des tests exigent des artefacts absents.\\
+Préexécution du benchmark & 13 réponses HTTP 200 avec abstention, 7 cas bloqués \cite{hamza-partial}. & Résultat rapporté. Les artefacts d'origine n'ont pas été vérifiés indépendamment dans la note.\\
+Sonde de génération & Sur une entrée PowerShell, 1\,352 tokens et 184,242 s pour la sortie rejetée. La variante compacte émet 536 tokens en 65,634 s et passe les contrôles mécaniques \cite{compact-report}. & Deux essais isolés sur des références choisies manuellement. La mesure concerne le composant de génération.\\
+\bottomrule
+\end{tabularx}
+\caption{Résultats observés et portée de leur interprétation.}
+\end{table}
+
+Les sondes isolées démontrent qu'un modèle peut effectivement être appelé et produire une sortie contrôlable. La préexécution décrit un autre chemin, où la récupération et la décision précèdent l'inférence. Une baisse de durée sur deux sondes individuelles ne permet pas d'estimer un gain moyen. Un taux d'abstention peut refléter un filtre prudent, une récupération faible ou une perte d'information à l'entrée.
+
+\clearpage
+\section{Mesures à établir sur une campagne annotée}
+\begin{table}[htbp]\centering\small
+\begin{tabularx}{\linewidth}{@{}p{.23\linewidth}XX@{}}
+\toprule
+Indicateur & Numérateur / dénominateur ou mesure & Question étudiée\\
+\midrule
+Couverture d'entrée & Cas transmissibles / cas planifiés & Les données utiles arrivent-elles à l'API ?\\
+Rappel documentaire à \(k\) & Références attendues retrouvées dans les \(k\) premières / références attendues, sur les cas annotés qui en possèdent & La recherche trouve-t-elle les références attendues ?\\
+Abstention appropriée & Abstentions jugées correctes / abstentions annotées & L'absence de conclusion est-elle justifiée ?\\
+Taux d'affirmations non étayées & Affirmations non étayées / affirmations vérifiables annotées & Combien de déclarations dépassent les preuves ?\\
+Parité FR/EN & Rapports à faits et références équivalents / paires annotées & Le contenu stable survit-il au changement de langue ?\\
+Latence & Temps total et temps par étape, distributions par statut & Quelle attente réelle pour l'analyste ?\\
+\bottomrule
+\end{tabularx}
+\caption{Définitions proposées pour la campagne de qualité.}
+\end{table}
+
+Le cadrage retient une cible stricte de moins de 5\,\% d'hallucinations par affirmation. Les critères d'annotation doivent être fixés avant la campagne et appliqués aux affirmations vérifiables. Les cas sans génération et les erreurs techniques doivent être comptés dans leurs catégories pour éviter qu'une abstention systématique paraisse équivalente à une bonne qualité d'analyse \cite{khalid-metrics,hamza-freeze}.
+
+\section{Validité, sécurité et reproductibilité}
+Un jeu synthétique facilite le contrôle des entrées mais représente partiellement les usages réels. Des activités administratives peuvent partager des caractéristiques avec les scénarios étudiés. La double annotation indépendante et l'arbitrage doivent distinguer un désaccord d'interprétation d'une erreur du système \cite{abdelaziz-data}.
+
+Les chaînes d'un journal restent des données non fiables. L'application limite l'autorité des identifiants présents dans un événement, contrôle les références et rattache les faits au document d'entrée. La portée de ces mécanismes se mesure avec des cas où le contenu est trompeur ou ambigu et avec une vérification des phrases libres. Le résultat final exige à la fois des données de référence, des captures de recherche et les sorties versionnées.
+
+Pour chaque essai réel, il convient d'archiver la révision du code, le manifeste de corpus, les versions et empreintes des modèles et de l'index, la requête effective et les champs omis, la liste des candidats, la décision de preuve, le rapport brut et les temps par étape. Les artefacts doivent conserver un identifiant commun afin de relier les sorties de l'interface aux mesures d'API.
