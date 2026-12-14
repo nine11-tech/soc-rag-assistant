@@ -62,3 +62,42 @@ record must attach one immutable receipt containing:
 The 5 GiB LLM container limit is only one process limit; it is not a statement
 of the total RAM required by the host or by other services. Khalid's SecOps
 review and the operator's machine check must be recorded with the receipt.
+
+## Linux resource evidence and current handoff
+
+One bounded synthetic SC-02 request completed on Abdelhak's Linux host at
+application revision `649bcbf54c97be629f4b23ba85089feae1ca1a0d`, using application
+image `sha256:2077a80f3bd05621dc2895a9608625dad2ad6437f8f9eedcad65dfa07553dab7`.
+The run used real/dense retrieval, compact-0.6.4 and index
+`idx-17e1ba32b830ce09`. Capture was disabled. HTTP 200 took 31.311 seconds;
+one completed request does not establish a latency distribution or sustained
+capacity. The private resource bundle's SHA256SUMS digest is
+`eaa0a180e3f88042893126650ccf5b64c438b42c05a237d0a20d3bdc9bad9fd0`.
+Original requests, responses and resource samples remain outside Git.
+
+Across 33 samples, minimum host MemAvailable was 3.679 GiB. Kernel memory
+peaks, including startup, were 2.980 GiB for llama.cpp, 0.502 GiB for the API
+and 0.078 GiB for the UI. Recorded OOM counters were zero. Host swap use
+started at 3.100 GiB and reached 3.243 GiB; the increase cannot be attributed
+solely to the application. Sampling may miss short host-memory troughs.
+API/UI had no hard memory limits in the saved inspection.
+
+Khalid's supplied private review accepts this bounded evidence and finds no
+blocking SOC wording issue in that single report. It supports retaining the
+host for a proposed sequential campaign, subject to the final receipt and
+separate execution conditions. It does not complete S4-05 or the evaluation.
+
+PR #143 now proposes server, runner and capture integration at
+`336e0888c55c33475f14ace6a810352e41232b3b`, including the #162 local-operator
+binding and the #165 retrieval corrections. Its three CI checks passed.
+This source revision differs from the resource-tested build above. Before
+dispatch, record the reviewed final revision and its actual application image,
+verify runtime assets and effective prompt/schema identities on the selected
+host, and reconcile capture-enabled operation with the historical test.
+Neither the earlier image identity nor its resource observations attest this
+new combination. SC-03 must still abstain before token counting or generation.
+
+The separate historical 13-case evaluation returned only abstentions. The
+merged retrieval correction does not establish improved campaign coverage;
+that requires an agreed, preserved rerun. No quality metric or new execution
+approval is implied by this card.
