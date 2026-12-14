@@ -79,8 +79,9 @@ disables access logging, whose URLs are outside this allowlist.
 
 ## Integration boundary
 
-`/analyze` traces the existing pipeline invocation and report references (these
-are **fake report citations**, not retrieval evidence). `/retrieve` emits
+`/analyze` traces the existing pipeline invocation and permitted report references
+from the selected fake or real analysis path; these are not retrieval evidence.
+`/retrieve` emits
 `query_build` and `retrieval` with shared IDs for text, Sysmon, JSON and normalized
 requests. For text/Sysmon/JSON, query construction and retrieval are timed separately.
 For normalized alerts, `query_build` selects the triage path; `retrieval` times

@@ -60,6 +60,40 @@ version labels, not verified artifact hashes. The summarizer retains at most two
 distinct fingerprints per version field and reports `single`, `mixed` or
 `unknown`, without making arbitrary version strings metric labels.
 
+## Final candidate evidence
+
+The operator should use the exact approved candidate and existing authorized run;
+collecting the logs does not require another analysis or model call. Before the
+run, record the checkout SHA, deployment receipt and effective image ID/digest,
+the reviewed Compose files and their hashes, the trace logger configuration,
+the declared `SOC_CODE_REVISION` and the relevant non-secret activation settings.
+Verify the effective API command includes the log configuration and disabled
+access log, and that the mounted logging file enables `soc_assistant.trace` at
+INFO. Review resolved Compose configuration privately: it may contain secrets.
+Record the run identity and UTC collection window, and check for log rotation.
+
+After the authorized run, collect a snapshot to access-controlled storage outside
+Git. For example, in a Bash shell with the same Compose project and files as the
+running candidate, replace the timestamps and private directory below:
+
+```bash
+docker compose -f compose.yaml -f compose.monitoring.local.yaml logs --no-log-prefix --since "$START_UTC" --until "$END_UTC" api > "$PRIVATE_DIR/api.log"
+echo "collection exit: $?"
+PYTHONPATH=src python -m observability.monitoring --stdin < "$PRIVATE_DIR/api.log" > "$PRIVATE_DIR/summary.json"
+echo "summary exit: $?"
+sha256sum "$PRIVATE_DIR/api.log" "$PRIVATE_DIR/summary.json"
+```
+
+Record the actual commands, each exit code, timestamps and hashes with the
+deployment receipt; retain the raw snapshot privately, never in Git. Inspect the
+summary for nonzero entered analysis events and available status, duration,
+error, abstention and version values, including missing/null/invalid counters.
+Reconcile version fingerprints with the manifest and effective image; declared
+labels alone do not verify the runtime. A zero error count does not exercise an
+error path. `feedback` remains unavailable, and absent events or incomplete logs
+are not evidence of successful activation. The summary is an aggregate control
+log, not an official benchmark or proof of analyst review.
+
 ## Reading the output
 
 - `counts`: entered analysis stages, `ok`/`error`, malformed and ignored lines,
