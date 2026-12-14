@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -642,4 +643,7 @@ def test_lifecycle_refuses_api_only_recovery_and_scopes_successful_cleanup(
     )
     deleted = [line.rsplit(" ", 1)[-1] for line in commands.splitlines() if "volume rm" in line]
     assert deleted == [f"{PROJECT}_reference", f"{PROJECT}_runtime"]
-    assert "prune" not in commands and "up --" not in commands and "fake-project" not in commands
+    # A random --config path can end in "up"; inspect arguments, not substrings.
+    tokens = [shlex.split(line) for line in commands.splitlines()]
+    assert all("prune" not in args and "up" not in args for args in tokens)
+    assert "fake-project" not in commands
