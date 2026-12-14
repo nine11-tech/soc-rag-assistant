@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from api import main
+from api.fake_corpus import ATTACK_TECHNIQUES
 from api.retriever import FakeRetriever, Retriever
 from api.schemas import BilingualText, RetrieveResponse, RetrieveResult
 from api.triage_orchestrator import EVIDENCE_LIMITATION, behavior_evidence_text, triage
@@ -533,6 +534,18 @@ def test_fake_keyword_scores_are_not_gated() -> None:
     assert gated == found and decision is None
 
 
+def test_sigma_first_does_not_veto_independently_supported_synthetic_reference() -> None:
+    found = [
+        sigma_result(1, "synthetic-rule", 0.55, "Synthetic marker detection"),
+        attack_result(2, "T9999", 0.51, title="SyntheticMarker"),
+    ]
+    citations, decision = apply_evidence_gate(
+        found, "cosine_similarity", evidence_text="SyntheticMarker"
+    )
+    assert decision is not None and decision.sufficient
+    assert [item.id for item in citations] == ["T9999"]
+
+
 def test_calibrated_scores_are_gated() -> None:
     gated, decision = apply_evidence_gate(results(0.49), "cosine_similarity")
 
@@ -547,6 +560,29 @@ def test_invalid_thresholds_are_refused() -> None:
         assess_evidence(results(0.5), supported_score=1.5)
     with pytest.raises(ValueError):
         assess_evidence(results(0.5), citation_score=0.9)
+
+
+@pytest.mark.parametrize("lookup_kind", ["title", "identifier"])
+def test_explicit_schtasks_lookup_preserves_relevance(
+    monkeypatch: pytest.MonkeyPatch, lookup_kind: str
+) -> None:
+    reference = next(item for item in ATTACK_TECHNIQUES if "schtasks" in item["keywords"])
+    hit = attack_result(
+        1,
+        reference["id"],
+        0.80,
+        title=reference["title"],
+        snippet=f"Independent lookup reference {reference['id']}",
+    )
+    client = api_with([hit], monkeypatch)
+    query = "Scheduled Task schtasks" if lookup_kind == "title" else f"schtasks {reference['id']}"
+
+    response = client.post("/retrieve", json={"query": query, "top_k": 5})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["evidence_status"] == "supported"
+    assert [item["id"] for item in body["results"]] == [reference["id"]]
 
 
 # ---------------------------------------------------------------------------

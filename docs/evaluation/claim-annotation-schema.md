@@ -149,11 +149,52 @@ Columns: `run_id,case_id,outcome,output_path,note`. Each of the 20 cases is decl
 | Outcome | Meaning | Rule |
 | --- | --- | --- |
 | `annotated` | The run produced a report and its claims are in the claim file | At least one claim |
+| `abstained` | The run produced a valid report with no claim to annotate (for example a report-level abstention) | No claim; `output_path` is the canonical case report `<run>/<case_id>/report.json` (name set with `--report-name`), listed with its exact digest in the run receipt; it must validate strictly as an `IncidentReport` (contract v0.2) with `abstained: true`, an `abstention_reason` and no hypothesis |
 | `failed` | The run produced no usable report (error, timeout, invalid output) | No claim; `output_path` is the run's record of the failure |
 | `missing` | The run has no output at all for the case | No claim; `note` says why |
 
-A failed or missing output is declared here. No claim is invented for it, and the checker refuses a
-claim for a case declared `failed` or `missing`.
+An abstained, failed or missing output is declared here. No claim is invented for it, and the
+checker refuses a claim for a case declared `abstained`, `failed` or `missing`. Whether an
+abstention counts in the scores is a scoring policy decision (see above), not a checker rule.
+
+The `abstained` check validates the report against `api.schemas.IncidentReport` as it is in the
+checked-out code (contract v0.2 at the time of writing). It does not read a contract version from
+the run. To re-check a frozen run, check out the code revision recorded in its manifest first, so
+the report is validated against the contract that produced it.
+
+## Preparing the annotation (`scripts/prepare_claim_annotations.py`)
+
+The run is first copied to `reports/evaluation-runs/<run_id>/` with
+`scripts/run_benchmark.py --export-run`. The setup script then works in
+`artifacts/evaluation/claim-annotation/<run_id>/`, which Git ignores. It never fills a label, an
+agreement or a decision.
+
+1. `units` writes `claims.draft.csv`, one row per text of each valid report, and
+   `claim-annotation-cases.draft.csv`, a draft outcome for each of the 20 cases: `annotated`
+   for a valid report, `missing` with the blocking reason for a case blocked before dispatch or
+   absent from the run, and `failed` pointing to `response-meta.json` otherwise. Each report
+   must be listed with its exact digest in `SHA256SUMS`. Only one language is extracted
+   (`--language`, default `en`), so a bilingual report is not counted twice. With
+   `--attack-stix`, `mitre_comparison` is filled with the categories below.
+2. Annotator A copies `claims.draft.csv` to `claims.csv` and splits each text into claims there:
+   one row per claim, the words copied from the report, a `claim_kind` for every row (the summary
+   has none in the draft) and `claim_id` renumbered within the case.
+3. `sheets` writes `labels-A.csv` and `labels-B.csv` from `claims.csv`: the same claims with empty
+   `annotator`, `label`, `rationale` and `evidence_pointers`. Each reviewer receives only their own
+   sheet.
+4. `merge` checks that both sheets carry the claims of `claims.csv` unchanged, one annotator name
+   per sheet and two different names, then writes `reports/claim-annotations.csv`: the evidence
+   pointers of both sheets, `agreement`, and `agreed` with `final_label` or `disputed` for S5-12.
+
+Drafts, sheets and the merged file are never overwritten. The outcome draft is reviewed and copied
+to `reports/claim-annotation-cases.csv` by hand. A report-level abstention is drafted as
+`annotated` with a note: its claims are labelled, or the case is declared `abstained`.
+
+```bash
+python scripts/prepare_claim_annotations.py units --run-id <run_id> --attack-stix <bundle>
+python scripts/prepare_claim_annotations.py sheets --run-id <run_id>
+python scripts/prepare_claim_annotations.py merge --run-id <run_id>
+```
 
 ## Commands
 
