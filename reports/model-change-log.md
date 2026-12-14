@@ -31,7 +31,9 @@ other words overlap the reference title. This lets a
 retrieved T1053.005 document pass the relevance check. The command
 records a requested operation. Task creation and execution require separate
 evidence. The `/query` regression, command text quoted by another executable,
-and omitted command line cases do not satisfy this rule.
+and omitted image or command line cases do not satisfy this rule.
+Each omission is tested at 0.50 and 0.51 in both analysis paths while the
+other required field remains fitted.
 
 In the initial retrieval-only comparison on the same 13 eligible normalized inputs
 from `12fc502`, with the local `idx-17e1ba32b830ce09` index, effective queries

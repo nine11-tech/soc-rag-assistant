@@ -252,6 +252,50 @@ def test_scheduled_task_reference_requires_fitted_creation_evidence(
     )
 
 
+@pytest.mark.parametrize("source", ["normalized", "sysmon"])
+@pytest.mark.parametrize("omitted_field", ["image", "command"])
+@pytest.mark.parametrize("score", [0.50, 0.51])
+def test_creation_reference_requires_both_fitted_fields(
+    source: AlertSource, omitted_field: str, score: float
+) -> None:
+    offline = OfflineAnalysis(fits=lambda query: omitted_field not in query.lower())
+    offline.search.rows = [
+        RetrieveResult(
+            rank=1,
+            type="attack",
+            id=SCHEDULED_TASK_REFERENCE["id"],
+            version="20.0",
+            title=SCHEDULED_TASK_REFERENCE["title"],
+            score=score,
+            snippet=SCHEDULED_TASK_REFERENCE["snippet"],
+            tags=[],
+        )
+    ]
+    alert = (
+        {
+            "time": "2025-06-19T09:42:11Z",
+            "event_id": 1,
+            "image": r"C:\Windows\System32\schtasks.exe",
+            "command_line": SYNTHETIC_TASK_COMMAND,
+        }
+        if source == "normalized"
+        else {
+            "EventID": 1,
+            "Image": r"C:\Windows\System32\schtasks.exe",
+            "CommandLine": SYNTHETIC_TASK_COMMAND,
+        }
+    )
+    context = offline.service._search(AnalyzeRequest(source=source, alert=alert))
+    assert any(omitted_field in field.lower() for field in context.omitted)
+    assert any(
+        ("command" if omitted_field == "image" else "image") in field.lower()
+        for field in context.fitted_evidence_fields
+    )
+    assert context.decision is not None and not context.decision.sufficient
+    assert not context.references
+    assert not offline.provider.calls
+
+
 @pytest.mark.parametrize("source", ["sysmon", "json"])
 @pytest.mark.parametrize("language", ["fr", "en"])
 def test_supported_request(offline: OfflineAnalysis, source: str, language: str) -> None:
