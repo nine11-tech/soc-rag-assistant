@@ -125,11 +125,12 @@ def build_test_index(
     collection: str | None = "test_collection_1",
     dry_run: bool = False,
     attack_input: Path | None = None,
+    source_manifest: Path = SOURCE_MANIFEST,
 ) -> dict[str, Any]:
     return build_index(
         attack_input=attack_input or write_attack_input(tmp_path),
         sigma_input=write_sigma_input(tmp_path),
-        source_manifest_path=SOURCE_MANIFEST,
+        source_manifest_path=source_manifest,
         sigma_manifest_path=SIGMA_MANIFEST,
         attack_chunks_output=tmp_path / "attack_chunks.jsonl",
         sigma_chunks_output=tmp_path / "sigma_chunks.jsonl",
@@ -225,13 +226,30 @@ def test_simulated_update_preserves_document_ids_and_previous_index(tmp_path: Pa
     records = [json.loads(line) for line in attack_input.read_text(encoding="utf-8").splitlines()]
     technique = next(record for record in records if record["attack_id"] == "T1059")
     technique["description"] += " Simulated source update for the reindexing check."
+    for record in records:
+        record["source"]["version"] = "21.0-synthetic"
     attack_input.write_text(
         "".join(json.dumps(record, sort_keys=True) + "\n" for record in records),
         encoding="utf-8",
     )
 
+    source_catalog = yaml.safe_load(SOURCE_MANIFEST.read_text(encoding="utf-8"))
+    attack_source = next(
+        source
+        for source in source_catalog["sources"]
+        if source["source_id"] == "mitre_attack_enterprise"
+    )
+    attack_source["version"] = "21.0-synthetic"
+    attack_source["source_revision"] = "synthetic-test-revision"
+    candidate_catalog = tmp_path / "candidate-source-manifest.yml"
+    candidate_catalog.write_text(yaml.safe_dump(source_catalog), encoding="utf-8")
+
     second = build_test_index(
-        tmp_path, index_version=None, collection=None, attack_input=attack_input
+        tmp_path,
+        index_version=None,
+        collection=None,
+        attack_input=attack_input,
+        source_manifest=candidate_catalog,
     )
     new_chunks = [
         json.loads(line)
@@ -245,6 +263,8 @@ def test_simulated_update_preserves_document_ids_and_previous_index(tmp_path: Pa
     active = json.loads(active_path.read_text(encoding="utf-8"))
 
     assert first["index_version"] != second["index_version"]
+    assert first["sources"]["mitre_attack_enterprise"]["source_version"] == "20.0"
+    assert second["sources"]["mitre_attack_enterprise"]["source_version"] == "21.0-synthetic"
     assert second["status"] == "active_full"
     assert second["smoke_tests"]["passed"] is True
     assert old_ids <= new_ids
