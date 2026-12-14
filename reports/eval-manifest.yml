@@ -437,8 +437,8 @@
     "mapping_sha256_exact": "c242751be6600f9f52b9b5f9f6324cd8d360795e892ecc805c547bdd198fe48e",
     "mapping_identity_scope": {
       "file": "docs/evaluation/s5-09-evidence-mapping.json",
-      "byte_convention": "git_blob_lf",
-      "sha256_exact_scope": "exact LF bytes of Git blob at reviewed HEAD, 29309 bytes",
+      "byte_convention": "git_blob_lf_from_uniform_checkout",
+      "sha256_exact_scope": "exact LF bytes of Git blob at reviewed HEAD, 29309 bytes; checker explicitly reconstructs LF bytes from a uniform CRLF checkout, without asserting its exact checkout hash or independently reading the Git blob",
       "windows_checkout_example_sha256": "e9b88f4f8691f819dcca5e8085c2e67e3e4ddbdb838148390d5dd218f2b5e6ed",
       "windows_checkout_note": "exact CRLF checkout bytes, 30053 bytes; not the Git blob digest. The runner hashes actual bytes; verify the checkout used for execution."
     }

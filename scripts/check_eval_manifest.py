@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import re
-import subprocess
 from pathlib import Path
 
 import yaml
@@ -28,37 +27,29 @@ MAPPING_PATH = "docs/evaluation/s5-09-evidence-mapping.json"
 
 
 def check_mapping_identity(candidate: object) -> list[str]:
-    """Check the exact committed LF blob and its LF or CRLF working-tree checkout."""
+    """Check explicitly reconstructed LF bytes, without calling a checkout hash exact LF."""
     if not isinstance(candidate, dict):
         return ["missing endpoint_candidate mapping identity"]
     scope = candidate.get("mapping_identity_scope")
     if (
         not isinstance(scope, dict)
         or scope.get("file") != MAPPING_PATH
-        or scope.get("byte_convention") != "git_blob_lf"
+        or scope.get("byte_convention") != "git_blob_lf_from_uniform_checkout"
     ):
-        return ["mapping identity must designate the Git LF blob and its repository path"]
+        return ["mapping identity must designate the LF reconstruction and repository path"]
     expected = candidate.get("mapping_sha256_exact")
     if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
         return ["mapping_sha256_exact must be a SHA-256 digest"]
     try:
-        blob = subprocess.run(
-            ["git", "-C", str(ROOT), "show", f"HEAD:{MAPPING_PATH}"],
-            check=True,
-            capture_output=True,
-            timeout=30,
-        ).stdout
         checkout = (ROOT / MAPPING_PATH).read_bytes()
-    except (OSError, subprocess.SubprocessError):
-        return ["cannot read mapping Git blob or checkout"]
-    if b"\r\n" in blob:
-        return ["mapping Git blob is not LF-only"]
-    errors = []
-    if hashlib.sha256(blob).hexdigest() != expected:
-        errors.append("hash mismatch: endpoint_candidate.mapping_sha256_exact (Git LF blob)")
-    if checkout not in (blob, blob.replace(b"\n", b"\r\n")):
-        errors.append("mapping checkout differs from the Git blob and its CRLF checkout")
-    return errors
+    except OSError:
+        return ["cannot read mapping checkout"]
+    lf_bytes = checkout.replace(b"\r\n", b"\n")
+    if b"\r" in lf_bytes or (b"\r\n" in checkout and checkout != lf_bytes.replace(b"\n", b"\r\n")):
+        return ["mapping checkout has mixed or unsupported line endings"]
+    if hashlib.sha256(lf_bytes).hexdigest() != expected:
+        return ["hash mismatch: endpoint_candidate.mapping_sha256_exact (declared LF bytes)"]
+    return []
 
 
 def check(path: Path) -> list[str]:

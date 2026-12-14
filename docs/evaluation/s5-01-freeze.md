@@ -145,9 +145,10 @@ The exact SHA-256 of the Git blob for
 exact SHA-256 `e9b88f4f8691f819dcca5e8085c2e67e3e4ddbdb838148390d5dd218f2b5e6ed`;
 the runner hashes actual checkout bytes. Verify and record the exact bytes of
 the checkout used for a future run, rather than treating these hashes as equal.
-The manifest checker verifies the exact LF Git blob and accepts only an
-identical checkout or its CRLF form; a changed checkout or stale blob digest
-fails validation. Git and the committed mapping blob must be available.
+The manifest checker hashes the declared LF bytes, explicitly reconstructing
+them from a uniformly CRLF checkout when needed and rejecting mixed line
+endings. It detects a stale digest or changed file; it does not independently
+read the Git blob or claim the CRLF checkout has the LF digest.
 
 The claim-annotation checker requires one outcome for each case: `annotated`,
 `abstained`, `failed`, or `missing`. An `annotated` case has at least one claim.

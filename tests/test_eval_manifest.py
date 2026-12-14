@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -37,13 +36,12 @@ def test_mapping_exact_blob_and_checkout_conventions(
     blob = b'{"example": true}\n'
     target = tmp_path / module.MAPPING_PATH
     target.parent.mkdir(parents=True)
-    scope = {"file": module.MAPPING_PATH, "byte_convention": "git_blob_lf"}
+    scope = {"file": module.MAPPING_PATH, "byte_convention": "git_blob_lf_from_uniform_checkout"}
     candidate = {
         "mapping_sha256_exact": hashlib.sha256(blob).hexdigest(),
         "mapping_identity_scope": scope,
     }
     monkeypatch.setattr(module, "ROOT", tmp_path)
-    monkeypatch.setattr(module.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=blob))
     target.write_bytes(blob)
     assert module.check_mapping_identity(candidate) == []
     target.write_bytes(blob.replace(b"\n", b"\r\n"))
@@ -52,7 +50,9 @@ def test_mapping_exact_blob_and_checkout_conventions(
     assert any("hash mismatch" in error for error in module.check_mapping_identity(candidate))
     candidate["mapping_sha256_exact"] = hashlib.sha256(blob).hexdigest()
     target.write_bytes(b"changed\r\n")
-    assert any("checkout differs" in error for error in module.check_mapping_identity(candidate))
+    assert any("hash mismatch" in error for error in module.check_mapping_identity(candidate))
+    target.write_bytes(b"one\r\ntwo\n")
+    assert any("mixed" in error for error in module.check_mapping_identity(candidate))
     scope["byte_convention"] = "checkout"
     assert any("designate" in error for error in module.check_mapping_identity(candidate))
 
