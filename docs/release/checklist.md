@@ -4,26 +4,30 @@ This is a preparation checklist. An unchecked item is not evidence of completion
 
 | Gate | Evidence required | Current status |
 | --- | --- | --- |
-| Demonstration | FR/EN walkthrough and controlled errors from [runbook](../demo/runbook.md), with screenshots and timings | Pending final rehearsal |
-| Real end-to-end | Five reviewed scenarios and safe insufficient-evidence refusal under [#65](https://github.com/nine11-tech/soc-rag-assistant/issues/65) | Pending |
-| Fresh clone | Independent deployment record under [#67](https://github.com/nine11-tech/soc-rag-assistant/issues/67) | Partial run only |
-| Security | Reviewed [pre-demo check](../../reports/final-security-check.md) and disposition of open findings | Sign-off pending |
-| Evaluation and citations | Frozen run, adjudication, metrics and [citation audit](https://github.com/nine11-tech/soc-rag-assistant/issues/46) | Pending |
-| Documentation | [README](../../README.md), release materials, licenses and links checked at the release commit | Pending |
-| Limitations | [jury Q&A](../demo/qa-jury.md) reviewed against final evidence | Draft |
+| Demonstration | FR/EN walkthrough and controlled errors from [runbook](../demo/runbook.md), with screenshots and timings | Pending: final candidate selection and rehearsal evidence |
+| Real end-to-end | Five reviewed scenarios and safe insufficient-evidence refusal under [#65](https://github.com/nine11-tech/soc-rag-assistant/issues/65) | Not run; [operator procedure and inputs are prepared](../../reports/e2e-check.md), but the report records no live requests |
+| Fresh clone | Independent deployment record under [#67](https://github.com/nine11-tech/soc-rag-assistant/issues/67) | Partial: Aziz reports steps 0–5 passed on a previously used machine; independent clean-machine run, UI walkthrough, offline drill and final step remain |
+| Security | Reviewed [pre-demo check](../../reports/final-security-check.md) and disposition of open findings | Official offline retest passed at 1c429e2 ([Run 1](../../reports/retest-runs/20261214-1c429e2-run1/summary.md)); final security disposition/sign-off remains pending |
+| Evaluation and citations | Frozen run, adjudication, metrics and [citation audit](https://github.com/nine11-tech/soc-rag-assistant/issues/46) | Pending: #42/#134 is not frozen and the final run/citation audit is unavailable |
+| Documentation | [README](../../README.md), release materials, licenses and links checked at the release commit | In progress: inventory and license register are prepared; final screenshots, rights resolution and release receipt remain |
+| Limitations | [jury Q&A](../demo/qa-jury.md) reviewed against final evidence | Draft; Aziz's owner review against adjudicated results remains |
 | Git release | Tag points to the approved commit; link tag and release artifacts here | Pending |
 
-## Speaking order (proposed; confirm with all seven)
+## Speaking order (proposed; confirmations pending)
 
-1. Anass: scope, provenance and the limits of the demonstration.
-2. Integration owner: deployment, dashboard and API path.
-3. Data/ML owner: corpus, embeddings, retrieval and evidence gate.
-4. Generation owner: local model, structured report and citation checks.
-5. SecOps owner: scenario interpretation and analyst review.
-6. QA/MLOps owner: evaluation design, observed results and remaining gaps.
-7. Red Team owner: security findings and residual risks.
+1. Anass Lakouti: project scope, provenance and demonstration limits.
+2. Abderrahmane Chaoui: UI/API walkthrough and integration path.
+3. Abdelhak Ait Kadir: corpus, embeddings, retrieval and model runtime.
+4. Mohamed (Mo7-X): operator procedure and run evidence.
+5. Khalid FAQIR: SecOps interpretation, evidence and analyst-review boundaries.
+6. Hamza Lahbal: evaluation design, measured results and remaining gaps.
+7. Abdelaziz Ait Ben Ihya: Red Team findings, false positives and residual risks.
 
-Record each person's name and acceptance in the final rehearsal notes. Do not infer sign-off from a merged PR or a passing CI run.
+This is a proposed order based on current ticket ownership, not a record of
+acceptance. Confirm availability and sequence during the rehearsal. Record
+attendance, each person's acceptance or objection, tested commit and evidence
+links in the final rehearsal notes. Do not infer sign-off from a merged PR or a
+passing CI run.
 
 ## Go / No-Go
 
