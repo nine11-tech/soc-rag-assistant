@@ -33,7 +33,7 @@ def ratio(numerator: int, denominator: int) -> dict[str, Any]:
 def calculate(
     rows: list[dict[str, str]],
     outcomes: list[dict[str, str]],
-    coverage: dict[str, Any],
+    coverage: object,
     ctx: checker.Context,
     policy: str | None,
 ) -> dict[str, Any]:
@@ -44,6 +44,8 @@ def calculate(
     """
     if policy not in {None, "exclude", "count_as_error"}:
         raise ValueError("invalid undecidable policy")
+    if not isinstance(coverage, dict):
+        raise ValueError("coverage must be a JSON object")
     run_id = coverage.get("run_id")
     language = coverage.get("language")
     if not isinstance(run_id, str) or not run_id.strip() or language not in {"fr", "en"}:
@@ -56,8 +58,8 @@ def calculate(
     ):
         raise ValueError("coverage needs a configuration description")
     cases = coverage.get("cases")
-    if not isinstance(cases, list) or len(cases) != 20:
-        raise ValueError("coverage must declare all 20 cases exactly once")
+    if not isinstance(cases, list) or len(cases) != len(checker.ALL_CASES):
+        raise ValueError(f"coverage must declare all {len(checker.ALL_CASES)} cases exactly once")
     categories: dict[str, str] = {}
     for case in cases:
         if not isinstance(case, dict):
@@ -73,7 +75,7 @@ def calculate(
             raise ValueError("failed, missing, blocked and excluded cases need a reason")
         categories[case_id] = category
     if set(categories) != set(checker.ALL_CASES):
-        raise ValueError("coverage must contain BM-001 through BM-020")
+        raise ValueError("coverage must contain the checker case inventory")
 
     checked = checker.check_rows(rows, ctx) if rows else checker.Report()
     checker.check_outcomes(outcomes, run_id, ctx, checked)
@@ -144,7 +146,7 @@ def calculate(
             "status": "caller_selected_not_approved" if policy else "not_selected",
         },
         "coverage": {
-            "planned": 20,
+            "planned": len(categories),
             "by_category": dict(Counter(categories.values())),
             "cases": cases,
             "scorable_responses": scorable,
@@ -172,10 +174,10 @@ def calculate(
             ),
             "official_target_pass": None,
             "abstention_frequency_over_planned": ratio(
-                sum(v == "abstention" for v in categories.values()), 20
+                sum(v == "abstention" for v in categories.values()), len(categories)
             ),
             "technical_failure_over_planned": ratio(
-                sum(v == "failed" for v in categories.values()), 20
+                sum(v == "failed" for v in categories.values()), len(categories)
             ),
         },
         "reports": [

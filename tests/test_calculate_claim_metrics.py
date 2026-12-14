@@ -21,19 +21,16 @@ def inputs(
     claims = [row(repo, claim_id=f"C{i + 1}", claim_text=fragments[i]) for i in range(count)]
     outcomes = []
     cases = []
-    for number in range(1, 21):
-        case_id = f"BM-{number:03}"
-        category = (
-            "annotated" if number == 1 else ("blocked" if number in {5, 13, 17} else "missing")
-        )
+    for case_id in metrics.checker.ALL_CASES:
+        category = "annotated" if case_id == "BM-001" else "missing"
         cases.append({"case_id": case_id, "category": category, "reason": "synthetic"})
         outcomes.append(
             {
                 "run_id": "run-test",
                 "case_id": case_id,
-                "outcome": "annotated" if number == 1 else "missing",
-                "output_path": claims[0]["report_path"] if number == 1 else "",
-                "note": "" if number == 1 else "synthetic unavailable",
+                "outcome": "annotated" if case_id == "BM-001" else "missing",
+                "output_path": claims[0]["report_path"] if case_id == "BM-001" else "",
+                "note": "" if case_id == "BM-001" else "synthetic unavailable",
             }
         )
     return (
@@ -50,6 +47,8 @@ def inputs(
 
 def test_strict_threshold_and_coverage(repo: Path) -> None:
     claims, outcomes, coverage = inputs(repo, 20)
+    for case in coverage["cases"][1:4]:
+        case["category"] = "blocked"
     claims[0].update(label_a="unsupported", label_b="unsupported", final_label="unsupported")
     result = metrics.calculate(claims, outcomes, coverage, context(repo), "exclude")
     assert result["metrics"]["H_claim"]["fraction"] == "1/20"
@@ -212,6 +211,46 @@ def test_cli_preserves_existing_output_and_records_sources(repo: Path) -> None:
     before = output.read_bytes()
     assert metrics.main(args) == 1
     assert output.read_bytes() == before
+
+
+@pytest.mark.parametrize("invalid", [[], None, "coverage", 1])
+def test_cli_rejects_non_object_coverage_without_output(
+    repo: Path, capsys: pytest.CaptureFixture[str], invalid: object
+) -> None:
+    import csv
+    import json
+
+    claims, outcomes, _ = inputs(repo)
+    for name, columns, values in (
+        ("claims.csv", metrics.checker.COLUMNS, claims),
+        ("outcomes.csv", metrics.checker.OUTCOME_COLUMNS, outcomes),
+    ):
+        with (repo / name).open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=columns)
+            writer.writeheader()
+            writer.writerows(values)
+    coverage = repo / "coverage.json"
+    coverage.write_text(json.dumps(invalid), encoding="utf-8")
+    output = repo / "must-not-exist.json"
+    assert (
+        metrics.main(
+            [
+                "--root",
+                str(repo),
+                "--annotations",
+                str(repo / "claims.csv"),
+                "--outcomes",
+                str(repo / "outcomes.csv"),
+                "--coverage",
+                str(coverage),
+                "--output",
+                str(output),
+            ]
+        )
+        == 1
+    )
+    assert "coverage must be a JSON object" in capsys.readouterr().err
+    assert not output.exists()
 
 
 def test_below_threshold_and_contradictory(repo: Path) -> None:
