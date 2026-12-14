@@ -69,18 +69,36 @@ def summarize(documents: list[dict[str, Any]]) -> dict[str, Any]:
             if not isinstance(row, dict):
                 raise ValueError("invalid case")
             case_id = row.get("case_id")
-            if case_id not in CASE_IDS or case_id in cases:
+            if not isinstance(case_id, str) or case_id not in CASE_IDS or case_id in cases:
                 raise ValueError("unknown or duplicate case")
             cases[case_id] = row
     if set(cases) != CASE_IDS:
         raise ValueError("all 20 planned cases must be present")
 
-    counts: Counter[str] = Counter()
-    capture: Counter[str] = Counter()
+    counts: Counter[str] = Counter(
+        {
+            name: 0
+            for name in (
+                "eligible",
+                "blocked",
+                "excluded",
+                "attempted_cases",
+                "valid_output_cases",
+                "attempts",
+                "valid_outputs",
+                "failed_attempts",
+                "judged_cases",
+            )
+        }
+    )
+    capture: Counter[str] = Counter(
+        {name: 0 for name in ("unavailable", "captured_empty", "captured_nonempty")}
+    )
     scored_cases = []
     matched_total = expected_total = 0
     latency: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     latency_missing: Counter[tuple[str, str, str]] = Counter()
+    latency_missing_failed: Counter[tuple[str, str, str]] = Counter()
     case_results = []
     for case_id, row in sorted(cases.items()):
         decision = row.get("decision")
@@ -119,6 +137,7 @@ def summarize(documents: list[dict[str, Any]]) -> dict[str, Any]:
                 value = durations.get(kind)
                 if value is None:
                     latency_missing[key] += 1
+                    latency_missing_failed[key] += status != "ok"
                 elif (
                     isinstance(value, bool)
                     or not isinstance(value, (int, float))
@@ -198,12 +217,14 @@ def summarize(documents: list[dict[str, Any]]) -> dict[str, Any]:
     for key in sorted(set(latency) | set(latency_missing)):
         kind, phase, mode = key
         summary = latency_summary(latency[key])
+        summary["failed"] += latency_missing_failed[key]
         groups.append(
             {
                 "kind": kind,
                 "phase": phase,
                 "mode": mode,
                 "missing_durations": latency_missing[key],
+                "missing_failed_durations": latency_missing_failed[key],
                 **summary,
                 "p95_method": "nearest_rank_ceil_0.95n",
             }

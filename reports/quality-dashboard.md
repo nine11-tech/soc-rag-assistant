@@ -14,6 +14,7 @@ revision. CI and synthetic tests do not constitute measurements.
 | HTTP latency | Successful client HTTP observations, in milliseconds; report n, median, p95 and failures/missing timings. Denominator for distribution: successful observations with a duration. | #113 proposes p95 ≤ 30 s and ≥95% valid completion for its defined campaign, subject to professor approval; neither is approved here. | **Blocked:** real measured samples, exact timing scope, configuration, phase and mode. |
 | Pipeline latency | Successful server pipeline observations, in milliseconds; n, median, p95 and failures/missing timings. Denominator: successful observations with a duration. | No approved separate pipeline target found. | **Blocked:** server timing instrumentation and real, verifiable observations. Keep distinct from HTTP and retrieval-only timing. |
 | Coverage and failures | Planned, blocked, eligible, attempted cases/attempts, valid-output cases/attempts, failed attempts, captured and judged cases. Unit: cases or attempts as labeled. | No blanket success target inferred. | **Blocked for a campaign:** retained per-case outcomes, including interruptions and no response. |
+| Hallucination and abstention | Claim and affected-alert fractions, their denominators and abstention counts under the reviewed scoring policy. | The project brief specifies a strict <5% target; the calculator's comparison is diagnostic, not an official verdict. | **Unavailable:** #44 has no compatible reviewed metrics artifact here. An abstention is not a quality success; its quality requires review. |
 
 All zero denominators are not calculable, never automatic zero or pass. Separate
 cold/warm phases and report modes; do not merge different code, input, manifest,
@@ -32,25 +33,25 @@ irrelevant. The cutoff is applied before deduplication.
   `observability.retrieval_eval` provide the proposed document-level method and
   utilities. The historical preflight is not a real recall or latency campaign;
   its old blocker list must not be read as today's integration status.
-- [#113 at `0701d073e75d7e3ec07bc3c4f31be4ffe4f00eae`](https://github.com/nine11-tech/soc-rag-assistant/pull/113)
-  is draft. Its HTTP and server timing integration and scoped review are in
-  place; runtime reconciliation, actual campaign and target decision remain.
-- [#146 at `23f59a0e7bf6ea09de88dd2b762888753f38cfea`](https://github.com/nine11-tech/soc-rag-assistant/pull/146)
-  is draft. Its author [reports](https://github.com/nine11-tech/soc-rag-assistant/pull/146#issuecomment-7673555994)
-  deadline, counter and response-completeness corrections and a proposed evidence
-  inventory: 20 planned, 13 eligible and 7 blocked (BM-005/013/017 multi-event;
-  BM-001/002/014/018 essential evidence omitted). These are technical plan counts,
-  not observations or reviewer approval. The rule and mapping require review.
-  Per-case retrieval capture and verified runtime identity remain follow-ups.
-- [#134 at `679a5bb00c7922abaa5e8de8e7773d3cdc0c5eea`](https://github.com/nine11-tech/soc-rag-assistant/pull/134)
-  remains a draft configuration, not a freeze; reconcile its earlier 17/3
-  candidate with the latest #146 proposal through team review. Human decisions,
-  runtime/asset identities and execution receipt remain pending.
-- [#149 at `f7ba5e5b976e9e4bd6d83667465edc935fb9e312`](https://github.com/nine11-tech/soc-rag-assistant/pull/149)
-  is draft and unmerged. It proposes provisional claim metrics; this branch does
-  not import it or its output. After merge, review the actual versioned interface,
-  run/configuration and policy identity before integrating its result. Claim
-  hallucination, retrieval relevance and response completeness are distinct.
+- [#113](https://github.com/nine11-tech/soc-rag-assistant/pull/113) is merged;
+  [#40](https://github.com/nine11-tech/soc-rag-assistant/issues/40) remains open
+  for real measurements and the target decision. HTTP and pipeline boundaries
+  are distinct; the proposed handoff in #178 is not merged.
+- [#146](https://github.com/nine11-tech/soc-rag-assistant/pull/146) is merged.
+  Its limited plan has 20 planned, 13 eligible and seven blocked; these are not
+  completed observations. The runner records actual retrieval capture as null.
+- [#134](https://github.com/nine11-tech/soc-rag-assistant/pull/134) is merged,
+  but the manifest remains proposed and [#42](https://github.com/nine11-tech/soc-rag-assistant/issues/42)
+  remains open. The exploratory `s5-real-20261213` run is not a frozen campaign;
+  its provider calls cannot be inferred from absent logs. #177 is an unmerged
+  preparation follow-up, not an approved runtime or run.
+- [#149](https://github.com/nine11-tech/soc-rag-assistant/pull/149) is merged,
+  but [#44](https://github.com/nine11-tech/soc-rag-assistant/issues/44),
+  [#43](https://github.com/nine11-tech/soc-rag-assistant/issues/43),
+  [#45](https://github.com/nine11-tech/soc-rag-assistant/issues/45) and
+  [#46](https://github.com/nine11-tech/soc-rag-assistant/issues/46) remain open.
+  No reviewed metrics or annotations are available here. #180 is unmerged.
+  Do not combine the five #65 scenarios with the #42 benchmark population.
 
 ## Offline synthesis adapter
 
@@ -75,6 +76,9 @@ positive `attempt` number, `status` (`ok`, `timeout`, `execution_error`,
 and `duration_ms` with optional `http`, `pipeline` and `retrieval` numbers or
 null. Each timing's scope must match its label; report actual client/runner
 semantics rather than assuming that `ok` proves runtime identity.
+`ok` is a valid-output indicator, not a quality judgment; the interchange does
+not distinguish abstentions. Preserve abstention outcomes separately from the
+source run, and do not infer completeness or hallucination scores from `ok`.
 
 Each case also supplies `retrieved_references`: null with a nonempty
 `retrieval_unavailable_reason`, or an actual ranked string list (which may be
@@ -87,3 +91,6 @@ truth of the identities. It calls the existing `score_references` and
 Before real use, agree and review the runner-to-interchange adapter and bind all
 case outcomes, capture, judgments and hashes to the frozen run receipt. Preserve
 raw source artifacts and disclose all limitations in the final comparison.
+Latency groups count failed attempts even when a duration is absent; the
+`missing_failed_durations` subset makes that overlap explicit. Missing successful
+durations are also counted and never added to percentile populations.
