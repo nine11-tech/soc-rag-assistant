@@ -103,6 +103,20 @@ merged as `cd11f002e73218177a2a7aa533f7feceef612921` and binds the separate
 bookkeeping, not freeze approval. Neither merge proves deployment or the final
 server/runner/capture combination. The #42 benchmark runner does not arm the
 capture header or collect its private trace; it still records retrieval as null.
+[#183](https://github.com/nine11-tech/soc-rag-assistant/pull/183) proposes a
+runner integration, but is open with changes requested on receipt/export
+integrity, attempt and interruption accounting, unavailable versus empty values,
+and trace attribution. It is not an available or deployed capability for this
+configuration until reviewed and integrated.
+
+The proposed #42 configuration requires reviewed per-case retrieval capture
+capability before freeze. Anass's acceptance of disclosing missing evidence is
+preserved; it is not an approved exception to that requirement. Record actual
+capture during the run and its exact-byte identity in the receipt. If an actual
+capture is missing, record it as unavailable, not empty; do not claim the
+retrieval, relevance or citation audits that require that evidence. A change to
+this required-capability policy needs a separate explicit decision by the
+responsible evaluation and SecOps owners and reviewers; none is recorded here.
 
 Chaoui must confirm the final server and runner/capture revisions; `649bcbf` is
 only the startup/manual candidate. Abdelhak must provide the final campaign
@@ -198,7 +212,7 @@ its automated checks prove consistency and freshness, not semantic completeness.
 
 | Missing evidence or decision | Consequence and acceptance |
 | --- | --- |
-| Per-case retrieval capture | `retrieved_references: null` means unavailable, not an empty list. Anass accepts disclosure of the missing evidence; retrieval relevance and citation audit #46 cannot be completed from it. |
+| Per-case retrieval capture | Required capability remains pending. `retrieved_references: null` means unavailable, not an empty list. Anass accepts disclosure of missing evidence, not an exception to the capability requirement; retrieval, relevance and citation audit #46 cannot be completed without the necessary capture. |
 | Effective runtime, model, index, embeddings, prompts, schema and settings | Anass accepts disclosure of missing evidence. Candidate pins do not establish serving identity, inference-time resources or repeatability; missing values and verification remain missing. |
 | Independent benchmark and claim review; scoring rules and adjudication | Official scoring and claim-level rates are not established; reviewed results and adjudication do not yet exist. |
 | Multi-event representation and omitted essential fields | Seven cases cannot be scored in this partial run. Khalid accepts disclosure and exclusion for his limited scope only; full-target acceptance remains pending. |

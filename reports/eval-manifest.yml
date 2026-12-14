@@ -429,7 +429,7 @@
       "meaning": "Capture unavailable; null is not evidence of an empty retrieval result.",
       "capture_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/143",
       "capture_pr_commit": "a3d2f0a338e752552f1c8b07b125a1487c03110c",
-      "status": "#143 merged the opt-in #65 capture hook. The #146 benchmark runner sends no capture header and records retrieval as null; a reviewed per-case integration or an explicitly accepted limitation remains pending. Merge does not establish deployment or capture on the final runtime."
+      "status": "#143 merged the opt-in #65 capture hook. The merged #146 benchmark runner sends no capture header and records retrieval as null. Per-case capture is required for this proposed configuration and remains pending: #183 proposes integration but is open with changes requested for receipt/export integrity, attempt and interruption accounting, unavailable-versus-empty values, and capture attribution. Neither the proposal nor offline tests establish deployment or capture on the final runtime."
     },
     "identity": "Separately record runner commit and dirty state, input snapshot and hashes, server code commit, manifest revision and exact-byte digest, and independently verified effective runtime and asset identities. No identity is inferred from a different one.",
     "integrated_merge_commit": "c4d1fb46a1fb37a75810913538c5441132a71c12",
@@ -502,7 +502,7 @@
     "execution_and_receipt": {
       "status": "pending",
       "owner": "Hamza, Chaoui, runtime operator",
-      "evidence": "before freeze: reviewed command, per-case retrieval capture capability, receipt design, evidence location, budget, no-call and retry policy; during/after campaign: actual capture, exact-byte receipt and case outcomes; before receipt finalization resolve the evidence-gate limitation or record responsible owners and reviewers acceptance of its consequences (#49/#165)"
+      "evidence": "before freeze: reviewed command and per-case retrieval capture capability, receipt design, evidence location, budget, no-call and retry policy; during/after campaign: actual per-case capture and exact-byte receipt, or record missing capture as a limitation and do not claim unavailable retrieval, relevance or citation audits; preserve all case outcomes. Before finalizing the pre-execution receipt, resolve the evidence-gate limitation or record responsible owners and reviewers acceptance of its consequences (#49/#165). No exception to the required capability is approved."
     },
     "repeatability": {
       "status": "pending",
@@ -527,7 +527,7 @@
       "scope": "requests partial freeze and execution, with disclosure of missing runtime or retrieval evidence; provides no runtime values, operator or model-call budget and does not replace other reviewers decisions"
     },
     "limitations": {
-      "retrieval_capture": "unavailable, null is not empty; Anass accepts disclosure as a limitation; citation and retrieval relevance audits cannot be completed without capture",
+      "retrieval_capture": "unavailable, null is not empty; Anass accepts disclosure as a limitation, not an approved exception to the required per-case capture capability. Without actual capture, retrieval, relevance and citation audits requiring it cannot be completed.",
       "runtime_and_index": "Anass accepts disclosure of missing runtime evidence; actual model, settings and index are not verified; reproducibility and inference identity cannot be claimed",
       "independent_review": "benchmark, scoring and reviewers pending; no official score",
       "partial_population": "Khalid accepted limited 13/7 only; no 20-case acceptance",
