@@ -11,6 +11,7 @@ waits for an analyst (requires_analyst_approval is always True).
 import asyncio
 import functools
 import os
+import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any, TypeVar
@@ -170,7 +171,9 @@ async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentRepor
     type), then FastAPI validates it with AnalyzeRequest: an invalid request
     gets an error and never reaches the pipeline. The alert is only data.
     """
-    trace = Trace({})
+    revision = os.getenv("SOC_CODE_REVISION", "")
+    code_version = revision if re.fullmatch(r"[0-9a-f]{40}", revision) else None
+    trace = Trace({"code_revision": code_version})
     with trace.stage("analyze"):
         runtime = get_real_runtime(connection)
         capture_key = ""
@@ -189,6 +192,7 @@ async def analyze(request: AnalyzeRequest, connection: Request) -> IncidentRepor
                 capture_key = connection.headers.get(e2e_capture.HEADER, "")
         with e2e_capture.capture(capture_key):
             report = await analyze_connected(work, connection)
+        trace.set_abstained(report.abstained)
         trace.set_versions(report.pipeline_version.model_dump())
         trace.set_references([(item.type, item.id, item.version) for item in report.sources])
         return report

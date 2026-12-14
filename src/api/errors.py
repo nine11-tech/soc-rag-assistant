@@ -15,6 +15,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from observability.errors import TraceableError
+
 logger = logging.getLogger("soc_assistant.api")
 
 # code -> (HTTP status, French message, English message)
@@ -78,7 +80,7 @@ CODE_FOR_STATUS = {
 }
 
 
-class ApiError(Exception):
+class ApiError(TraceableError):
     """Raise this inside the API to answer with one of the ERRORS codes."""
 
     def __init__(self, code: str) -> None:
