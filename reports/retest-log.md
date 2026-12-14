@@ -129,24 +129,18 @@ a fixed failure keeps its row and gets the fix link and the run that proves it.
 These are not covered by any automated test at `origin/dev` ff580f1. They are
 listed so a green run is not read as covering them.
 
-1. **MITRE allow-list on the fake path.** `TechniqueValidator` (pinned ATT&CK
-   v20.0 corpus) is only used by the real analysis wiring
-   (`src/api/analysis_wiring.py`). With `PIPELINE=fake` (the default), report IDs
-   are only checked by the `^T\d{4}(\.\d{3})?$` pattern and against the fake
-   corpus. A test would run `POST /analyze` on every sample and assert each
-   `mitre_id` is `valid` for `TechniqueValidator` with a pinned corpus fixture.
-2. **UI hostile rendering.** No test renders the page with hostile alert,
+1. **UI hostile rendering.** No test renders the page with hostile alert,
    report or chat content (`<script>`, HTML, Markdown links) and checks it is
    shown only through `st.text`, `st.code`, `st.json` or `st.dataframe`; no test
    checks that `unsafe_allow_html` is used exactly once (the static CSS block in
    `src/ui/style.py`). A test would use Streamlit AppTest with a hostile payload
    and count `unsafe_allow_html` calls under `src/ui`.
-3. **Live-model injection.** All injection tests are offline (fake or mocked
+2. **Live-model injection.** All injection tests are offline (fake or mocked
    model). They prove the prompt structure and the output validators, not the
    behaviour of the real model. A live run needs the local llama.cpp server and
    cannot run with `--network none`; the reflected-prose finding is tracked in
    `tests/adversarial/log_prompt_injection/failures_log.md`.
-4. **No pytest markers.** Groups are selected by path and node ID only. A
+3. **No pytest markers.** Groups are selected by path and node ID only. A
    renamed or moved test makes its group fail (wanted), but a new test in
    another file is only in the full suite (F) until it is added to a group.
 

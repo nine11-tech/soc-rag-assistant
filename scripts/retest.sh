@@ -178,6 +178,7 @@ D_MITRE=(
     tests/test_claim_annotations.py::test_pinned_digest_matches_the_repository_source_manifest
     tests/test_ui_helpers.py::test_mitre_url
     tests/test_ui_helpers.py::test_invalid_mitre_id_is_never_put_in_a_suggestion
+    tests/api/test_fake_pipeline_mitre_allow_list.py
 )
 E_FIX_REGRESSIONS=(
     tests/api/test_powershell_fake_report.py
