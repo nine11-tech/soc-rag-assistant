@@ -1,5 +1,15 @@
 # Pipeline trace logging (S3-12)
 
+**S4-13 instrumentation preparation:** `Trace` also accepts `normalization`,
+`generation`, `validation`, `serialization` and `initialization`, with the same
+privacy allowlist and monotonic clock. An optional operation-local `events`
+list captures the same sanitized events for evaluation. S4-07 is integrated;
+the analyze endpoint reports a separate operation-local pipeline duration in
+`Server-Timing`, without changing the existing trace logs. Internal retrieval
+and generation stages are not yet separately exposed. See
+[`reports/latency-alpha.md`](../../reports/latency-alpha.md) for the blocked
+campaign, measurement boundaries and integration procedure.
+
 **Sprint 3 release update (2026-11-16):** S3-12 is closed. The shared
 `/retrieve` tracing wrapper also covers the selected dense retriever when a
 local active index is configured. The trace records permitted reference IDs,
@@ -27,23 +37,33 @@ The application does not install global logging handlers at import time.
 ## Fields and privacy boundary
 
 The top-level allowlist is `schema_version`, `timestamp`, `correlation_id`, `alert_id`, `stage`,
-`status`, `duration_ms`, `references`, `versions`, `error_code`.
+`status`, `duration_ms`, `references`, `versions`, `error_code`, `abstained`.
 
 - Correlation and alert IDs are independently generated UUIDs per endpoint call.
   `alert_id` identifies this ingestion, not a caller-supplied ID, content hash,
   host or account. Repeated submissions receive new IDs. Stages in one call share
   both IDs. Direct query requests also receive an operation-local alert slot ID.
-- Stages are restricted to `analyze`, `query_build`, `retrieval`; status is `ok`
-  or `error`; error codes are fixed `timeout` or `execution_error`, never exception
-  messages or class names. API timeouts preserve the existing 504 response.
+- Stages are restricted to `analyze`, `query_build`, `retrieval`, `normalization`,
+  `pipeline`, `generation`, `validation`, `serialization` and `initialization`; status is `ok`
+  or `error`; error codes are fixed `timeout`, `execution_error`, `analysis_busy`,
+  `analysis_unavailable` or `context_budget_exceeded`, never exception
+  messages or class names. The last three are allowlisted only for sanitized
+  boundary errors; other exceptions become `execution_error`. API response
+  codes and trace codes are distinct: errors rejected before entering a stage
+  produce no stage event. API timeouts preserve the existing 504 response.
 - References contain only `type`, canonical ATT&CK `id` or Sigma UUID `id`, and
   a version fingerprint. Invalid reference IDs are omitted. References are IDs,
   not passages, titles, URLs, query text or backend metadata.
 - Version keys are restricted to `model`, `prompt_version`, `corpus_version`,
-  `attack_version`. Values and reference versions are SHA-256 fingerprints of
+  `attack_version`, `analysis_mode`, `index_version`, `code_revision`. Values and
+  reference versions are SHA-256 fingerprints of
   UTF-8 version labels. This prevents arbitrary backend labels becoming a raw
   logging channel. Resolve fingerprints against the deployment/run manifest:
   `observability.tracing.fingerprint(label)`. No prompt content is accepted.
+- `abstained` is the report boolean only for a successful analysis; null means
+  no such value was recorded. It is not analyst feedback or approval.
+- `code_revision` is an optional fingerprint of the operator-declared full Git
+  SHA in `SOC_CODE_REVISION`; it is not independently verified.
 - Durations use monotonic `perf_counter_ns`, converted to milliseconds. API stage
   durations include the await/executor overhead; they differ from the evaluator's
   backend-call timings. No start event or total end-to-end metric is claimed.
@@ -85,3 +105,5 @@ actual API success and failure paths, including the sanitized error handler.
 
 `tests/api/test_retrieve.py` additionally checks normalized traces with and without
 omitted artifacts, source filters, one backend call, and sanitized failures/timeouts.
+
+For the local, aggregate control log and synthetic demo, see [monitoring](../monitoring.md).

@@ -9,8 +9,9 @@ import hashlib
 import json
 import os
 import re
+import sys
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import httpx
 
@@ -40,6 +41,7 @@ def _env_float(name: str, default: float) -> float:
 # the analyst gets a clear message without a round trip to the API.
 MAX_ALERT_BYTES = _env_int("MAX_ALERT_BYTES", 64 * 1024)  # whole POST /analyze body
 MAX_CHAT_BYTES = _env_int("MAX_CHAT_BYTES", 256 * 1024)  # whole POST /chat body
+MAX_JSON_DEPTH = _env_int("MAX_JSON_DEPTH", 20)  # whole JSON request body
 
 # How long to wait for the API before giving up (seconds): a bit more than
 # the API's own analysis timeout, so the API's clear 504 arrives first.
@@ -102,31 +104,163 @@ def load_sample_alert(name: str) -> dict[str, Any]:
     return data
 
 
-def parse_alert_text(text: str | bytes) -> dict[str, Any]:
-    """Turn pasted or uploaded JSON into a dict. Raises ValueError on problems.
+ValidationCode = Literal[
+    "empty",
+    "too_large",
+    "invalid_json",
+    "not_object",
+    "too_deep",
+    "decoder_depth",
+    "invalid_utf8",
+    "unpaired_surrogate",
+]
 
-    If the JSON is a full request body ({"alert": {...}, ...}), only the alert
-    is kept, so users can paste either form.
+
+class ValidationIssue(TypedDict):
+    code: ValidationCode
+    params: dict[str, int]
+
+
+class InputValidationError(ValueError):
+    """An input error that can be displayed using only a label and numeric parameters."""
+
+    def __init__(self, code: ValidationCode, **params: int) -> None:
+        super().__init__(code)
+        self.issue = ValidationIssue(code=code, params=params)
+
+
+def contains_surrogate(text: str) -> bool:
+    """Identify UTF-16 surrogate code points in a decoded Python string."""
+    return re.search(r"[\ud800-\udfff]", text) is not None
+
+
+def _line_column(text: str, position: int) -> tuple[int, int]:
+    """1-based line and column of a character index, counted like json.JSONDecodeError.
+
+    Only these two numbers are shown to the analyst, never the input itself (#127).
     """
-    if isinstance(text, bytes):
-        if len(text) > MAX_UPLOAD_BYTES:
-            raise ValueError(f"File too large ({len(text)} bytes, max {MAX_UPLOAD_BYTES})")
-        text = text.decode("utf-8")
-    if len(text.encode("utf-8")) > MAX_UPLOAD_BYTES:
-        raise ValueError(f"Text too large (max {MAX_UPLOAD_BYTES} bytes)")
-    if not text.strip():
-        raise ValueError("The alert is empty")
+    line = text.count("\n", 0, position) + 1
+    column = position - text.rfind("\n", 0, position)  # rfind gives -1 on line 1
+    return line, column
 
+
+def _invalid_json_at(text: str, position: int) -> InputValidationError:
+    line, column = _line_column(text, position)
+    return InputValidationError("invalid_json", line=line, column=column)
+
+
+# Strings and integer literals in JSON text (used only after a decoder failure).
+_JSON_STRING = re.compile(r'"(?:\\.|[^"\\])*"')
+_JSON_INTEGER = re.compile(r"(?:(?<=[\[:,\s])|^)-?(\d+)(?![\d.eE])")
+
+
+def _too_long_integer_position(text: str) -> int:
+    """Where the first integer longer than Python's digit limit starts (0 if none found).
+
+    json.loads raises a plain ValueError, without a position, for such an
+    integer. Strings are blanked (same length) so digits inside them are skipped.
+    """
+    limit = sys.get_int_max_str_digits()
+    blanked = _JSON_STRING.sub(lambda match: " " * len(match.group()), text)
+    for match in _JSON_INTEGER.finditer(blanked):
+        if limit and len(match.group(1)) > limit:
+            return match.start()
+    return 0
+
+
+def _check_json_text_depth(text: str) -> None:
+    """Count containers outside strings before invoking the JSON decoder."""
+    closers: list[str] = []
+    closing = {"{": "}", "[": "]"}
+    in_string = escaped = False
+    for position, char in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in closing:
+            closers.append(closing[char])
+            if len(closers) > MAX_JSON_DEPTH:
+                raise InputValidationError("too_deep", limit=MAX_JSON_DEPTH)
+        elif char in "}]" and (not closers or closers.pop() != char):
+            raise _invalid_json_at(text, position)
+
+
+def _check_json_values(value: Any, parent_depth: int) -> None:
+    """Check strings and container depth without recursive Python calls."""
+    pending = [(value, parent_depth)]
+    while pending:
+        item, depth = pending.pop()
+        if isinstance(item, str):
+            if contains_surrogate(item):
+                raise InputValidationError("unpaired_surrogate")
+        elif isinstance(item, (dict, list)):
+            depth += 1
+            if depth > MAX_JSON_DEPTH:
+                raise InputValidationError("too_deep", limit=MAX_JSON_DEPTH)
+            if isinstance(item, dict):
+                pending.extend((key, depth) for key in item)
+                pending.extend((value, depth) for value in item.values())
+            else:
+                pending.extend((value, depth) for value in item)
+
+
+def _json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Keep the decoder's last-value behavior and check values it would discard."""
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            _check_json_values(obj[key], parent_depth=0)
+        obj[key] = value
+    return obj
+
+
+def parse_alert_text(text: str | bytes) -> dict[str, Any]:
+    """Turn pasted or uploaded JSON into a dict, or raise InputValidationError.
+
+    A full request body with a source and an alert object is validated before
+    extracting its alert. A raw alert is checked with room for that wrapper.
+    """
     try:
-        data: Any = json.loads(text)
+        size = len(text) if isinstance(text, bytes) else len(text.encode("utf-8"))
+        if size > MAX_UPLOAD_BYTES:
+            raise InputValidationError("too_large", size=size, limit=MAX_UPLOAD_BYTES)
+        if isinstance(text, bytes):
+            text = text.decode("utf-8")
+    except UnicodeDecodeError:
+        raise InputValidationError("invalid_utf8") from None
+    except UnicodeEncodeError:
+        raise InputValidationError("unpaired_surrogate") from None
+    if not text.strip():
+        raise InputValidationError("empty")
+
+    _check_json_text_depth(text)
+    try:
+        data: Any = json.loads(text, object_pairs_hook=_json_object)
+    except InputValidationError:
+        raise
+    except RecursionError:
+        raise InputValidationError("decoder_depth") from None
     except json.JSONDecodeError as exc:
-        raise ValueError(f"Invalid JSON: {exc}") from exc
+        raise _invalid_json_at(text, exc.pos) from None
+    except ValueError:
+        # Only an integer over Python's digit limit gets here (no position given).
+        raise _invalid_json_at(text, _too_long_integer_position(text)) from None
 
     if not isinstance(data, dict):
-        raise ValueError("The alert must be a JSON object ({...})")
+        raise InputValidationError("not_object")
     if isinstance(data.get("alert"), dict) and "source" in data:
+        # The extracted alert already starts at depth 2, as in build_request().
+        _check_json_values(data, parent_depth=0)
         alert: dict[str, Any] = data["alert"]
         return alert
+    # Raw alerts gain one level when build_request adds the /analyze wrapper.
+    _check_json_values(data, parent_depth=1)
     return data
 
 
@@ -242,7 +376,7 @@ def detect_input(text: str) -> dict[str, Any]:
     Returns one of:
       {"kind": "empty"}
       {"kind": "alert", "alert": {...}}           valid JSON object -> /analyze
-      {"kind": "invalid_json", "message": "..."}  looks like JSON but is broken
+      {"kind": "invalid_json", "validation": {...}}  invalid alert or Unicode
       {"kind": "too_long"}                        question over the limit
       {"kind": "question", "question": "..."}     anything else -> /chat
     """
@@ -250,10 +384,21 @@ def detect_input(text: str) -> dict[str, Any]:
     if not stripped:
         return {"kind": "empty"}
     if stripped[0] in "{[":  # it looks like JSON: never send it as a question
+        # Parse the paste as typed so every reported line/column (decoder,
+        # bracket check, long integer) points into the original text (#127).
+        # Leading whitespace json.loads would refuse (e.g. a no-break space)
+        # becomes plain spaces of the same length; line breaks are kept.
+        leading = text[: len(text) - len(text.lstrip())]
+        json_text = re.sub(r"[^\r\n]", " ", leading) + stripped
         try:
-            return {"kind": "alert", "alert": parse_alert_text(stripped)}
-        except ValueError as exc:
-            return {"kind": "invalid_json", "message": str(exc)}
+            return {"kind": "alert", "alert": parse_alert_text(json_text)}
+        except InputValidationError as exc:
+            return {"kind": "invalid_json", "validation": exc.issue}
+    if contains_surrogate(stripped):
+        return {
+            "kind": "invalid_json",
+            "validation": ValidationIssue(code="unpaired_surrogate", params={}),
+        }
     if len(stripped) > MAX_QUESTION_CHARS:
         return {"kind": "too_long"}
     return {"kind": "question", "question": stripped}
@@ -691,25 +836,31 @@ def history_entry(
 ) -> dict[str, Any] | None:
     """Sidebar summary of one conversation: last analysed alert + its verdict.
 
-    'title' is built from OUR words only (alert id + event label), so it can be
-    used as a button label; 'host' is alert data and is shown as plain text.
+    The generated alert id can be used as a button label. The event and host
+    are displayed separately as plain text.
     None when the conversation has no report yet.
     """
-    alert = next((m["alert"] for m in reversed(messages) if m.get("kind") == "alert"), None)
-    report = next((m["report"] for m in reversed(messages) if m.get("kind") == "report"), None)
-    if report is None:
+    report_index = next(
+        (
+            index
+            for index in range(len(messages) - 1, -1, -1)
+            if messages[index].get("kind") == "report" and not messages[index].get("replay")
+        ),
+        None,
+    )
+    if report_index is None:
         return None
-    host = alert_card(alert)["host"] if alert else report_tiles(report)["host"]
-    event_name = EVENT_NAMES.get(_event_id(alert) or 0, {}).get(_lang(language), "-")
-    title = f"{alert_id(alert)} · {event_name}" if alert else "-"
-    return {"title": title, "host": host, "verdict": verdict(report)}
-
-
-def _event_id(alert: dict[str, Any] | None) -> int | None:
-    try:
-        return int(str((alert or {}).get("EventID")))
-    except (TypeError, ValueError):
-        return None
+    report = messages[report_index]["report"]
+    # A successful analysis is stored directly after its analyst alert.
+    preceding = messages[report_index - 1] if report_index else {}
+    alert = preceding["alert"] if preceding.get("kind") == "alert" else None
+    host = alert_card(alert)["host"] if alert is not None else report_tiles(report)["host"]
+    return {
+        "id": alert_id(alert) if alert is not None else "-",
+        "event": event_label(alert, labels, language) if alert is not None else "-",
+        "host": host,
+        "verdict": verdict(report),
+    }
 
 
 def human_size(size: int) -> str:

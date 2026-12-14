@@ -1,0 +1,712 @@
+[
+  {
+    "scenario": "SC-01",
+    "phase": "first_call",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  },
+  {
+    "scenario": "SC-01",
+    "phase": "warm",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  },
+  {
+    "scenario": "SC-02",
+    "phase": "first_call",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  },
+  {
+    "scenario": "SC-02",
+    "phase": "warm",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  },
+  {
+    "scenario": "SC-03",
+    "phase": "first_call",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  },
+  {
+    "scenario": "SC-03",
+    "phase": "warm",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  },
+  {
+    "scenario": "SC-04",
+    "phase": "first_call",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  },
+  {
+    "scenario": "SC-04",
+    "phase": "warm",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  },
+  {
+    "scenario": "SC-05",
+    "phase": "first_call",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  },
+  {
+    "scenario": "SC-05",
+    "phase": "warm",
+    "mode": "real",
+    "attempted": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "incomplete": 0,
+    "n": 0,
+    "failed": 0,
+    "median_ms": null,
+    "p95_ms": null,
+    "outcomes": {
+      "generated": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "model_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "deterministic_abstention": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    },
+    "stages": {
+      "normalization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "query_build": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "retrieval": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "generation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "validation": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      },
+      "serialization": {
+        "n": 0,
+        "failed": 0,
+        "median_ms": null,
+        "p95_ms": null
+      }
+    }
+  }
+]

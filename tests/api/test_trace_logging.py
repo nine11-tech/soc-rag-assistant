@@ -11,6 +11,7 @@ from starlette.requests import Request
 from api import main
 from api.errors import ApiTimeoutError, _on_unexpected_error
 from generation.provider import ProviderError
+from observability.monitoring import summarize
 from observability.tracing import fingerprint
 from tests.api.test_analyze import OfflineAnalysis, activate_real
 from tests.generation.test_report import ALERT
@@ -107,6 +108,8 @@ def test_analyze_failure_privacy(
     ]
     assert events[-1]["status"] == "error"
     assert events[-1]["error_code"] == ("timeout" if timeout else "execution_error")
+    summary = summarize(row.message for row in caplog.records if row.name == "soc_assistant.trace")
+    assert summary["errors"]["timeout" if timeout else "execution_error"] == 1
     assert "SECRET" not in caplog.text
     assert "user@example.com" not in caplog.text
     assert all(row.exc_info is None for row in caplog.records)
@@ -159,6 +162,9 @@ def test_real_trace_sanitizes_backend_failure_and_subsequent_unavailability(
         json.loads(row.message) for row in caplog.records if row.name == "soc_assistant.trace"
     ]
     assert [event["error_code"] for event in events] == ["execution_error", "analysis_unavailable"]
+    summary = summarize(row.message for row in caplog.records if row.name == "soc_assistant.trace")
+    assert summary["errors"]["execution_error"] == 1
+    assert summary["errors"]["analysis_unavailable"] == 1
     assert all("model" not in event["versions"] and not event["references"] for event in events)
     assert "private backend token and completion" not in caplog.text + first.text + second.text
     assert all(row.exc_info is None for row in caplog.records)
@@ -179,5 +185,22 @@ def test_context_budget_trace_has_only_sanitized_attribution(
         json.loads(row.message) for row in caplog.records if row.name == "soc_assistant.trace"
     )
     assert event["error_code"] == "context_budget_exceeded"
+    summary = summarize(row.message for row in caplog.records if row.name == "soc_assistant.trace")
+    assert summary["errors"]["context_budget_exceeded"] == 1
     assert not event["references"] and "model" not in event["versions"]
     assert "private alert evidence" not in caplog.text + response.text
+
+
+def test_busy_api_error_reaches_monitoring(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deps = OfflineAnalysis()
+    activate_real(monkeypatch, deps)
+    monkeypatch.setattr(deps.service.slots, "locked", lambda: True)
+    caplog.set_level(logging.INFO, logger="soc_assistant.trace")
+    with TestClient(main.app) as client:
+        response = client.post("/analyze", json={"source": "json", "alert": ALERT})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "analysis_busy"
+    summary = summarize(row.message for row in caplog.records if row.name == "soc_assistant.trace")
+    assert summary["errors"]["analysis_busy"] == 1
