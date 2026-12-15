@@ -1,5 +1,7 @@
 # Validation du rapport académique
 
+L'état de référence est le contrôle final du 15 décembre ci-dessous. Les vérifications plus anciennes sont conservées explicitement comme historique et ne décrivent pas le PDF remis.
+
 ## Contrôle final du 15 décembre 2026
 
 L'assemblage final inclut les sept contributions : sections SecOps et corpus, chapitre Data/ML, déploiement, captures FR/EN, évaluation et sécurité. Khalid a confirmé les noms et autorisé la finalisation sans attendre de nouvelles confirmations. Aucun code applicatif ou contrat n'est modifié.
@@ -10,7 +12,7 @@ Le PDF a été rendu avec Poppler et les 24 pages inspectées : couverture, somm
 
 Relecture éditoriale : suppression de la liste de tickets dans le récit Data/ML et de la discussion administrative sur un notebook futur. L'introduction est intitulée « Introduction et fondements », car elle présente les bases techniques plutôt qu'une comparaison exhaustive du marché. Aucun entraînement, résultat de campagne annotée, taux d'hallucination final ou équivalence FR/EN mesurée n'est inventé.
 
-La décision de remise concerne le document, pas le gel applicatif ni une autorisation de campagne. Le PDF et son empreinte sont exportés localement ; l'impression et le dépôt Classroom restent à effectuer par Khalid. Les résultats CI de la révision précédente ne sont pas présentés comme un test de la dernière révision.
+La décision de remise concerne le document, pas le gel applicatif ni une autorisation de campagne. Le propriétaire du projet confirme que le rapport a été remis à l'enseignant. Le PDF généré et son reçu de remise ne sont pas versionnés. Les résultats CI de la révision précédente ne sont pas présentés comme un test de la dernière révision.
 
 ## Historique conservé
 
@@ -22,7 +24,7 @@ Mise à jour éditoriale après `299418d` : inclusion des parties Khalid et Abde
 
 Après `ae350a7`, la partie Abdelhak remplace les deux anciens chapitres génériques RAG et LLM dans l'assemblage ; elle conserve la provenance du corpus rédigée par Anass. Abdelhak a rapporté une prévisualisation compilable de 20 pages. Le contrôle final doit être refait sur le commit d'intégration exact, avec inspection de toutes les pages et vérification des références ; aucun nombre de pages final n'est revendiqué ici.
 
-## Sorties locales
+## Contrôles historiques d'une prévisualisation antérieure
 
 ```text
 ./docs/report/build.sh
@@ -62,7 +64,7 @@ exit 1
 
 Prérequis encore `pending` : actual_runtime_and_assets, benchmark_review, event_and_context_policy, execution_and_receipt, gold_policy, human_approval, repeatability, scoring_protocol. Le contrôle conclut aussi que les approbations humaines et preuves de reproductibilité exigent une vérification indépendante. Cela confirme la limite décrite dans le rapport ; aucune campagne ni inférence n'a été lancée ici.
 
-## PDF et liens
+## Rendu historique de la prévisualisation de 16 pages
 
 - pdfTeX 1.40.29 (TeX Live 2026/Debian), latexmk 4.88 ; A4, 11pt, marges 2 cm, compilation sans shell escape.
 - 16 pages physiques : garde 1, liminaires 5, corps/conclusion/bibliographie 10. La cible finale de 28 reste un budget, pas une longueur promise.
@@ -71,6 +73,6 @@ Prérequis encore `pending` : actual_runtime_and_assets, benchmark_review, event
 - pypdf : 44 liens internes, 13 liens externes, 65 destinations nommées. Toutes les destinations internes existent ; les liens externes pointent vers les chemins vérifiés au commit c717c8a. Leur résolution HTTP individuelle n'a pas été testée.
 - Liens Markdown relatifs vérifiés dans les fichiers de coordination.
 
-## Statut de livraison
+## Statut de la version remise
 
-Ce PDF est une **prévisualisation de travail**, non prêt à imprimer : contributions et validations des propriétaires, bibliographie primaire, orthographe de Mohamed, licences des logos/modèle, notebook RAG et clarification pédagogique, captures et vidéo restent en attente. Aucune publication de PDF final, fusion, notification d'équipe ou remise Classroom n'a eu lieu.
+Le PDF de 24 pages décrit dans le contrôle final ci-dessus est la version remise. Les affirmations de la prévisualisation de 16 pages et les blocages listés dans cette section appartiennent à une révision antérieure ; ils ne décrivent pas le document remis. Les limites de l'évaluation applicative restent celles indiquées dans le rapport et le [bilan de livraison](DELIVERY.md).

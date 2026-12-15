@@ -80,9 +80,9 @@ data/index/**
 .idea/
 .vscode/
 
-# Claude Code personal context (not shared)
-CLAUDE.local.md
-.claude/settings.local.json
+# Per-machine local context and settings
+*.local.md
+*.local.json
 
 !data/benchmark/*.jsonl
 models/

@@ -28,7 +28,6 @@ DOCS_WITH_COMMANDS = [
     INFRA_README,
     ROOT / "README.md",
     ROOT / "tests" / "README.md",
-    ROOT / "CLAUDE.md",
 ]
 
 # The local check sequence (infra/README.md) and the CI "quality" job: same order.
@@ -216,5 +215,5 @@ def test_compose_workflow_has_an_analyze_smoke_step() -> None:
 
 def test_pr_template_lists_the_process() -> None:
     text = PR_TEMPLATE.read_text(encoding="utf-8")
-    for expected in ("`dev`", "quality", "secret-scan", "compose-health", "Co-Authored-By"):
+    for expected in ("`dev`", "`main`", "quality", "secret-scan", "compose-health"):
         assert expected in text

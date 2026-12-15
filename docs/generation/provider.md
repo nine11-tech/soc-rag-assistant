@@ -7,10 +7,13 @@ charge and keeps synthetic alert content on the machine; CPU, RAM, storage
 and electricity are still costs. This quantization is a starting configuration,
 pending quality and performance measurements on the demo machine.
 
-Status: provider library and offline tests implemented. `/analyze` and `/chat`
-retain their existing engines. `LLM_PROVIDER` selects this library's adapter;
-it does not change `PIPELINE`. Report/chat integration, SOC prompts, semantic
-guardrails and the full Sprint 4 benchmark are separate work.
+Status: the provider is wired into the opt-in real-analysis runtime used by
+`POST /analyze`. The default Compose stack remains deterministic and does not
+load a model. `LLM_PROVIDER` selects the local adapter when the real runtime
+is initialized; it does not turn the default pipeline into a model-backed one.
+`POST /chat` remains deterministic in both modes and explains report fields
+without calling the model. Final end-to-end and quality acceptance are tracked
+separately in the [release checklist](../release/checklist.md).
 
 ## 1. Frozen starting configuration
 

@@ -1036,7 +1036,7 @@ _LIGHT_CARDS = f"""
 """
 
 # ---------------------------------------------------------------------------
-# Theme toggle icons (the only icons in the UI, see CLAUDE.md)
+# Theme toggle icons used by the static style module.
 # ---------------------------------------------------------------------------
 # Lucide "sun" and "moon" icons, SVG shapes copied unchanged from lucide.dev.
 #

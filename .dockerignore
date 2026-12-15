@@ -56,7 +56,8 @@ credentials*.json
 **/*.sqlite3
 models
 .cache
-.claude
+**/*.local.md
+**/*.local.json
 
 # Not needed at run time
 tests
@@ -66,8 +67,6 @@ scripts/*
 !scripts/real_api_entrypoint.py
 !scripts/real_ingress.py
 infra
-CLAUDE.md
-CLAUDE.local.md
 requirements-dev.txt
 compose.yaml
 compose.real.yaml

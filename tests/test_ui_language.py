@@ -270,7 +270,7 @@ def test_abstention_reason_is_shown_in_one_language(page: AppTest, language: str
     assert report["abstention_reason"][other] not in page_text
 
 
-# Expected verdict for each sample (CLAUDE.md), shown by the unchanged UI.
+# Expected verdict for each bundled sample, shown by the unchanged UI.
 EXPECTED_VERDICTS = {
     "sysmon_benign_admin.json": "legitimate",
     "sysmon_lsass_access.json": "investigate",  # review #76

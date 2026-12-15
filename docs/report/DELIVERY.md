@@ -12,10 +12,10 @@ Khalid autorise la finalisation éditoriale et la remise immédiate sans attendr
 
 ## Livrables et limites
 
-Le PDF est construit avec `./docs/report/build.sh`. Le bilan du contrôle final figure dans `VALIDATION.md`. Les sources LaTeX, figures et bibliographie restent dans cette branche partagée. Le PDF généré n'est pas ajouté à Git.
+Le PDF est construit avec `./docs/report/build.sh`. Le bilan du contrôle final figure dans `VALIDATION.md`. Le propriétaire du projet confirme que le rapport final a été remis à l'enseignant. Les sources LaTeX, figures et bibliographie sont conservées dans le dépôt ; le PDF généré et le reçu de remise ne sont pas versionnés.
 
-Pour Classroom, joindre le rapport, les données synthétiques et le code de déploiement correspondant à la révision déclarée. Ne pas ajouter de `.env`, de poids, d'index ou d'archives privées. Conserver les notices du corpus ; les sources Sigma brutes ne sont pas redistribuées avec le rapport.
+Le rapport remis est accompagné séparément des éléments demandés pour le cours. Pour toute consultation ultérieure, utiliser les sources et la révision déclarée ; ne pas ajouter au dépôt de fichier `.env`, poids de modèle, index ou archive privée. Les notices du corpus sont conservées ; les sources Sigma brutes ne sont pas redistribuées avec le rapport.
 
 Le modèle LaTeX fourni reste attribué à Euler Med. L'absence de licence explicite dans le ZIP d'origine est consignée dans `template-provenance.json` ; aucun droit de redistribution supplémentaire n'est revendiqué.
 
-L'impression, la reliure et le dépôt Classroom sont à effectuer par Khalid. Aucun dépôt, aucune impression, aucune campagne et aucune inférence ne sont exécutés par cette finalisation documentaire. Les anciens plans et messages de coordination sont historiques, pas une nouvelle liste de blocages.
+Cette livraison du rapport ne vaut ni gel de l'application ni validation d'une campagne réelle. Les anciens plans et messages de coordination sont historiques et ne constituent pas une liste actuelle de tâches.
