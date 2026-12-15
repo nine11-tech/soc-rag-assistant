@@ -1,0 +1,72 @@
+\chapter{Architecture RAG}\label{ch:rag}
+\section{Préparation de la mémoire documentaire}
+Le corpus versionné associe les descriptions ATT\&CK Enterprise v20.0 à une sélection Sigma épinglée \cite{anass-corpus}. Les documents sont normalisés et découpés en passages. Chaque passage conserve son identifiant de document, sa source et ses métadonnées. L'encodeur MiniLM associé à l'index transforme les passages en vecteurs. Chroma conserve ces vecteurs avec les passages et métadonnées nécessaires à la recherche et à la traçabilité \cite{rag-code}.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+\node[data] (docs) at (0,0) {\layer{Corpus versionné}{ATT\&CK et Sigma}};
+\node[data] (chunks) at (5.15,0) {\layer{Normalisation et découpage}{Passages et identifiants}};
+\node[model] (encoder) at (10.3,0) {\layer{MiniLM}{Encodage des passages}};
+\node[bloc] (alert) at (0,-2.65) {\layer{Alerte validée}{Observations disponibles}};
+\node[model] (query) at (5.15,-2.65) {\layer{Requête et MiniLM}{Champs retenus, vecteur 384-D}};
+\node[data] (search) at (10.3,-2.65) {\layer{Chroma}{Index local et recherche cosinus}};
+\node[decision] (gate) at (10.3,-5.3) {\layer{Filtre de preuves}{Appui et sources autorisées}};
+\node[model] (gen) at (5.15,-5.3) {\layer{Génération conditionnelle}{Appel local à Qwen}};
+\node[bloc] (out) at (0,-5.3) {\layer{Rapport contrôlé}{Faits, hypothèses et limites}};
+\draw[prep] (docs) -- (chunks);
+\draw[prep] (chunks) -- (encoder);
+\draw[prep] (encoder) -- node[tag,right]{Indexer} (search);
+\draw[flow] (alert) -- (query);
+\draw[flow] (query) -- (search);
+\draw[flow] (search) -- node[tag,right]{Candidats} (gate);
+\draw[flow] (gate) -- node[tag,above]{Appui} (gen);
+\draw[flow] (gen) -- (out);
+\draw[flow] (gate.south) -- ++(0,-.66) -| node[pos=.25,below,tag]{Abstention déterministe} (out.south);
+\end{tikzpicture}
+\caption[Architecture RAG de bout en bout]{Architecture RAG de bout en bout. Les flèches pointillées représentent la préparation du corpus. Les flèches pleines décrivent le traitement d'une alerte.}
+\label{fig:rag}
+\end{figure}
+
+\section{Recherche à partir de l'alerte}
+Le contrat distingue un événement déjà normalisé et une forme Sysmon aplatie. Le premier suit le chemin de \texttt{triage\_orchestrator}, le second sélectionne ses champs dans \texttt{analyze}. La requête associe noms de champs et valeurs, dans les limites de taille de l'encodeur. Les champs omis sont signalés. Le budget de recherche est distinct de celui de Qwen \cite{khalid-ingestion,analysis-code}.
+
+La recherche compare les vecteurs du même espace. Une écriture de la similarité utilisée est
+\[
+s(q,d) = \frac{\mathbf q \cdot \mathbf d}{\|\mathbf q\|_2\,\|\mathbf d\|_2}.
+\]
+Le code reconstruit ce score par \(1-\mathrm{distance}\), arrondit à quatre décimales et élimine les scores non positifs. Il retient le meilleur passage par document et rend les \(k\) meilleurs documents dans les sources demandées (\(k=5\) dans le chemin d’analyse par défaut) \cite{rag-code}. Cette déduplication évite qu'un seul document occupe plusieurs positions avec des passages voisins.
+
+\clearpage
+\input{sections/02-anass-connaissances}
+
+\section{Sélection des preuves et des citations}
+La décision intervient après le classement (figure~\ref{fig:gate}). Pour les scores cosinus, l'implémentation de référence distingue l'absence de résultats ou les scores inférieurs à 0,30, les résultats faibles en dessous de 0,50, puis les documents susceptibles de soutenir une hypothèse. Passer 0,50 est une condition nécessaire. La source doit aussi être ATT\&CK et être reliée aux observations par les critères de pertinence du filtre. Une fois un appui trouvé, le seuil de citation de 0,35 s'applique aux autres documents ATT\&CK pertinents. Les règles Sigma restent des candidats de recherche dans ce chemin \cite{gate-code}.
+
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+\node[data] (hits) at (0,0) {\layer{Candidats classés}{Scores et métadonnées}};
+\node[decision] (gate) at (5.15,0) {\layer{Test d'appui}{ATT\&CK, score $\geq 0{,}50$ et pertinence}};
+\node[model] (go) at (10.3,0) {\layer{Contexte autorisé}{Citations pertinentes puis génération}};
+\node[bloc] (stop) at (5.15,-2.3) {\layer{Abstention}{Faits et preuves manquantes}};
+\draw[flow] (hits) -- (gate);
+\draw[flow] (gate) -- node[tag,above]{Oui} (go);
+\draw[flow] (gate) -- node[tag,right]{Non} (stop);
+\end{tikzpicture}
+\caption[Décision d'appui avant génération]{Décision d'appui avant génération. Le score d'appui est combiné à un test de pertinence sur les observations.}
+\label{fig:gate}
+\end{figure}
+
+\begin{table}[htbp]\centering
+\begin{tabularx}{\linewidth}{@{}p{.32\linewidth}X@{}}
+\toprule
+État de la recherche & Conséquence pour le rapport réel\\
+\midrule
+Aucune preuve admissible & Faits conservés, limites explicites, aucune technique ni source citée. Génération déterministe.\\
+Preuve admissible & Références autorisées transmises au chemin de génération. Toute hypothèse doit franchir les contrôles de sortie.\\
+Erreur technique & Diagnostic API distinct d'une abstention liée à la qualité de la preuve.\\
+\bottomrule
+\end{tabularx}
+\caption{Sorties de la décision de preuve et distinction avec les erreurs de service.}
+\end{table}
+
+Ces seuils donnent un comportement reproductible pour une révision donnée. Leur effet sur la couverture et les faux positifs reste une question expérimentale. Une affirmation peut échouer parce qu'un champ utile est absent, a été exclu de la requête ou ne trouve pas de document pertinent dans le corpus.

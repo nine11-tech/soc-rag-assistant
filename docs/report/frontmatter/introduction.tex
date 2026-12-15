@@ -1,0 +1,11 @@
+\chapter*{Introduction générale}
+\phantomsection\addcontentsline{toc}{chapter}{Introduction générale}
+Une alerte de sécurité est une observation partielle, souvent ambiguë. Son interprétation exige de rapprocher les champs présents, le contexte de la machine et des descriptions de comportements connus. Un assistant fondé sur un modèle de langage peut aider à organiser cette recherche, mais risque de donner à une hypothèse plausible la forme d'un fait établi. La question directrice de ce projet est donc la suivante : comment produire une aide au triage qui reste traçable et qui exprime explicitement ses incertitudes ?
+
+Le prototype étudié associe une entrée JSON ou Sysmon, une normalisation des observations, un corpus local MITRE ATT\&CK et Sigma, une recherche vectorielle, un filtre de preuves et une génération structurée. Le rapport est destiné à un analyste humain. Les recommandations nécessitent sa validation ; le système ne réalise pas d'action de réponse automatique. La figure~\ref{fig:atlas-architecture}, présentée au chapitre~\ref{ch:abdelhak-rag}, résume le flux de données et les décisions.
+
+La méthode documentaire de ce rapport consiste à distinguer quatre niveaux de preuve : le comportement décrit par le code et les contrats, les résultats des tests logiciels, les observations d'une campagne d'inférence, puis l'évaluation annotée de la qualité des rapports. Une preuve d'un niveau ne vaut pas automatiquement pour le suivant. Les versions, dénominateurs et limites sont indiqués auprès des résultats disponibles. Les objectifs encore ouverts sont conservés comme tels.
+
+Le chapitre~\ref{ch:khalid-soc} définit le problème et les exigences SOC. Les chapitres~\ref{ch:anass-kb} et~\ref{ch:abdelhak-rag} exposent les connaissances et la chaîne de recherche et génération. Les chapitres~\ref{ch:chaoui-app} et~\ref{ch:mohamed-ui} décrivent le déploiement et le parcours de l'analyste. Les chapitres~\ref{ch:hamza-eval} et~\ref{ch:abdelaziz-security} présentent le protocole d'évaluation et les menaces sur la validité.
+
+Cette version demeure un document de travail collectif. Les résultats finaux, les sources primaires de l'état de l'art, les captures et la revue croisée des auteurs doivent être ajoutés avant dépôt académique. Les schémas synthétisent le comportement documenté ; ils ne constituent pas des preuves expérimentales.

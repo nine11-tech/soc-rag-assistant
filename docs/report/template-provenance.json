@@ -1,0 +1,19 @@
+{
+  "source": "soc-report.zip, fourni par Khalid le 2026-12-14",
+  "zip_sha256": "dcf79ce977c0add347c83f0714e6b83957651b8367233058d7d61a9a6ab74bfa",
+  "attribution": "Adapté de ensa-a d’Euler Med",
+  "license": "Aucune licence explicite dans le ZIP ; droits de redistribution et des logos à confirmer avant publication finale.",
+  "original_files_sha256": {
+    "ensa-a.sty": "a3f55ef654ef9f3aceb262ed6f717394bd82d50ddfa86a3acae874e5985138dc",
+    "README.txt": "8e8fe758733b7db90d69995d17796c3921d9c803167e6b6cf6db01713605a5f1",
+    "main.tex": "cd09135ae3cdb958bf937416202a49e321f551c09a8dc326b39f874728f2dc68",
+    "images/ENSA-Agadir.png": "3266b6995975c936fdb9eef8378cde4daccd220a75fb56c70cdc6b70d9f2bb1c",
+    "images/UIZ-LOGO.pdf": "c0891be3ab3d89cfebbd4e52757748cbb00c59a1d313624f8b54daa3063d7cc0",
+    "images/ENSA-01.pdf": "8e52f86485ad535d6b0ddbeb033307147ae1d6bcb8ef2eb100446b9dae927d84"
+  },
+  "local_adaptations": [
+    "main.tex modularisé ; métadonnées et contenu remplacés",
+    "ensa-a.sty : espace final supprimé dans un commentaire ; aucune modification visuelle",
+    "README.txt et images conservés octet pour octet"
+  ]
+}

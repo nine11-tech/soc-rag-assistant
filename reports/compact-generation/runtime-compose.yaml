@@ -1,0 +1,13 @@
+services:
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280
+    pull_policy: never
+    read_only: true
+    tmpfs: [/tmp]
+    cpus: 6
+    mem_limit: 6g
+    memswap_limit: 6g
+    network_mode: host
+    volumes:
+      - /home/kadir/soc-rag-assistant/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf:/models/qwen.gguf:ro
+    command: ["-m", "/models/qwen.gguf", "--alias", "qwen3-4b-instruct-2507-q4-k-m", "--host", "127.0.0.1", "--port", "18080", "--ctx-size", "8192", "--parallel", "1", "--threads", "6", "--cache-ram", "0", "--no-context-shift", "--offline", "--no-webui", "--log-disable"]

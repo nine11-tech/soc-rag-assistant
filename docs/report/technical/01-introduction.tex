@@ -1,0 +1,17 @@
+\chapter{Introduction et fondements}\label{ch:intro}
+\section{Problématique}
+Un analyste SOC de niveau~1 doit décider quelles alertes méritent une enquête. Un nom de processus, une ligne de commande ou un accès à un service donnent des indices dont la portée dépend du contexte. L'interface doit préserver cette ambiguïté pour éviter qu'une hypothèse de travail soit lue comme un incident confirmé.
+
+\textbf{Question de recherche.} Comment combiner recherche documentaire et génération locale pour produire un rapport de triage dont les faits, les sources et les limites sont vérifiables par un analyste ?
+
+Le prototype traite des alertes individuelles dans cinq familles de scénarios : PowerShell, accès à LSASS, tâches planifiées, services distants et altération des défenses \cite{khalid-cadrage}. La décision d'investigation et les actions sur les systèmes appartiennent à l'analyste. Le projet propose une chaîne intégrée de triage, une politique explicite d'abstention et des tests permettant d'examiner le comportement à chaque étape.
+
+\section{Fondements et choix de conception}
+La recherche lexicale privilégie les correspondances explicites, utiles pour des identifiants et noms d'outils. La recherche dense encode requêtes et documents dans un espace commun pour comparer leur proximité sémantique. MiniLM fournit ici un encodeur de phrases préentraîné de 384 dimensions \cite{minilm-paper,minilm-card}. Une similarité élevée renseigne sur la proximité des textes. Sa valeur ne représente pas une probabilité d'attaque.
+
+Le RAG associe une mémoire documentaire à un modèle génératif \cite{lewis}. Dans ce prototype, l'encodeur, l'index et le générateur sont des composants distincts. Les poids des deux modèles restent fixes. Le corpus peut évoluer indépendamment, avec un contrôle de version. Le filtrage avant génération répond au besoin de justifier chaque proposition à partir des observations et des références autorisées.
+
+ATT\&CK fournit un vocabulaire de tactiques et techniques \cite{mitre}. Sigma décrit la logique de recherche d'événements dans des journaux \cite{sigma}. Une règle retrouvée lors de la recherche peut aider un analyste à formuler une vérification. L'évaluation de sa condition sur les journaux relève d'une autre opération.
+
+\section{Démarche}
+La description technique s'appuie sur le code et la configuration de la révision \texttt{c717c8a}. Le chapitre~\ref{ch:khalid-soc} précise la méthode SecOps. Le chapitre~\ref{ch:stack} décrit le déploiement ; le chapitre~\ref{ch:abdelhak-rag} réunit la récupération documentaire et la génération locale, avec la provenance du corpus vérifiée par Anass. Le chapitre~\ref{ch:case} suit une alerte jusqu'à sa présentation dans le tableau de bord. Le chapitre~\ref{ch:evaluation} sépare les résultats des essais logiciels, des sondes d'inférence et de la préexécution du benchmark. Le chapitre~\ref{ch:abdelaziz-security} présente le corpus d'évaluation, les essais adverses et les menaces sur la validité.

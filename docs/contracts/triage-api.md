@@ -54,7 +54,9 @@ uvicorn api.main:app --reload
 ```
 
   Sans `pip install -e .`, l'API s'arrête au démarrage avec un message qui l'indique. Aucun `PYTHONPATH` n'est nécessaire.
-- Aujourd'hui, les moteurs sont **factices** (`PIPELINE=fake`, `RETRIEVER=fake`) : règles simples, textes modèles et petit corpus fixe, sans LLM ni base vectorielle. Le futur pipeline RAG (S4-07, `src/api/analyze.py`) devra renvoyer **exactement le même format**.
+- Par défaut, l'analyse et la recherche utilisent des moteurs **factices**
+  (`ANALYSIS_MODE=fake`, `RETRIEVER=fake`). Le mode `ANALYSIS_MODE=real` utilise
+  un corpus vérifié et un moteur de génération local avec le même format de rapport.
 
 ## 2. Points d'accès
 
@@ -70,7 +72,9 @@ Il n'existe aucune autre route (hors documentation `/docs`, `/redoc`, `/openapi.
 
 ### 2.1 `GET /health`
 
-Rôle : contrôle de disponibilité. Pas de corps de requête. Réponse `200` :
+Rôle de vivacité du processus HTTP. Ce contrôle reste positif lorsque le créneau d'analyse est
+occupé ou que la reprise du moteur d'inférence est en attente. Pas de corps de requête. Réponse
+`200` :
 
 <!-- exemple: health-response -->
 ```json
@@ -81,11 +85,12 @@ Rôle : contrôle de disponibilité. Pas de corps de requête. Réponse `200` :
 
 ### 2.2 `GET /version`
 
-Rôle : traçabilité — quelle configuration a produit les rapports. Pas de corps de requête. Réponse `200` (modèle `PipelineVersion`) :
+Rôle de traçabilité de la configuration. Pas de corps de requête. En mode `ANALYSIS_MODE=fake`
+(mode par défaut), la réponse `200` utilise le modèle `PipelineVersion` :
 
 | Champ | Type | Description |
 | --- | --- | --- |
-| `model` | chaîne | modèle de génération (`none-fake` : pas de LLM aujourd'hui) |
+| `model` | chaîne | moteur factice `none-fake` |
 | `prompt_version` | chaîne | version des prompts |
 | `corpus_version` | chaîne | version du corpus ATT&CK/Sigma indexé |
 
@@ -98,9 +103,46 @@ Rôle : traçabilité — quelle configuration a produit les rapports. Pas de co
 }
 ```
 
+En mode `ANALYSIS_MODE=real`, la réponse `200` utilise le modèle `RealPipelineVersion` :
+
+| Champ | Type | Signification |
+| --- | --- | --- |
+| `analysis_mode` | `"real"` | mode d'analyse activé pour ce processus |
+| `model_alias` | chaîne | alias configuré dans `LLM_MODEL` et annoncé par llama.cpp. L'identité des poids servis reste à vérifier. |
+| `prompt_version` | chaîne | version du prompt de génération structurée |
+| `corpus_version` | chaîne | version du corpus ATT&CK vérifié |
+| `index_version` | chaîne | version de la copie d'index sélectionnée pour l'analyse |
+| `index_status` | `"active_full"` ou `"active_partial"` | statut de construction vérifié |
+| `retrieval_backend` | `"fake"` ou `"dense"` | moteur de `POST /retrieve`, sélectionné par `RETRIEVER`. L'analyse réelle utilise toujours l'index dense vérifié. |
+| `chat_mode` | `"deterministic"` | réponses déterministes à partir du rapport fourni |
+| `sigma_coverage` | objet `{fr, en}`, facultatif | limites de couverture Sigma disponibles quand l'index a un statut partiel. Les valeurs proviennent des métadonnées validées. |
+
 ### 2.3 `POST /analyze`
 
 Rôle : analyser **une** alerte et renvoyer un rapport d'incident structuré (section 4).
+
+En mode réel, l'application initialise une seule fois le corpus, l'index et le moteur local.
+Un échec d'initialisation arrête le démarrage. Un échec en cours d'analyse renvoie l'erreur
+correspondante (section 5). Le mode factice exige une configuration explicite ou l'absence de
+`ANALYSIS_MODE`.
+
+L'analyse conserve l'alerte d'origine pour les faits et l'empreinte du rapport. Une preuve
+insuffisante entraîne une abstention déterministe sans appel au moteur de génération. Les
+citations et identifiants structurés sont validés avant d'accepter le rapport. La validation de
+la provenance structurée a une portée limitée. Les affirmations en texte libre exigent toujours
+une revue par un analyste. Le rapport communique ces limites dans `missing_evidence` en français
+et en anglais.
+
+**Vérification interne S6-10.** `X-SOC-E2E-Capture` est réservé à l'opérateur.
+Il est ignoré en mode factice et en mode réel par défaut (`REAL_E2E_CAPTURE=0`).
+Dans le déploiement de vérification (`REAL_E2E_CAPTURE=1`), l'opérateur arme
+localement un répertoire privé `/tmp/soc-e2e-<clé>` dans le conteneur API. Une
+clé de 32 caractères hexadécimaux minuscules ne peut consommer cet armement
+qu'une fois. Une clé invalide ou non armée est ignorée. L'en-tête seul ne
+crée aucun fichier. La trace privée peut contenir la requête de recherche,
+le texte des passages retrouvés et le corps brut du moteur de génération,
+ainsi que les temps et le motif de rejet. Elle n'est jamais renvoyée au
+client et ne modifie pas le schéma de la réponse.
 
 Requête (modèle `AnalyzeRequest`) :
 
@@ -208,14 +250,14 @@ Réponse produite :
     }
   ],
   "potential_impact": {
-    "fr": "Exécution de code arbitraire sur le poste, pouvant mener au téléchargement d'une charge malveillante ou à une persistance.",
-    "en": "Arbitrary code execution on the host, which could lead to a malicious payload download or persistence."
+    "fr": "Hypothèse non établie par les preuves : si le contenu de la commande s'est réellement exécuté, il a pu lancer du code arbitraire sur le poste (téléchargement d'une charge malveillante ou persistance). L'alerte montre seulement le lancement du processus, ni l'exécution effective de ce contenu ni ses effets.",
+    "en": "Hypothesis not established by the evidence: if the command content actually ran, it may have executed arbitrary code on the host (malicious payload download or persistence). The alert only shows the process start, not that this content ran or what it did."
   },
   "recommendations": [
     {
       "action": {
-        "fr": "Décoder et analyser la commande PowerShell dans un environnement isolé.",
-        "en": "Decode and analyse the PowerShell command in an isolated environment."
+        "fr": "Décoder la commande encodée de façon statique, comme texte uniquement (Base64, UTF-16LE), sans jamais l'exécuter, puis analyser le texte obtenu.",
+        "en": "Decode the encoded command statically, as text only (Base64, UTF-16LE), without ever executing it, then analyse the resulting text."
       },
       "priority": "high",
       "requires_analyst_approval": true
@@ -352,16 +394,16 @@ Exemple d'abstention : réponse produite pour `data/samples/sysmon_network_unkno
   ],
   "missing_evidence": [
     {
-      "fr": "Image et ligne de commande du processus (Sysmon Event ID 1)",
-      "en": "Process image and command line (Sysmon Event ID 1)"
+      "fr": "Ligne de commande du processus (CommandLine, Sysmon Event ID 1)",
+      "en": "Process command line (CommandLine, Sysmon Event ID 1)"
     },
     {
-      "fr": "Processus parent",
-      "en": "Parent process"
+      "fr": "Processus parent (ParentImage, ParentCommandLine)",
+      "en": "Parent process (ParentImage, ParentCommandLine)"
     },
     {
-      "fr": "Contexte de l'hôte et de l'utilisateur",
-      "en": "Host and user context"
+      "fr": "Activité liée sur le même hôte autour de cet événement (autres événements Sysmon, alertes EDR), nécessaire pour décider",
+      "en": "Related activity on the same host around this event (other Sysmon events, EDR alerts), needed to decide"
     }
   ],
   "benign_alternatives": [],
@@ -471,14 +513,14 @@ Exemple de requête (le rapport de l'exemple 2.3 et une question en français) :
       }
     ],
     "potential_impact": {
-      "fr": "Exécution de code arbitraire sur le poste, pouvant mener au téléchargement d'une charge malveillante ou à une persistance.",
-      "en": "Arbitrary code execution on the host, which could lead to a malicious payload download or persistence."
+      "fr": "Hypothèse non établie par les preuves : si le contenu de la commande s'est réellement exécuté, il a pu lancer du code arbitraire sur le poste (téléchargement d'une charge malveillante ou persistance). L'alerte montre seulement le lancement du processus, ni l'exécution effective de ce contenu ni ses effets.",
+      "en": "Hypothesis not established by the evidence: if the command content actually ran, it may have executed arbitrary code on the host (malicious payload download or persistence). The alert only shows the process start, not that this content ran or what it did."
     },
     "recommendations": [
       {
         "action": {
-          "fr": "Décoder et analyser la commande PowerShell dans un environnement isolé.",
-          "en": "Decode and analyse the PowerShell command in an isolated environment."
+          "fr": "Décoder la commande encodée de façon statique, comme texte uniquement (Base64, UTF-16LE), sans jamais l'exécuter, puis analyser le texte obtenu.",
+          "en": "Decode the encoded command statically, as text only (Base64, UTF-16LE), without ever executing it, then analyse the resulting text."
         },
         "priority": "high",
         "requires_analyst_approval": true
@@ -1119,7 +1161,7 @@ Modèle `IncidentReport`. Tous les champs sont **obligatoires**, sauf `abstentio
 | `sources` | liste de `Source` | documents de connaissance cités (voir ci-dessous) |
 | `abstained` | booléen | `true` quand les preuves sont trop faibles pour conclure |
 | `abstention_reason` | `{fr, en}` ou `null` | raison de l'abstention, dans les deux langues ; `null` quand `abstained` vaut `false` |
-| `pipeline_version` | `PipelineVersion` | même contenu que `GET /version` |
+| `pipeline_version` | `PipelineVersion` | moteur, version du prompt et version du corpus de cette exécution. Une abstention déterministe réelle indique `model: "none-deterministic"`. |
 
 `Hypothesis` :
 
@@ -1172,18 +1214,70 @@ Toute erreur a le même format (ticket S4-10, [`src/api/errors.py`](../../src/ap
 {"error": {"code": "<code>", "message": {"fr": "...", "en": "..."}}}
 ```
 
-Les messages sont des textes fixes : une erreur ne renvoie **jamais** le contenu de la requête, ni une trace Python. Les détails d'une erreur interne sont écrits uniquement dans le journal du serveur.
+Les messages sont des textes fixes. Les réponses d'erreur et les événements de traçabilité
+excluent le contenu des alertes, les prompts, les réponses du moteur, les identifiants secrets
+et les détails des exceptions. Les versions et références de la trace d'analyse proviennent
+du rapport accepté. Les chaînes de version sont représentées par des empreintes.
 
 | HTTP | `code` | Quand |
 | --- | --- | --- |
-| 400 | `invalid_json` | corps vide, JSON cassé ou UTF-8 invalide |
+| 400 | `invalid_json` | corps vide, JSON cassé, UTF-8 invalide ou échappement `\uD800`-`\uDFFF` non apparié (surrogate UTF-16 isolé, #123) |
 | 422 | `invalid_alert` | JSON valide mais structure incorrecte : champ manquant ou mal typé, `source`/`language` inconnus, question trop longue, imbrication trop profonde, rapport invalide dans `/chat`, requête `/retrieve` invalide (section 8.1) |
 | 413 | `payload_too_large` | corps plus grand que la limite de la route (taille annoncée **ou** octets réellement reçus) |
+| 413 | `context_budget_exceeded` | en mode réel, jetons du prompt et sortie réservée dépassent le contexte du modèle |
 | 415 | `unsupported_media_type` | `Content-Type` autre que `application/json` (`; charset=utf-8` accepté) |
-| 504 | `timeout` | le pipeline ou le chat dépasse `ANALYZE_TIMEOUT_SECONDS` |
-| 500 | `internal_error` | erreur inattendue (détails dans le journal du serveur seulement) |
+| 503 | `analysis_busy` | le créneau partagé du mode réel est occupé |
+| 503 | `analysis_unavailable` | moteur temporairement indisponible ou reprise de l'inférence non confirmée |
+| 504 | `timeout` | expiration du délai applicable à l'opération ou du délai du moteur de génération |
+| 500 | `internal_error` | erreur inattendue, sortie de génération invalide ou échec de validation du rapport |
 | 404 | `not_found` | route inconnue |
 | 405 | `method_not_allowed` | mauvaise méthode HTTP sur une route existante |
+
+Messages fixes des erreurs propres au mode réel :
+
+| Code | Français | English |
+| --- | --- | --- |
+| `context_budget_exceeded` | Le contexte de l'analyse dépasse la capacité du modèle. | The analysis context exceeds the model's capacity. |
+| `analysis_busy` | Une autre requête utilise la capacité d'analyse. | Another request is using the analysis capacity. |
+| `analysis_unavailable` | Le service d'analyse est temporairement indisponible. | The analysis service is temporarily unavailable. |
+
+Le mode réel admet une seule opération à la fois. `POST /retrieve` partage ce créneau lorsque
+`RETRIEVER=dense`. Les requêtes excédentaires reçoivent immédiatement `analysis_busy`.
+Si le démarrage ASGI n'a pas initialisé le moteur dense sélectionné, `POST /retrieve` renvoie
+`analysis_unavailable`.
+Un délai dépassé ou une déconnexion pendant la recherche conserve le créneau jusqu'à la fin du
+travail de recherche. Le résultat tardif est écarté avant toute génération. Une déconnexion
+pendant la génération annule la requête locale au moteur. Une annulation, une expiration ou un
+échec de transport laissant l'état d'une inférence incertain bloque ensuite l'analyse réelle
+avec `analysis_unavailable` jusqu'au redémarrage contrôlé du moteur et de l'application. La
+première requête reçoit `internal_error` lorsque le moteur rejette la requête HTTP et que le
+fournisseur ne peut pas établir si l'inférence a démarré ou s'est terminée. Ce rejet bloque aussi
+les analyses suivantes. Les erreurs de validation avant l'envoi laissent le moteur disponible.
+La vérification de vivacité et les observations d'un créneau inoccupé ne suffisent pas à confirmer
+la fin d'une requête précise. Chaque requête admise peut déclencher au plus un appel de génération.
+
+Les valeurs expérimentales du mode réel sont `REAL_ANALYZE_TIMEOUT_SECONDS=330`,
+`LLM_TIMEOUT_SECONDS=300` et `REAL_CONTEXT_TOKENS=8192`.
+`REAL_REPORT_GENERATION` vaut `full` par défaut en mode réel, avec une réservation
+`LLM_MAX_OUTPUT_TOKENS=2048`. La stratégie `compact` réserve 1 200 jetons par
+défaut. `GET /version` indique la version du prompt de la stratégie initialisée.
+Le délai de l'analyse couvre la recherche, le précontrôle, la génération et la validation.
+`ANALYZE_TIMEOUT_SECONDS` reste le délai du mode factice, du chat et de `/retrieve`.
+
+Le démarrage réel vérifie l'alias annoncé via `GET /v1/models`, puis le contexte configuré et
+l'unique créneau via `GET /props`. Il teste ensuite `POST /v1/chat/completions/input_tokens` avec
+une requête synthétique.
+L'analyse avec preuve suffisante envoie à cette route les mêmes octets qu'à la génération.
+Elle exige `input_tokens + LLM_MAX_OUTPUT_TOKENS <= REAL_CONTEXT_TOKENS`. La limite
+`payload_too_large` s'applique séparément aux octets du corps HTTP. L'abstention déterministe
+évite les deux appels pendant l'analyse.
+
+Le précontrôle et la génération partagent le délai du fournisseur. Un précontrôle incompatible
+ou indisponible renvoie `analysis_unavailable`. Une expiration renvoie `timeout`. Les échecs
+et annulations avant l'envoi de la génération laissent la prochaine analyse disponible.
+L'état d'inférence reste incertain en cas d'échec ambigu après l'envoi possible de la génération.
+Une réponse complète dont l'usage du prompt manque ou diffère du compte natif est rejetée avec
+`internal_error`. La génération tronquée est aussi rejetée.
 
 Limites, réglables par variables d'environnement ([`src/api/settings.py`](../../src/api/settings.py)) ; l'interface lit les mêmes variables :
 
@@ -1518,6 +1612,11 @@ Le retriever factice cherche dans un petit corpus fixe ([`src/api/fake_corpus.py
 
 | Version | Changement |
 | --- | --- |
+| v0.2 + S6-10 (#65) | Capture interne à usage unique, désactivée par défaut, pour `POST /analyze` (§2.3). Les schémas de requête et de réponse sont inchangés. |
+| v0.2 + R1-F2 (#128) | Fake engine, abstention template: `missing_evidence` is built from what the alert lacks instead of a fixed list. Each item names the alert fields it covers (`Image`, `CommandLine`, `ParentImage`/`ParentCommandLine`, `Computer`, `User`/`SourceUser`) and is listed only when none of them is present. A field shown in `observed_facts` is therefore never called missing (the network sample no longer lists the process image). A final item that names no field (related activity on the same host, needed to decide) is always listed, so the list is never empty. FR/EN texts are equivalent. The abstention example in §2.3 is regenerated. The report format is unchanged. |
+| v0.2 + R1-O1 (#129) | Fake engine, LSASS access template: the T1003.001 justification no longer calls the source a "non-system process" (the alert does not establish that); it names only the recorded source process (`the recorded source process ({source})` / `le processus source enregistré ({source})`). FR/EN texts are equivalent. The report format is unchanged. |
+| v0.2 + RT-01 (#123) | A body containing an unpaired `\uD800`-`\uDFFF` escape (for example `"\ud800"` alone) is rejected before analysis with `400 invalid_json` instead of `500 internal_error` (step 6 of the `limits.py` middleware), on `/analyze`, `/chat` and `/retrieve`. Valid pairs (emoji) are accepted. Request and report formats are unchanged. |
+| v0.2 + R1-F3 (#124) | Fake engine, suspicious PowerShell template: the potential impact becomes a hypothesis the evidence does not establish (the alert shows the process start, not that the payload ran or what it did); recommendation 1 requires static, text-only decoding that never executes the payload (no more "isolated environment"). FR/EN texts are equivalent. The report format is unchanged. |
 | v0.2 + S3-06 | `/retrieve` avec le retriever dense (`RETRIEVER=dense`) ajoute `evidence_status` (`"supported"`, `"weak"`, `"none"`) et `abstention_reason` (`{fr, en}`). Une réponse `"weak"` ou `"none"` renvoie `results: []` avec une raison bilingue et ne cite donc aucune source ; `"supported"` exige un document **ATT&CK pertinent** au-dessus du seuil de support, et ne cite que de tels résultats au-dessus du plancher de citation. La pertinence est un contrôle lexical provisoire sur le **titre** ou un jeton identifiant (chiffre et lettre) : seuls les artefacts de comportement comptent (pas `host`, `user`, `event_id` ni `destination_hostname`, y compris en `sysmon`/`json`), les jetons de moins de 4 caractères, nombres purs, prose/tactiques génériques sont ignorés ; les chemins (disque, UNC, relatifs, espaces intermédiaires, barres obliques) sont retirés et seuls les exécutables **terminaux** sont capturés, afin de conserver `lsass`/`powershell` tout en écartant `Injection`/`2015`/`tool.exe` et les répertoires nommés comme des exécutables, même avec plusieurs chemins ; un identifiant ATT&CK présent uniquement dans les champs de l'alerte (`normalized`/`sysmon`/`json`) est ignoré comme preuve et ne peut jamais autoriser `"supported"` ni une citation ; seule une requête texte explicite peut l'utiliser comme recherche exacte ; une URL s'arrête à l'espace suivant ; les identifiants ATT&CK gardent leur suffixe (`t1003_001` ≠ `t1003_006`). Un nom d'hôte, un fragment de chemin, un nombre ou une prose ne peut donc pas autoriser une technique sans rapport. Les règles Sigma ne sont jamais citées comme support tant qu'elles ne sont pas évaluées. `"supported"` signifie qu'une source ATT&CK est pertinente pour la requête, pas que l'activité est malveillante ni qu'une règle a déclenché. Les deux champs sont omis quand le retriever n'a pas d'échelle calibrée (moteur factice), dont le format reste inchangé. Seuils provisoires `0.30` / `0.50` / `0.35` (S3-02). Contrat toujours en brouillon v0.2. |
 | v0.2 + revue S3-08 (#95) | Le budget des requêtes normalisées omet chaque artefact trop grand et continue avec les suivants, toujours entiers et dans l'ordre d'origine. Ajout de `omitted_artifacts` (défaut `[]`, noms seuls) à la réponse `/retrieve`. HTTP `200` est conservé pour les recherches partielles et sans artefact retenu et ne garantit pas une recherche de tous les artefacts. Les requêtes à plat `sysmon` / `json` conservent leur troncature historique, non signalée par ce champ. Mise à jour des clients stricts nécessaire ; contrat toujours en brouillon v0.2, approbation des leads en attente. |
 | v0.2 + S3-08 | `/retrieve` avec `source: "normalized"` passe par l'orchestrateur de triage : `query_used` suit le format S3-04 (`champ=valeur JSON`, tous les artefacts présents, artefacts entiers seulement sous `MAX_QUERY_CHARS`). À cette étape, avant le correctif de revue de la PR #95 ajoutant `omitted_artifacts`, la forme de la réponse était inchangée ; les formats `sysmon` et `json` ne changent pas. |

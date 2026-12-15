@@ -1,0 +1,9 @@
+{
+  "common.sh": "3ba06425836d2b8edd3435d66022502930733630a52db7de7b48219ed4a9ffcb",
+  "terminal-a.sh": "cbf6037b79c944ed5319ab43cd1c512d982615bfd3315dc179648b346877490f",
+  "terminal-b.sh": "a964bb58d4fcb17587bbc52ffa6fcd67991aae07e25ff885ecfd611d4c3b7e21",
+  "live_check.py": "1953589ae1a04fa92457c3daa6256eda01145f5022a7d30815d5a8bc5dc9fc4f",
+  "audit_wire.py": "1c473c65e231f7b0c94498d794428638d2b0c76cf9f3b00a1b23c152e8fbcff0",
+  "audit_report.py": "313a69e769818b3267a9bb0737fed858f8cdf8d059c4ea0eaa6222abf461964a",
+  "PROCEDURE.md": "2b0220a3416c0945a1c0a1161a87c4ec7d52b75154d715d1ce12ddc0ef9e1caa"
+}

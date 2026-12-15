@@ -8,7 +8,10 @@ data/index/ACTIVE.json is absent, as on a fresh clone or in CI.
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
+from shutil import copy2, copytree
 from typing import Any
 
 import pytest
@@ -16,7 +19,9 @@ import pytest
 from api.retriever import FakeRetriever, get_retriever
 from knowledge_base import paths
 from knowledge_base.indexing.store import SearchHit
+from retrieval import dense
 from retrieval.dense import (
+    ActiveIndex,
     DenseRetrievalError,
     DenseRetriever,
     load_active_index,
@@ -472,6 +477,106 @@ def test_read_path_opens_an_existing_collection(
 
     assert retriever.corpus_version == "idx-test"
     assert [item.result.id for item in retriever.search("query", 5, ["attack"])] == ["T1059.001"]
+
+
+def prepare_runtime_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    source_path = write_test_index(tmp_path / "source", monkeypatch)
+    monkeypatch.setattr(paths, "ACTIVE_INDEX", source_path)
+    source_index = source_path.parent / "idx-test"
+    manifest_path = source_index / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    timestamp = "2026-12-01T00:00:00+00:00"
+    manifest.update(built_at_utc=timestamp, chunks={"sha256": "a" * 64})
+    manifest["vector_store"]["persistence_path"] = str(source_index / "chroma")
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    pointer = json.loads(source_path.read_text(encoding="utf-8"))
+    pointer.update(built_at_utc=timestamp, index_dir=str(source_index))
+    source_path.write_text(json.dumps(pointer), encoding="utf-8")
+    runtime_root = tmp_path / "runtime"
+    copytree(source_index, runtime_root / "idx-test")
+    copy2(source_path, runtime_root / "ACTIVE.json")
+    return source_index, runtime_root
+
+
+def test_prepared_runtime_copy_opens_a_separate_chroma_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_index, runtime_root = prepare_runtime_copy(tmp_path, monkeypatch)
+    source_db = source_index / "chroma" / "chroma.sqlite3"
+    runtime_db = runtime_root / "idx-test" / "chroma" / source_db.name
+    original = source_db.read_bytes()
+    selected: list[Path] = []
+
+    def redirect_pointer_after_validation(active: ActiveIndex) -> None:
+        selected.append(active.chroma_dir)
+        (runtime_root / "ACTIVE.json").write_text("{}", encoding="utf-8")
+
+    retriever = DenseRetriever.from_active_index(
+        index_root=runtime_root,
+        embedder=StubEmbedder(),
+        validate_active=redirect_pointer_after_validation,
+    )
+
+    assert selected == [runtime_db.parent]
+    assert not source_db.samefile(runtime_db)
+    assert retriever.retrieve("query", 5, ["attack"])[0].id == "T1059.001"
+    assert source_db.read_bytes() == original
+
+
+def test_modified_runtime_documents_and_vectors_are_rejected_before_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chromadb = pytest.importorskip("chromadb")
+    from chromadb.config import Settings
+
+    source_index, runtime_root = prepare_runtime_copy(tmp_path, monkeypatch)
+    target = runtime_root / "idx-test"
+    source_db = source_index / "chroma" / "chroma.sqlite3"
+    original = source_db.read_bytes()
+    manifest = (target / "manifest.json").read_bytes()
+    client = chromadb.PersistentClient(
+        path=str(target / "chroma"), settings=Settings(anonymized_telemetry=False)
+    )
+    collection = client.get_collection("soc_knowledge_test", embedding_function=None)
+    metadata, count = collection.metadata, collection.count()
+    collection.update(
+        ids=["attack:20.0:T1059.001"],
+        documents=["Synthetically modified document"],
+        embeddings=[[0.8, 0.6, 0.0]],
+    )
+    assert collection.metadata == metadata and collection.count() == count
+    assert (target / "manifest.json").read_bytes() == manifest
+
+    def unexpected_open(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("Chroma was opened before runtime storage integrity was checked")
+
+    monkeypatch.setattr(dense, "ChromaIndex", unexpected_open)
+    with pytest.raises(DenseRetrievalError, match="Prepare a fresh copy"):
+        DenseRetriever.from_active_index(index_root=runtime_root, embedder=StubEmbedder())
+    assert source_db.read_bytes() == original
+
+
+def test_restart_requires_refresh_after_runtime_storage_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_index, runtime_root = prepare_runtime_copy(tmp_path, monkeypatch)
+    first = DenseRetriever.from_active_index(index_root=runtime_root, embedder=StubEmbedder())
+    assert first.retrieve("query", 5, ["attack"])[0].id == "T1059.001"
+
+    # Model a benign physical change to the opened store while leaving rows intact.
+    database = runtime_root / "idx-test" / "chroma" / "chroma.sqlite3"
+    with closing(sqlite3.connect(database)) as connection:
+        previous = connection.execute("PRAGMA user_version").fetchone()[0]
+        connection.execute(f"PRAGMA user_version = {previous + 1}")
+
+    with pytest.raises(DenseRetrievalError, match="Prepare a fresh copy"):
+        DenseRetriever.from_active_index(index_root=runtime_root, embedder=StubEmbedder())
+
+    fresh_root = tmp_path / "fresh-runtime"
+    copytree(source_index, fresh_root / "idx-test")
+    copy2(source_index.parent / "ACTIVE.json", fresh_root / "ACTIVE.json")
+    reopened = DenseRetriever.from_active_index(index_root=fresh_root, embedder=StubEmbedder())
+    assert reopened.retrieve("query", 5, ["attack"])[0].id == "T1059.001"
 
 
 def test_missing_collection_is_refused_and_not_created(

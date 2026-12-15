@@ -496,9 +496,8 @@ def test_no_invented_sigma_id_anywhere() -> None:
                 encoding="utf-8", errors="replace"
             ):
                 found.append(str(path.relative_to(ROOT)))
-    for name in ("README.md", "CLAUDE.md"):
-        if INVENTED_SIGMA_PREFIX in (ROOT / name).read_text(encoding="utf-8"):
-            found.append(name)
+    if INVENTED_SIGMA_PREFIX in (ROOT / "README.md").read_text(encoding="utf-8"):
+        found.append("README.md")
     assert found == []
 
 

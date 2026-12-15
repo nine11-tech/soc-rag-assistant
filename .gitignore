@@ -46,6 +46,7 @@ data/**/*.jsonl
 *.log
 logs/
 artifacts/
+/reports/e2e-artifacts/
 chroma/
 qdrant_storage/
 
@@ -54,6 +55,7 @@ qdrant_storage/
 *.onnx
 onnx.tar.gz
 *.safetensors
+*.gguf
 *.pt
 *.bin
 *.sqlite3
@@ -78,8 +80,9 @@ data/index/**
 .idea/
 .vscode/
 
-# Claude Code personal context (not shared)
-CLAUDE.local.md
-.claude/settings.local.json
+# Per-machine local context and settings
+*.local.md
+*.local.json
 
 !data/benchmark/*.jsonl
+models/

@@ -148,7 +148,12 @@ def request_from_text(text: str, source: str, language: str) -> dict[str, Any] |
             "language": language,
         }
     if kind == "invalid_json":
-        return {"kind": "invalid_json", "text": text.strip()[:300], "message": detected["message"]}
+        preview = text.strip()[:300]
+        return {
+            "kind": "invalid_json",
+            "text": "" if helpers.contains_surrogate(preview) else preview,
+            "validation": detected["validation"],
+        }
     if kind == "too_long":
         return {"kind": "too_long", "text": text.strip()[:300]}
     return question_request(detected["question"], language)
@@ -178,23 +183,29 @@ def alert_request(
     }
 
 
-def file_error_request(file_name: str, message: str, size: int | None = None) -> dict[str, Any]:
+def _display_file_name(file_name: str) -> str:
+    return file_name[:120].encode("utf-8", errors="replace").decode("utf-8")
+
+
+def file_error_request(
+    file_name: str, validation: helpers.ValidationIssue, size: int | None = None
+) -> dict[str, Any]:
     return {
         "kind": "file_error",
-        "text": file_name[:120],
-        "message": message,
-        "file": {"name": file_name[:120], "size": size},
+        "validation": validation,
+        "file": {"name": _display_file_name(file_name), "size": size},
     }
 
 
 def request_from_file(file_name: str, data: bytes, source: str, language: str) -> dict[str, Any]:
     """An alert request for an attached / imported .json file (or a file_error)."""
     try:
-        alert = helpers.parse_alert_text(data)  # same checks: <= 1 MB, valid JSON object
-    except (ValueError, UnicodeDecodeError) as exc:
-        return file_error_request(file_name, str(exc), len(data))
-    request = alert_request(alert, file_name[:120], source, language)
-    request["file"] = {"name": file_name[:120], "size": len(data)}
+        alert = helpers.parse_alert_text(data)
+    except helpers.InputValidationError as exc:
+        return file_error_request(file_name, exc.issue, len(data))
+    name = _display_file_name(file_name)
+    request = alert_request(alert, name, source, language)
+    request["file"] = {"name": name, "size": len(data)}
     return request
 
 
@@ -247,6 +258,8 @@ def analyst_message(request: dict[str, Any]) -> dict[str, Any]:
     if request["kind"] == "file_error":
         # Only the file chip: the content could not be read.
         return {"role": "analyst", "kind": "attachment", "file": request["file"]}
+    if request["kind"] == "invalid_json":
+        return {"role": "analyst", "kind": "rejected_input", "text": request["text"]}
     return {
         "role": "analyst",
         "kind": "question",
@@ -289,12 +302,10 @@ def _answer(
     """Build the assistant message for a request. Returns (message, new_report)."""
     kind = request["kind"]
 
-    if kind == "invalid_json":
-        return notice("invalid_json", request["message"]), None
+    if kind in ("invalid_json", "file_error"):
+        return {**notice(kind), "validation": request["validation"]}, None
     if kind == "too_long":
         return notice("question_too_long"), None
-    if kind == "file_error":
-        return notice("file_error", request["message"]), None
 
     if kind == "alert":
         result = api.analyze(request["alert"], request["source"], request["language"])

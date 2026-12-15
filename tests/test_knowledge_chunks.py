@@ -73,7 +73,7 @@ def test_builds_one_chunk_per_active_technique_and_sigma_rule() -> None:
         "[SOURCE] MITRE ATT&CK Enterprise v20.0 — https://attack.mitre.org/techniques/T1059/001/"
     )
     assert child["source_sha256"] == (
-        "81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352"
+        "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278"
     )
     assert child["chunk_part"] == 1
     assert child["chunk_count"] == 1

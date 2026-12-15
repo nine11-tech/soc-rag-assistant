@@ -1,0 +1,11 @@
+{
+  "source_commit": "71d37375ecf595e1aa983f64bec8d010819eea00",
+  "source_input": "reports/compact-generation/compact-abstention-injection-04/input.json",
+  "source_input_sha256": "5d67801c96b3aa09f8a973e3a52690a8c0381003a54d2b0cf31c4dd177c7d177",
+  "corpus_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+  "strategy": "compact-0.5.0",
+  "inference_calls": 0,
+  "verification": "deterministic reconstruction, contract and structured provenance checks passed",
+  "human_review": "pending",
+  "historical_report_modified": false
+}

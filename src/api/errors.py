@@ -15,6 +15,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from observability.errors import TraceableError
+
 logger = logging.getLogger("soc_assistant.api")
 
 # code -> (HTTP status, French message, English message)
@@ -30,10 +32,25 @@ ERRORS = {
         "The request does not match the expected format (structure, language, length or depth).",
     ),
     "payload_too_large": (413, "La requête est trop volumineuse.", "The request is too large."),
+    "context_budget_exceeded": (
+        413,
+        "Le contexte de l'analyse dépasse la capacité du modèle.",
+        "The analysis context exceeds the model's capacity.",
+    ),
     "unsupported_media_type": (
         415,
         "Le type de contenu doit être application/json.",
         "The content type must be application/json.",
+    ),
+    "analysis_busy": (
+        503,
+        "Une autre requête utilise la capacité d'analyse.",
+        "Another request is using the analysis capacity.",
+    ),
+    "analysis_unavailable": (
+        503,
+        "Le service d'analyse est temporairement indisponible.",
+        "The analysis service is temporarily unavailable.",
     ),
     "timeout": (
         504,
@@ -63,7 +80,7 @@ CODE_FOR_STATUS = {
 }
 
 
-class ApiError(Exception):
+class ApiError(TraceableError):
     """Raise this inside the API to answer with one of the ERRORS codes."""
 
     def __init__(self, code: str) -> None:

@@ -50,22 +50,26 @@ credentials*.json
 **/*.onnx
 **/onnx.tar.gz
 **/*.safetensors
+**/*.gguf
 **/*.pt
 **/*.bin
 **/*.sqlite3
 models
 .cache
-.claude
+**/*.local.md
+**/*.local.json
 
 # Not needed at run time
 tests
 docs
-scripts
+scripts/*
+!scripts/real_prepare.py
+!scripts/real_api_entrypoint.py
+!scripts/real_ingress.py
 infra
-CLAUDE.md
-CLAUDE.local.md
 requirements-dev.txt
 compose.yaml
+compose.real.yaml
 Dockerfile
 .dockerignore
 
@@ -84,5 +88,6 @@ data/benchmark
 **/*.log
 logs
 artifacts
+reports/e2e-artifacts
 chroma
 qdrant_storage

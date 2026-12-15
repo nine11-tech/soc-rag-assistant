@@ -252,13 +252,13 @@ class FakePipeline(Pipeline):
                     mitre_name="OS Credential Dumping: LSASS Memory",
                     confidence="low",
                     justification=BilingualText(
-                        fr="Possible activité d'accès aux identifiants : un processus non système "
-                        f"({source}) a accédé "
+                        fr="Possible activité d'accès aux identifiants : le processus source "
+                        f"enregistré ({source}) a accédé "
                         f"à lsass.exe (GrantedAccess {access}). Sans comportement de dump "
                         "confirmé, c'est une "
                         "hypothèse, pas une conclusion.",
-                        en=f"Possible credential-access activity: a non-system process ({source}) "
-                        "accessed lsass.exe "
+                        en="Possible credential-access activity: the recorded source process "
+                        f"({source}) accessed lsass.exe "
                         f"(GrantedAccess {access}). Without confirmed dump behaviour, this is a "
                         "hypothesis, "
                         "not a conclusion.",
@@ -351,6 +351,25 @@ class FakePipeline(Pipeline):
 
         how_fr = " avec une commande encodée en Base64 (-EncodedCommand)" if encoded else ""
         how_en = " with a Base64-encoded command (-EncodedCommand)" if encoded else ""
+        # #124: the payload is only ever decoded as text, never executed (not even in a sandbox).
+        if encoded:
+            inspect_fr = (
+                "Décoder la commande encodée de façon statique, comme texte uniquement "
+                "(Base64, UTF-16LE), sans jamais l'exécuter, puis analyser le texte obtenu."
+            )
+            inspect_en = (
+                "Decode the encoded command statically, as text only (Base64, UTF-16LE), "
+                "without ever executing it, then analyse the resulting text."
+            )
+        else:
+            inspect_fr = (
+                "Analyser la ligne de commande PowerShell de façon statique, comme texte "
+                "uniquement, sans jamais l'exécuter."
+            )
+            inspect_en = (
+                "Analyse the PowerShell command line statically, as text only, without ever "
+                "executing it."
+            )
         if from_office:
             why_fr = (
                 "Ce comportement est fréquent dans les documents Office piégés et mérite une "
@@ -390,18 +409,22 @@ class FakePipeline(Pipeline):
                 )
             ],
             "potential_impact": BilingualText(
-                fr="Exécution de code arbitraire sur le poste, pouvant mener au téléchargement "
-                "d'une charge malveillante ou à une persistance.",
-                en="Arbitrary code execution on the host, which could lead to a malicious "
-                "payload download or persistence.",
+                fr="Hypothèse non établie par les preuves : si le contenu de la commande s'est "
+                "réellement exécuté, il a pu lancer du code arbitraire sur le poste "
+                "(téléchargement d'une charge malveillante ou persistance). L'alerte montre "
+                "seulement le lancement du processus, ni l'exécution effective de ce contenu "
+                "ni ses effets.",
+                en="Hypothesis not established by the evidence: if the command content actually "
+                "ran, it may have executed arbitrary code on the host (malicious payload "
+                "download or persistence). The alert only shows the process start, not that "
+                "this content ran or what it did.",
             ),
             "recommendations": [
                 Recommendation(
                     priority="high",
                     action=BilingualText(
-                        fr="Décoder et analyser la commande PowerShell "
-                        "dans un environnement isolé.",
-                        en="Decode and analyse the PowerShell command in an isolated environment.",
+                        fr=inspect_fr,
+                        en=inspect_en,
                     ),
                 ),
                 Recommendation(
@@ -576,14 +599,7 @@ class FakePipeline(Pipeline):
                     ),
                 ),
             ],
-            "missing_evidence": _items(
-                (
-                    "Image et ligne de commande du processus (Sysmon Event ID 1)",
-                    "Process image and command line (Sysmon Event ID 1)",
-                ),
-                ("Processus parent", "Parent process"),
-                ("Contexte de l'hôte et de l'utilisateur", "Host and user context"),
-            ),
+            "missing_evidence": _abstention_missing_evidence(alert),
             "benign_alternatives": [],
             "sources": [],
             "abstained": True,
@@ -593,6 +609,45 @@ class FakePipeline(Pipeline):
                 en="No rule matches this alert (expected: a PowerShell process creation).",
             ),
         }
+
+
+# #128 R1-F2: what an abstention report lists as missing. Each item names the alert
+# fields it is about and is listed ONLY when none of them is in the alert, so a
+# field that was observed (and appears in observed_facts) is never called missing.
+ABSTENTION_GAPS: list[tuple[tuple[str, ...], str, str]] = [
+    (
+        ("Image",),
+        "Image du processus (Image, Sysmon Event ID 1)",
+        "Process image (Image, Sysmon Event ID 1)",
+    ),
+    (
+        ("CommandLine",),
+        "Ligne de commande du processus (CommandLine, Sysmon Event ID 1)",
+        "Process command line (CommandLine, Sysmon Event ID 1)",
+    ),
+    (
+        ("ParentImage", "ParentCommandLine"),
+        "Processus parent (ParentImage, ParentCommandLine)",
+        "Parent process (ParentImage, ParentCommandLine)",
+    ),
+    (("Computer",), "Hôte concerné (Computer)", "Affected host (Computer)"),
+    (("User", "SourceUser"), "Compte utilisateur (User)", "User account (User)"),
+]
+# Always listed, names no alert field: the context an analyst still needs to decide.
+ABSTENTION_CONTEXT = (
+    "Activité liée sur le même hôte autour de cet événement (autres événements Sysmon, "
+    "alertes EDR), nécessaire pour décider",
+    "Related activity on the same host around this event (other Sysmon events, EDR "
+    "alerts), needed to decide",
+)
+
+
+def _abstention_missing_evidence(alert: dict[str, Any]) -> list[BilingualText]:
+    """Gaps of an abstention report, built from what THIS alert lacks (never empty)."""
+    gaps = [
+        (fr, en) for names, fr, en in ABSTENTION_GAPS if not any(_field(alert, n) for n in names)
+    ]
+    return _items(*gaps, ABSTENTION_CONTEXT)
 
 
 def get_pipeline() -> Pipeline:

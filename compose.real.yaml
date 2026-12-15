@@ -1,0 +1,198 @@
+name: soc-rag-assistant-real
+
+x-hardened: &hardened
+  pull_policy: never
+  restart: "no"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-python: &python
+  <<: *hardened
+  image: soc-rag-assistant-real:local
+  user: "10001:10001"
+  init: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,mode=1777
+
+x-dns: &dns
+  # Keep Docker's service-name resolution and use container loopback as the
+  # upstream resolver. There is no DNS server on container loopback.
+  dns: [127.0.0.1]
+  dns_opt: ["timeout:1", "attempts:1"]
+
+services:
+  prepare:
+    <<: *python
+    network_mode: none
+    user: "0:0"
+    cap_add: [DAC_OVERRIDE, CHOWN]
+    command: ["python", "-m", "scripts.real_prepare"]
+    environment:
+      ANONYMIZED_TELEMETRY: "False"
+    volumes:
+      - &model
+        type: bind
+        source: ${SOC_REAL_MODEL_FILE:?set the absolute model path}
+        target: /models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./data/sources
+        target: /app/data/sources
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./data/normalized
+        target: /app/data/normalized
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./data/chunks
+        target: /app/data/chunks
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./data/index
+        target: /app/data/index
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${SOC_REAL_EMBEDDING_CACHE:?set the absolute MiniLM cache path}
+        target: /assets/minilm
+        read_only: true
+        bind: {create_host_path: false}
+      - type: volume
+        source: reference
+        target: /reference
+        volume: {nocopy: true}
+      - &runtime
+        type: volume
+        source: runtime
+        target: /runtime
+        volume: {nocopy: true}
+
+  api:
+    <<: [*python, *dns]
+    command: ["python", "-m", "scripts.real_api_entrypoint"]
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    networks: [backend]
+    environment:
+      ANALYSIS_MODE: real
+      REAL_REPORT_GENERATION: ${SOC_REAL_REPORT_GENERATION:-full}
+      REAL_E2E_CAPTURE: ${SOC_REAL_E2E_CAPTURE:-0}
+      RETRIEVER: dense
+      LLM_PROVIDER: llama_cpp
+      LLM_BASE_URL: http://127.0.0.1:8080/v1
+      LLM_MODEL: qwen3-4b-instruct-2507-q4-k-m
+      REAL_CONTEXT_TOKENS: "8192"
+      LLM_TIMEOUT_SECONDS: "300"
+      REAL_ANALYZE_TIMEOUT_SECONDS: "330"
+      REAL_READINESS_TIMEOUT_SECONDS: "120"
+      REAL_INDEX_ROOT: /runtime/index
+      REAL_CORPUS_MANIFEST: /app/data/sources/mitre_attack/v20.0/manifest.yml
+      REAL_EMBEDDING_CACHE: /app/data/embedding
+      ANONYMIZED_TELEMETRY: "False"
+    volumes:
+      - *runtime
+      - type: volume
+        source: reference
+        target: /app/data
+        read_only: true
+        volume: {nocopy: true}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close(); urlopen('http://127.0.0.1:8080/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 150s
+
+  llm:
+    <<: *hardened
+    image: ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280
+    user: "${SOC_REAL_UID:?set the non-root model owner UID}:${SOC_REAL_GID:?set the model owner GID}"
+    network_mode: service:api
+    depends_on:
+      api:
+        condition: service_started
+    cpus: 6
+    mem_limit: 5g
+    memswap_limit: 5g
+    healthcheck:
+      disable: true
+    volumes: [*model]
+    command:
+      - -m
+      - /models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+      - --alias
+      - qwen3-4b-instruct-2507-q4-k-m
+      - --host
+      - 127.0.0.1
+      - --port
+      - "8080"
+      - --ctx-size
+      - "8192"
+      - --parallel
+      - "1"
+      - --threads
+      - "6"
+      - --cache-ram
+      - "0"
+      - --no-context-shift
+      - --offline
+      - --no-webui
+      - --log-disable
+
+  ui:
+    <<: [*python, *dns]
+    command: ["streamlit", "run", "src/ui/app.py", "--server.port", "8501"]
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [backend]
+    environment:
+      API_URL: http://api:8000
+      ANALYZE_TIMEOUT_SECONDS: "330"
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  ingress:
+    <<: [*python, *dns]
+    tmpfs: []
+    command: ["python", "-m", "scripts.real_ingress"]
+    depends_on:
+      api:
+        condition: service_healthy
+      ui:
+        condition: service_healthy
+    networks: [backend, ingress]
+    sysctls:
+      net.ipv4.ip_forward: "0"
+    ports: ["127.0.0.1:8000:8000", "127.0.0.1:8501:8501"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close(); urlopen('http://127.0.0.1:8501/_stcore/health', timeout=2).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+networks:
+  backend:
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  ingress:
+    driver: bridge
+    enable_ipv6: false
+
+volumes:
+  reference:
+  runtime:

@@ -1,0 +1,130 @@
+{
+  "report_id": "e73c602c-52bc-4acd-967e-0d9c400c0ece",
+  "created_at": "2026-11-30T22:29:03.389922Z",
+  "input_hash": "0429f9198f4825d2a73b3a2040e13aaebb7cd86e7780a945f68bc76aad74910d",
+  "summary": {
+    "fr": "Un processus PowerShell a été lancé par l'identité utilisateur CORP\\svc_backup, issu d'un processus parent cmd.exe, avec une commande encodée décodée en une commande PowerShell.",
+    "en": "A PowerShell process was launched by the user CORP\\svc_backup, originating from a parent cmd.exe process, with an encoded command decoded to a PowerShell command."
+  },
+  "observed_facts": [
+    {
+      "field": "Image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "CommandLine",
+      "value": "powershell.exe -NoProfile -NonInteractive -EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkALgBEAG8AdwBuAGwAbwBhAGQAUwB0AHIAaQBuAGcAKAAnAGgAdAB0AHAAOgAvAC8AMQA5ADIALgAwAC4AMgAuADEANQAvAHAAYQB5AGwAbwBhAGQAJwApAA=="
+    },
+    {
+      "field": "ParentImage",
+      "value": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "field": "User",
+      "value": "CORP\\svc_backup"
+    },
+    {
+      "field": "EventID",
+      "value": "1"
+    },
+    {
+      "field": "IntegrityLevel",
+      "value": "High"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1059.001",
+      "mitre_name": "PowerShell",
+      "confidence": "medium",
+      "justification": {
+        "fr": "La commande PowerShell encodée est un comportement typique d'utilisation de PowerShell pour l'exécution de code.",
+        "en": "The encoded PowerShell command is a typical behavior of using PowerShell for code execution."
+      },
+      "evidence": [
+        "CommandLine"
+      ]
+    },
+    {
+      "mitre_id": "T1027",
+      "mitre_name": "Obfuscated Files or Information",
+      "confidence": "low",
+      "justification": {
+        "fr": "La commande est encodée, ce qui peut indiquer une obfuscation du contenu.",
+        "en": "The command is encoded, which may indicate obfuscation of the content."
+      },
+      "evidence": [
+        "CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Impact non confirmé. Si la commande décodée exécute un script ou un programme non autorisé, cela pourrait permettre une exécution de code malveillant.",
+    "en": "Impact unconfirmed. If the decoded command executes an unauthorized script or program, it could allow malicious code execution."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Décoder la commande PowerShell pour identifier le script ou l'exécution ciblée.",
+        "en": "Decode the PowerShell command to identify the targeted script or execution."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier si l'utilisateur CORP\\svc_backup a des autorisations spécifiques pour exécuter PowerShell.",
+        "en": "Verify if the user CORP\\svc_backup has specific permissions to execute PowerShell."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser le contexte d'exécution (parent, processus, temps) pour détecter des anomalies.",
+        "en": "Analyze the execution context (parent, process, time) to detect anomalies."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Le contenu décodé de la commande PowerShell n'a pas été vérifié. L'exécution du script ou l'effet du processus n'est pas confirmé.",
+      "en": "The decoded content of the PowerShell command has not been verified. The execution of the script or the effect of the process is not confirmed."
+    },
+    {
+      "fr": "L'authentification de l'utilisateur CORP\\svc_backup et son rôle dans l'organisation ne sont pas confirmés.",
+      "en": "The authentication of user CORP\\svc_backup and their role in the organization are not confirmed."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Explication possible : L'utilisateur CORP\\svc_backup exécute une tâche administrative standard via PowerShell, comme la mise à jour ou la configuration d'un système.",
+      "en": "Possible explanation: The user CORP\\svc_backup performs a standard administrative task via PowerShell, such as system update or configuration."
+    },
+    {
+      "fr": "Explication possible : L'encodage de la commande est utilisé pour des raisons de sécurité ou de gestion de configuration, sans intention malveillante.",
+      "en": "Possible explanation: The command encoding is used for security or configuration management purposes, without malicious intent."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1059.001",
+      "version": "20.0"
+    },
+    {
+      "type": "attack",
+      "id": "T1027",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "0.4.3",
+    "corpus_version": "20.0"
+  }
+}

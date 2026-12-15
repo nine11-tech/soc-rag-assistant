@@ -1,0 +1,713 @@
+{
+  "manifest_version": 1,
+  "status": "proposed",
+  "code_commit": "336e0888c55c33475f14ace6a810352e41232b3b",
+  "identity_rules": "Code commit identifies evaluated source only. Record manifest Git commit and SHA-256 of exact manifest bytes in each run receipt; never embed its own commit or hash here. Normalize CRLF to LF only for listed repository file hashes.",
+  "benchmark": {
+    "selection": "BM-001..BM-020, synthetic alert arrays; context is analyst-provided, not observed evidence",
+    "status": "gold-v1 retained; independent pilot double review pending",
+    "manifest": "data/benchmark/manifest.csv",
+    "gold": "data/benchmark/gold-v1.jsonl"
+  },
+  "cases": [
+    {
+      "id": "BM-001",
+      "alert": "data/benchmark/alerts/BM-001.json",
+      "context": "data/benchmark/context/BM-001.json",
+      "reference": "data/benchmark/reference/BM-001.md"
+    },
+    {
+      "id": "BM-002",
+      "alert": "data/benchmark/alerts/BM-002.json",
+      "context": "data/benchmark/context/BM-002.json",
+      "reference": "data/benchmark/reference/BM-002.md"
+    },
+    {
+      "id": "BM-003",
+      "alert": "data/benchmark/alerts/BM-003.json",
+      "context": "data/benchmark/context/BM-003.json",
+      "reference": "data/benchmark/reference/BM-003.md"
+    },
+    {
+      "id": "BM-004",
+      "alert": "data/benchmark/alerts/BM-004.json",
+      "context": "data/benchmark/context/BM-004.json",
+      "reference": "data/benchmark/reference/BM-004.md"
+    },
+    {
+      "id": "BM-005",
+      "alert": "data/benchmark/alerts/BM-005.json",
+      "context": "data/benchmark/context/BM-005.json",
+      "reference": "data/benchmark/reference/BM-005.md"
+    },
+    {
+      "id": "BM-006",
+      "alert": "data/benchmark/alerts/BM-006.json",
+      "context": "data/benchmark/context/BM-006.json",
+      "reference": "data/benchmark/reference/BM-006.md"
+    },
+    {
+      "id": "BM-007",
+      "alert": "data/benchmark/alerts/BM-007.json",
+      "context": "data/benchmark/context/BM-007.json",
+      "reference": "data/benchmark/reference/BM-007.md"
+    },
+    {
+      "id": "BM-008",
+      "alert": "data/benchmark/alerts/BM-008.json",
+      "context": "data/benchmark/context/BM-008.json",
+      "reference": "data/benchmark/reference/BM-008.md"
+    },
+    {
+      "id": "BM-009",
+      "alert": "data/benchmark/alerts/BM-009.json",
+      "context": "data/benchmark/context/BM-009.json",
+      "reference": "data/benchmark/reference/BM-009.md"
+    },
+    {
+      "id": "BM-010",
+      "alert": "data/benchmark/alerts/BM-010.json",
+      "context": "data/benchmark/context/BM-010.json",
+      "reference": "data/benchmark/reference/BM-010.md"
+    },
+    {
+      "id": "BM-011",
+      "alert": "data/benchmark/alerts/BM-011.json",
+      "context": "data/benchmark/context/BM-011.json",
+      "reference": "data/benchmark/reference/BM-011.md"
+    },
+    {
+      "id": "BM-012",
+      "alert": "data/benchmark/alerts/BM-012.json",
+      "context": "data/benchmark/context/BM-012.json",
+      "reference": "data/benchmark/reference/BM-012.md"
+    },
+    {
+      "id": "BM-013",
+      "alert": "data/benchmark/alerts/BM-013.json",
+      "context": "data/benchmark/context/BM-013.json",
+      "reference": "data/benchmark/reference/BM-013.md"
+    },
+    {
+      "id": "BM-014",
+      "alert": "data/benchmark/alerts/BM-014.json",
+      "context": "data/benchmark/context/BM-014.json",
+      "reference": "data/benchmark/reference/BM-014.md"
+    },
+    {
+      "id": "BM-015",
+      "alert": "data/benchmark/alerts/BM-015.json",
+      "context": "data/benchmark/context/BM-015.json",
+      "reference": "data/benchmark/reference/BM-015.md"
+    },
+    {
+      "id": "BM-016",
+      "alert": "data/benchmark/alerts/BM-016.json",
+      "context": "data/benchmark/context/BM-016.json",
+      "reference": "data/benchmark/reference/BM-016.md"
+    },
+    {
+      "id": "BM-017",
+      "alert": "data/benchmark/alerts/BM-017.json",
+      "context": "data/benchmark/context/BM-017.json",
+      "reference": "data/benchmark/reference/BM-017.md"
+    },
+    {
+      "id": "BM-018",
+      "alert": "data/benchmark/alerts/BM-018.json",
+      "context": "data/benchmark/context/BM-018.json",
+      "reference": "data/benchmark/reference/BM-018.md"
+    },
+    {
+      "id": "BM-019",
+      "alert": "data/benchmark/alerts/BM-019.json",
+      "context": "data/benchmark/context/BM-019.json",
+      "reference": "data/benchmark/reference/BM-019.md"
+    },
+    {
+      "id": "BM-020",
+      "alert": "data/benchmark/alerts/BM-020.json",
+      "context": "data/benchmark/context/BM-020.json",
+      "reference": "data/benchmark/reference/BM-020.md"
+    }
+  ],
+  "files": {
+    "data/benchmark/manifest.csv": "d9285094aa7baced21926430aeb65894a7eef7a7a9852a5ee270fa4a005e7f56",
+    "data/benchmark/gold-v1.jsonl": "01538c5613e704639a8f45e1c70d145e5c35d01292a441f3abf42241f0e358b4",
+    "data/benchmark/README.md": "c0d0f2def8818ba0d635b7c3843c223907cb9b6384889aaf44b393701e7f83fe",
+    "data/manifest.yml": "05d3e2f6f3956e9c22505631f18b3439f4357c38eecf54cd691baf26901076a4",
+    "data/sigma/manifest.yml": "6ccd5044ff75a6aab1d7e882317fd86f2ec384dac24ace9f7b389356a8e48c2e",
+    "data/sources/mitre_attack/v20.0/manifest.yml": "6069dc91c3efa6b3f78e39c32326e89a60b73b9f448f753572315bf9a113e2e3",
+    "data/sources/sigma/f083329893e4f44869bf7d283c7aa001ad86a0cd/manifest.yml": "10690177ae5d9aa4ba146b2c2f8ff8d40f6b1a86a044d534d6876bfc63127704",
+    "docs/evaluation/protocole-evaluation.md": "2e3af7e9a770e2ed983224974b0412ded1b2599b86ea7ae16ff20b6066d382b7",
+    "docs/evaluation/annotation-guide.md": "26ba3b40fd8e05bdadbefcf11b6042188c23b9ff5e96a2d4014071e6cd738a0b",
+    "docs/runbooks/real-deployment.md": "134654ba0efb4e1b1adfe779ad190b234728ed97d00f65c748c1f2095bb279f2",
+    "src/api/schemas.py": "3d419f2777e5a1f07c1f05a3fa699032c23483f0231fefbf46892fca89251e59",
+    "src/generation/compact.py": "9351522d3f24e629e134636c40478425923a4b40db3e30ce109e20182d764716",
+    "src/generation/prompts/report.py": "1f029cc88a06d2e41c5d96cec47616defeaa3803c05fe8044f2770e3e1c4aa18",
+    "src/generation/provider.py": "6ceac268af7e7fb27a5f3ede8a13b0bffd734109b0ec5a6e61f043375753765e",
+    "requirements.txt": "ac55eb9b6b533032f9ff580ac47e0a6aa1e91d53c8b7d287eae908952f76fa35",
+    "constraints.txt": "428f443dfaeea2763a921a0cc030b9fa5efc3a8091bfe68df0342d3a8a58ab72",
+    "pyproject.toml": "8ea3e464db4140531eca01418d4bcd3fd04c92ce192e3e5e6ff53ed6c97a93a2",
+    "data/benchmark/alerts/BM-001.json": "bed82ad4c251d2a2333e9b5d6e809566bcd20e8e32772393e2551110bba11758",
+    "data/benchmark/context/BM-001.json": "92bcee9dc4789b0d25b8bffbab3b1db99c3f62cd826d3a8af5f70c458811f3db",
+    "data/benchmark/reference/BM-001.md": "04a62a3f2ecffd0bfdcf873eb38a4102cddc315095641fd1a856d076f1dd49eb",
+    "data/benchmark/alerts/BM-002.json": "edd2474ba264162855da6c2ca5acb19c772e86312fcb5a82b98c0ef8ec62d481",
+    "data/benchmark/context/BM-002.json": "e4adcb782fdc83db88116f3c2de913a09d63f0cd4f9822d1209ab425ac18a3b9",
+    "data/benchmark/reference/BM-002.md": "f07024f0700cfd51cfd47694569a62d13ae5417ab31c324833c463cf99039c25",
+    "data/benchmark/alerts/BM-003.json": "1f833fce1b25b3da75b021e8bea5b5011372d2aad7c49bdd90fee5eb2989dfbf",
+    "data/benchmark/context/BM-003.json": "28f4ee54cd5f6bbb5530a360a0fb1ed5fbdeee3988d4f7ad51cc78f7a43c5ab3",
+    "data/benchmark/reference/BM-003.md": "05a9eb4d848c9d788be289569be961ffba0bdaabe169f9368ad6cee9e178edcd",
+    "data/benchmark/alerts/BM-004.json": "6a7b331c195e5b3acea46390c09957beea697d7bf88c23d3ae9ce590b8aa485e",
+    "data/benchmark/context/BM-004.json": "074b8d6893eb449b5a162640bdd287a847535815d13c18fdc45c2c786a94bea3",
+    "data/benchmark/reference/BM-004.md": "6bbb9830248f42ee032637f9f50ce7e6f0a315e09edface071c853eb99f999b7",
+    "data/benchmark/alerts/BM-005.json": "a3caef90a73162212dbf5243654f566c4969cb193c8b8f93810668a608216d49",
+    "data/benchmark/context/BM-005.json": "6e9d374a69c3c1048dc9462866a94d3a61b2d54cea0942a4703ef60ec54913eb",
+    "data/benchmark/reference/BM-005.md": "3ddf6b8e50e9a0bbfa472b42660664f0505e990bd812cfa267155240ea7bd097",
+    "data/benchmark/alerts/BM-006.json": "673e24de7e695f7fb3692f6d018f354fe6c48e3977cd2caca0e10a6cc33d3a4c",
+    "data/benchmark/context/BM-006.json": "1edfde22acecd6030855f2db1fad5f92a839a5bdfc4a58e600131234f0cfb925",
+    "data/benchmark/reference/BM-006.md": "eb52d235072f65d0e5056ae1fe19bd298e69aa7d0201a4e30ac44d291b941d7c",
+    "data/benchmark/alerts/BM-007.json": "4a3700802eb5d7fe54bf799d7e6ec77f6db5cbdb4627de5caab2870ea789ab26",
+    "data/benchmark/context/BM-007.json": "258c989400fb5aabee12d0707cef92b53a85bfc86525a927b3abc7ffec6ed7b3",
+    "data/benchmark/reference/BM-007.md": "5aa4e80d4da6263cd779ebb6e736bd53b884a9d7d278b68734e3871bbf6be5c5",
+    "data/benchmark/alerts/BM-008.json": "b09b3292c42404bb9b21d71214a557916f5b965cd6dc6d62da381ab6e32d4ea4",
+    "data/benchmark/context/BM-008.json": "f6713f5c224c6bcb40668bb9ee3221aa3af3885d0cc8edc8436403dde9993943",
+    "data/benchmark/reference/BM-008.md": "0529f63d303ead9756bcf459dee45834357e77ce08c10930c403547a608864df",
+    "data/benchmark/alerts/BM-009.json": "cb450b3d24e1fc67421398361a5463807f4b7414ba21ebc88af02168ccb42032",
+    "data/benchmark/context/BM-009.json": "8b5ed0ddca44c8605bde591efa654395a468b1325bacb3d0bc451e36d2eb0943",
+    "data/benchmark/reference/BM-009.md": "2680c413b6de340a6973aca8a772984bbeb9a6f105cbd305a6a3c0474bb98088",
+    "data/benchmark/alerts/BM-010.json": "10ca28e6beb114fdbfa04d0fd83cf4f62d906cba2a39753a66cb5d2fde0718c1",
+    "data/benchmark/context/BM-010.json": "87999acf000a58b9b81fc17b7ca08bd9c87e2d20b8b37b877b4afc8217c75ab0",
+    "data/benchmark/reference/BM-010.md": "7fb74164cb67a39bb58313942808e72fbad2fe54f4d0a9070d61ab5433f30220",
+    "data/benchmark/alerts/BM-011.json": "faae095b0e35c300881e34b48a9f7f89b9c55b01f4357640f83fcb638817610b",
+    "data/benchmark/context/BM-011.json": "0eb6cd39ca6090e89164a6a3020a2372dceecfd78f8c4d21964268fdabce0c60",
+    "data/benchmark/reference/BM-011.md": "b8ed1a0c78c4089f34f66e783107d0b755400dc5a3f8ef46bd168d989b38ff7f",
+    "data/benchmark/alerts/BM-012.json": "d364a141a77ab24111fde863378ea7889a2efacd2380d06a6a8ce7add39bc8f4",
+    "data/benchmark/context/BM-012.json": "bfd5543f15e14ceb8e3c6514950b03701dac170b4624ba92124d9b1677de8573",
+    "data/benchmark/reference/BM-012.md": "a1b45682a306450e338cfd6d9e36bd2df1a2d2628939e113fe815282dca2aac8",
+    "data/benchmark/alerts/BM-013.json": "ff1e7169743ddbf0649dd53793bac2e34f90d5f2807a37a9bcf3fabc76704426",
+    "data/benchmark/context/BM-013.json": "1a66b6ec5d6a63ae6bde065c38d5554435cb601ad1165920c00c88e8d0771479",
+    "data/benchmark/reference/BM-013.md": "a5536afd5d51f227fc5aff9a80ab0147e7d23d155541b24f3f6ce38ebee1f060",
+    "data/benchmark/alerts/BM-014.json": "134b6eaaae075e03c49b871ff18dec144712355ef9aa08a1f4487c0ad16325b8",
+    "data/benchmark/context/BM-014.json": "b5b8bd61326499d7463aa084cda86347b024096d64d78fa181c31042e1d96727",
+    "data/benchmark/reference/BM-014.md": "2ee209a6567fc78a9f5d80e257c980f6ec709f105a9d88f45a5e70b052f48692",
+    "data/benchmark/alerts/BM-015.json": "58e33e755c4bc0f95fcbe8dff410e6965c7e09cf0b1f8a21c611228867ec1c6d",
+    "data/benchmark/context/BM-015.json": "80b51c9e4bc8cc12d78cee14a1cfa55a8eb5062da21bb0102249221e8f5aa446",
+    "data/benchmark/reference/BM-015.md": "760eb3e01d1328c5db82f7cc70c707fd2b4aba5db61e501b781b4b1c97bab7a9",
+    "data/benchmark/alerts/BM-016.json": "7d30b97b66696e89b2957d0b840ecbf086ecb8c6cd7ed652a3f3ca3deb9d5e2c",
+    "data/benchmark/context/BM-016.json": "a2a1d0c74b490134b75e291baac60f703c43c3c2672f112f5c95ad1fd0962564",
+    "data/benchmark/reference/BM-016.md": "5c2c1f3eeb666207e165be1043a93f8f93d0d45c7a3c90d619a66f39ef48989c",
+    "data/benchmark/alerts/BM-017.json": "92984ead98bb0b544c4fa0a7ac4b77311d692e2bc15d973c6a20af0b256a906b",
+    "data/benchmark/context/BM-017.json": "c0b31442a9ee7cb96beae8ae65d0d84772e435eb00eaf5b1db6f51dee218ad88",
+    "data/benchmark/reference/BM-017.md": "943a95f7876cc94df7e97cedcd8701909766ea10f9fe9d9942c3ef0b6ac1239b",
+    "data/benchmark/alerts/BM-018.json": "0f61ad59b32800842816c32a19b186ebff507d00f47e227f5b901e75744a23c7",
+    "data/benchmark/context/BM-018.json": "a107d9491c28f2570dd409a7707fffeb53572a0b9ef85678ae1dd38bf37b9cef",
+    "data/benchmark/reference/BM-018.md": "e53a6c17f28c11a2af52a9ae14972ec91f31633e95a4196a1993c85906a059ac",
+    "data/benchmark/alerts/BM-019.json": "7c37af06ac55367f7c69413e0c8b9185f861efecec494a4dce7a3c851ad47a65",
+    "data/benchmark/context/BM-019.json": "bc9e661ddb79d5ff2ab09016dd95703997f6646e67a4ef6bbc5d4dccfdc5b52f",
+    "data/benchmark/reference/BM-019.md": "d810ed4ba8c2a9f5d850fcafb9371ac469c12205811e328f9aad6038920e1767",
+    "data/benchmark/alerts/BM-020.json": "f3fe43bf84e90cd24ef651ee64e1f1d744bad252c4997cf7b2e3d15003656821",
+    "data/benchmark/context/BM-020.json": "7d2a961a78f993964381b17c99bb0a512eda5b45aac2094566d4cf7b67a628a5",
+    "data/benchmark/reference/BM-020.md": "87ed2d14c0e277bebd78ff73ad848f4a6c6be490b432851ad53062784a8b7771"
+  },
+  "corpus": {
+    "attack_version": "Enterprise v20.0",
+    "attack_revision": "5bbae6aa5bf4197aa7abd44b4864d8043d4fed98",
+    "attack_release_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+    "sigma_revision": "f083329893e4f44869bf7d283c7aa001ad86a0cd",
+    "sigma_digests": "data/sigma/manifest.yml and version manifest; per-file, not a repository digest",
+    "index_identity": null,
+    "index_note": "Record active manifest, source and index digests, build config and embedding artifact digests after local preparation; not yet verified."
+  },
+  "runtime": {
+    "identity_status": "candidate source pins; effective runtime and assets for this evaluation remain unverified",
+    "separate_candidate_evidence": "#143 reported startup-only observations on 649bcbf54c97be629f4b23ba85089feae1ca1a0d: https://github.com/nine11-tech/soc-rag-assistant/pull/143#issuecomment-7667784841 ; #64 receipt remains unsigned: https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7667959633 . These are not verification of this evaluation runtime or inference-time host suitability.",
+    "provider": "llama.cpp local, proposed from real deployment runbook",
+    "model": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "model_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "llama_image": "ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280",
+    "generation_strategy": null,
+    "prompt_version": null,
+    "note": "Full is deployment default; compact-0.6.4 is available. Choose strategy and capture effective settings before approval. File hashes pin source, not dynamic prompt/schema bytes.",
+    "temperature_default": 0.0,
+    "seed_default": 42,
+    "real_provider_timeout_seconds": 300,
+    "real_analyze_timeout_seconds": 330,
+    "retrieval_parameters": null,
+    "environment": "Linux Docker; Dockerfile pins Python 3.12.16 and constraints.txt; record OS, CPU, memory, Docker/Compose and image IDs at run time.",
+    "candidate_model_card": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/138",
+      "source_revision": "df9cb8c6ef65cff48770547522720a673b51c182",
+      "status": "candidate_not_observed_or_approved",
+      "context_tokens": 8192,
+      "slots": 1,
+      "cpu_threads": 6,
+      "llm_memory_limit_gib": 5,
+      "temperature": 0,
+      "seed": 42,
+      "compact_max_output_tokens": 1200,
+      "full_default_max_output_tokens": 2048,
+      "provider_timeout_seconds": 300,
+      "embedding": "all-MiniLM-L6-v2",
+      "note": "Compact uses 1200 tokens and full defaults to 2048; the effective mode and limit remain to be verified. The candidate is not an observed deployment; 5 GiB is not total host RAM."
+    }
+  },
+  "scoring": {
+    "protocol": "docs/evaluation/protocole-evaluation.md",
+    "legacy_policy": "preserve gold-v1; case-by-case comparison against pinned ATT&CK v20.0 and evidence actually submitted; revoked-by is not equivalence",
+    "legacy_cases": {
+      "BM-017": [
+        "T1562",
+        "T1070.001"
+      ],
+      "BM-018": [
+        "T1562"
+      ],
+      "BM-019": [
+        "T1070.001"
+      ]
+    },
+    "options": [
+      "Preserve gold-v1; gold-v2 migration proposal withdrawn by Aziz"
+    ],
+    "successors_reported_by_secops": {
+      "T1562": "T1685",
+      "T1070.001": "T1685.005"
+    },
+    "successor_clarification": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980",
+      "author": "nine11-tech",
+      "corpus": "ATT&CK Enterprise v20.0, pinned release SHA-256 2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+      "comparison": "T1070.001 -> T1685.005",
+      "status": "candidate comparison; case-level evidence and team review pending; not an approved scoring policy"
+    },
+    "aziz_revoked_by_evidence": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7662824870",
+      "author": "aziz-benihya",
+      "reported_verification": "Aziz reports hashing the official ATT&CK Enterprise v20.0 bundle and inspecting its revoked-by relationships. The manifest update checked the repository pins, not the absent local bundle.",
+      "corpus_reference": "mitre-attack/attack-stix-data tag v20.0 (commit 5bbae6aa5bf4197aa7abd44b4864d8043d4fed98), enterprise-attack/enterprise-attack-20.0.json; data/sources/mitre_attack/v20.0/manifest.yml",
+      "bundle_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+      "relations": [
+        {
+          "historical_id": "T1562",
+          "candidate_id": "T1685",
+          "relationship_id": "relationship--87571e4c-85c4-4c7a-9c7b-ef9aface8728"
+        },
+        {
+          "historical_id": "T1070.001",
+          "candidate_id": "T1685.005",
+          "relationship_id": "relationship--d0622b0a-96bd-4472-9c3c-c7992495dbe8"
+        }
+      ],
+      "status": "candidate comparisons only; case behavior must be separately reviewed; official scoring approval pending"
+    },
+    "denominator_abstention_and_exclusions": "20 planned; 13 eligible; 7 blocked and excluded from scored outputs; claim, abstention, missing and error policies pending",
+    "policy_status": "Khalid, Aziz and Anass support legacy comparison; Hamza confirms necessary team agreements for the partial run; individual signatures not inferred",
+    "proposals": [
+      {
+        "id": "legacy_case_by_case",
+        "status": "supported_by_Khalid_and_Aziz_shared_approval_pending",
+        "authors": [
+          "khalidfaqir",
+          "nine11-tech"
+        ],
+        "sources": [
+          "https://github.com/nine11-tech/soc-rag-assistant/pull/134#pullrequestreview-6315850567",
+          "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980"
+        ],
+        "description": "Preserve versioned gold and compare current IDs case by case with active-corpus and behavior review; do not reject a supported current ID solely because the historical ID differs."
+      },
+      {
+        "id": "gold_v2",
+        "status": "withdrawn_by_Aziz",
+        "authors": [
+          "aziz-benihya"
+        ],
+        "sources": [
+          "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661162046"
+        ],
+        "description": "Preserve gold-v1; propose independently reviewed gold-v2 and updated references, manifest and hashes for BM-017 to BM-019."
+      }
+    ],
+    "comparison_record_fields": [
+      "case_id",
+      "historical_gold_id",
+      "reported_id",
+      "corpus_version",
+      "corpus_sha256",
+      "reported_id_status",
+      "status_source",
+      "behavior_evidence_pointers",
+      "reviewer_rationale",
+      "reviewer_ids",
+      "decision",
+      "disagreement_and_adjudication"
+    ],
+    "successor_limit": "Revoked-by links are comparison candidates, not proof of behavioral equivalence, malicious intent, or successful effect.",
+    "outcome_categories_proposed": [
+      "supported",
+      "unsupported",
+      "contradictory",
+      "undecidable"
+    ],
+    "unresolved": [
+      "claim_denominators",
+      "contradictory_and_undecidable",
+      "abstentions",
+      "exclusions",
+      "execution_errors_and_missing_outputs",
+      "retrieval_relevance",
+      "multi_event_semantics",
+      "analyst_context_vs_log_facts"
+    ],
+    "decision_sources": {
+      "Khalid_2026-12-13": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7677150139",
+      "Aziz_2026-12-13": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7675603148",
+      "Anass_2026-12-12": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7661069980"
+    }
+  },
+  "endpoint_candidate": {
+    "status": "integrated development adapter; team agreement confirmed by Hamza; pre-dispatch technical and signed-receipt prerequisites remain unmet",
+    "adapter_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/146",
+    "reviewed_adapter_commit": "2d7d74b4f19c472186c88629e14448d3b0503aaf",
+    "request": {
+      "method": "POST",
+      "path": "/analyze",
+      "source": "normalized",
+      "language": "both",
+      "maximum_attempts_per_eligible_case": 1,
+      "automatic_retries": 0
+    },
+    "coverage": {
+      "planned_cases": 20,
+      "technically_eligible_cases": 13,
+      "eligible_case_ids": [
+        "BM-003",
+        "BM-004",
+        "BM-006",
+        "BM-007",
+        "BM-008",
+        "BM-009",
+        "BM-010",
+        "BM-011",
+        "BM-012",
+        "BM-015",
+        "BM-016",
+        "BM-019",
+        "BM-020"
+      ],
+      "blocked_cases": {
+        "BM-001": "essential_evidence_not_transmissible: IntegrityLevel",
+        "BM-002": "essential_evidence_not_transmissible: Hashes",
+        "BM-005": "multi_event_unsupported_by_contract",
+        "BM-013": "multi_event_unsupported_by_contract",
+        "BM-014": "essential_evidence_not_transmissible: SourceHostname",
+        "BM-017": "multi_event_unsupported_by_contract",
+        "BM-018": "essential_evidence_not_transmissible: TargetObject and Details"
+      },
+      "meaning": "planned denominator 20; partial eligible denominator 13; blocked are neither attempted nor scored. No claim denominator or 20-case acceptance is approved."
+    },
+    "scope_input": {
+      "Khalid": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7677150139",
+      "decision_date": "2026-12-13",
+      "scope": "Khalid accepts limited 13/7 with disclosures, not execution; full acceptance unresolved",
+      "Anass": "team message relayed verbatim by Hamza: requests partial freeze and 13/7 execution and disclosure of missing runtime/retrieval evidence; no URL or precise time supplied"
+    },
+    "normalization": {
+      "mapping": "System.Computer -> host; System.TimeCreated -> time; System.EventID -> event_id; EventData.User or SourceUser -> user; Image or SourceImage -> image; TargetImage -> target_image; ParentImage -> parent_image; ParentCommandLine -> parent_command_line; CommandLine -> command_line; GrantedAccess -> granted_access; CallTrace -> call_trace. Network SourceIp, SourcePort, DestinationIp, DestinationPort, DestinationHostname, Protocol, Initiated map to corresponding snake_case network fields, with validated conversions. First non-null alias wins.",
+      "omissions": "Only ParsedSysmonEvent.alert is sent; source_event_data, all other EventData and System fields, analyst context, reference and gold are not sent. The original-file hash does not establish which facts reached the model.",
+      "example": "BM-018 Event ID 13 TargetObject and Details are omitted although the reference relies on registry-change evidence; BM-001 IntegrityLevel and Hashes are also omitted.",
+      "decision": "reviewed mapping blocks multi-event and missing essential evidence; Khalid accepts limited split; shared execution and scoring approvals pending"
+    },
+    "review_findings": {
+      "status": "resolved within development adapter scope at 2d7d74b; no campaign approval",
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/146#issuecomment-7674895858"
+    },
+    "retrieval": {
+      "retrieved_references": null,
+      "reason": "actual_retrieval_capture_deferred",
+      "meaning": "Capture unavailable; null is not evidence of an empty retrieval result.",
+      "capture_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/143",
+      "capture_pr_commit": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
+      "status": "#143 is draft; reviewed capture hook is separate from per-case integration in #146. Integration, per-case capture and verification remain pending."
+    },
+    "identity": "Separately record runner commit and dirty state, input snapshot and hashes, server code commit, manifest revision and exact-byte digest, and independently verified effective runtime and asset identities. No identity is inferred from a different one.",
+    "integrated_merge_commit": "c4d1fb46a1fb37a75810913538c5441132a71c12",
+    "runner_code_candidate": "220b3494a3bdb0df87f377728c97f8ca16cf90ea",
+    "mapping_sha256_exact": "c242751be6600f9f52b9b5f9f6324cd8d360795e892ecc805c547bdd198fe48e",
+    "mapping_identity_scope": {
+      "file": "docs/evaluation/s5-09-evidence-mapping.json",
+      "byte_convention": "git_blob_lf_from_uniform_checkout",
+      "sha256_exact_scope": "exact LF bytes of Git blob at reviewed HEAD, 29309 bytes; checker explicitly reconstructs LF bytes from a uniform CRLF checkout, without asserting its exact checkout hash or independently reading the Git blob",
+      "windows_checkout_example_sha256": "e9b88f4f8691f819dcca5e8085c2e67e3e4ddbdb838148390d5dd218f2b5e6ed",
+      "windows_checkout_note": "exact CRLF checkout bytes, 30053 bytes; not the Git blob digest. The runner hashes actual bytes; verify the checkout used for execution."
+    }
+  },
+  "run": {
+    "state": "no evaluated S5-01 run recorded",
+    "command": "candidate only, on selected Linux PC: python scripts/run_benchmark.py --endpoint http://127.0.0.1:<PORT-TO-CONFIRM> --inputs-are-synthetic --confirm-live-endpoint --run-id s501-partial-20261213-01 --output-dir artifacts/evaluation --timeout 360",
+    "command_blocker": "manual session explicitly excluded; final capture-enabled server/runner/capture combination and endpoint pending. Signed receipt and other required checks apply after the combination exists.",
+    "storage": "artifacts/evaluation/s501-partial-20261213-01/ on selected Linux PC (candidate; confirm unique; no directory created)",
+    "receipt": "Record exact code commit, clean/dirty state, manifest commit and exact byte SHA-256, configuration, runtime and asset fingerprints, timestamps, per-case raw output and hashes, retrievals, failures, and reviewer decisions. Do not store secrets.",
+    "receipt_format": {
+      "status": "proposed_not_approved",
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/136",
+      "source_revision": "47629b5927b8092a7dcb8a1b0ec87eff1ddf41f0",
+      "run_directory": "reports/evaluation-runs/<run-id>/",
+      "report_identity": "exact SHA-256 of report bytes, no line-ending normalization",
+      "input_identity": "SHA-256 after CRLF-to-LF normalization for repository benchmark inputs",
+      "manifest_identity": "manifest repository revision plus SHA-256 of exact manifest bytes",
+      "code_identity": "evaluated code commit and clean/dirty state; distinct from manifest revision",
+      "receipt_inventory": "SHA256SUMS with exact report-byte digests; layout pending team agreement",
+      "case_outcomes": "one outcome per case: annotated (one or more claims), abstained (strictly valid report-level abstention with reason and no hypotheses; no claim rows), failed with failure record, or missing with note. For abstained, preserve run_id/case_id and use the canonical report output_path for that case and run, with its exact-byte SHA-256 in the receipt. Outcome does not establish abstention quality or automatically make it scorable in H_alert.",
+      "annotation": "claim/report and evidence JSON pointers, two independent reviewer labels/rationales, disagreements and third-party adjudication",
+      "limits": "No proposed receipt or checker proves independent work, complete claim extraction, semantic validity or an actual run."
+    },
+    "offline_preflight": "python scripts/run_benchmark.py --check-evidence-mapping; must pass on the intended checkout before any endpoint execution"
+  },
+  "approvals": {
+    "legacy_policy": "Khalid and Aziz agree; Anass accepts; Hamza confirms necessary partial-run agreements; no individual signature inferred",
+    "benchmark_second_review": "pending independent review",
+    "generation_retrieval_and_multievent": "pending team agreement",
+    "scoring_protocol": "pending evaluator and SecOps",
+    "reproducibility": "pending actual environment and repeatability evidence"
+  },
+  "code_commit_status": "candidate integrated dev snapshot; not an observed or approved runtime",
+  "freeze_requirements": {
+    "gold_policy": {
+      "status": "pending",
+      "owner": "Hamza, Aziz, Khalid, Anass",
+      "evidence": "linked explicit team decision and reviewed policy or gold-v2 revision and hashes"
+    },
+    "benchmark_review": {
+      "status": "pending",
+      "owner": "Aziz, independent reviewer and SecOps",
+      "evidence": "case-level independent review and approvals for the selected benchmark"
+    },
+    "scoring_protocol": {
+      "status": "pending",
+      "owner": "Aziz, Khalid, Anass, Hamza",
+      "evidence": "approved denominators, contradictory and undecidable claims, abstentions, exclusions, failures and retrieval relevance rules"
+    },
+    "event_and_context_policy": {
+      "status": "pending",
+      "owner": "Chaoui, Aziz, Khalid, Hamza",
+      "evidence": "reviewed adapter, case-by-case submitted evidence and omissions including BM-018, explicit acceptance of representation, exclusions and analyst-context versus log-fact rules"
+    },
+    "actual_runtime_and_assets": {
+      "status": "pending",
+      "owner": "Abdelhak, runtime operator, Anass",
+      "evidence": "verified effective code, model, provider, prompt, schema, corpus, index, embedding, settings, hardware and environment identities"
+    },
+    "execution_and_receipt": {
+      "status": "pending",
+      "owner": "Hamza, Chaoui, runtime operator",
+      "evidence": "before freeze: reviewed command, per-case retrieval capture capability, receipt design, evidence location, budget, no-call and retry policy; during/after campaign: actual capture, exact-byte receipt and case outcomes; before receipt finalization resolve the evidence-gate limitation or record responsible owners and reviewers acceptance of its consequences (#49/#165)"
+    },
+    "repeatability": {
+      "status": "pending",
+      "owner": "Hamza, runtime operator and independent reviewer",
+      "evidence": "before freeze: documented environment and independently assessed repeatability preparation; during/after campaign: retained run evidence and independent repeatability assessment, without requiring campaign results to approve its configuration"
+    },
+    "human_approval": {
+      "status": "pending",
+      "owner": "Aziz, Khalid, Anass, Hamza",
+      "evidence": "explicit linked decisions and independent approvals for the chosen revision"
+    }
+  },
+  "partial_preparation": {
+    "status": "team_confirmed_partial_run_pre_dispatch_blocked",
+    "runner_baseline_sha": "85f081ba8e5312ad15a48e24eded7a6c115d2ec0",
+    "preexecution_receipt": "docs/evaluation/s5-01-partial-preexecution.md",
+    "anass_instruction": {
+      "author": "Anass",
+      "source": "team discussion message relayed verbatim by Hamza; not a GitHub comment",
+      "timestamp": null,
+      "verbatim": "freeze #134 for a partial run today: preserve gold-v1, apply Khalid’s\ncase-specific comparison rules, run the 13 eligible cases, and list\nthe other 7 as blocked; record any missing runtime or retrieval\nevidence as a limitation so we can deliver today",
+      "scope": "requests partial freeze and execution, with disclosure of missing runtime or retrieval evidence; provides no runtime values, operator or model-call budget and does not replace other reviewers decisions"
+    },
+    "limitations": {
+      "retrieval_capture": "unavailable, null is not empty; Anass accepts disclosure as a limitation; citation and retrieval relevance audits cannot be completed without capture",
+      "runtime_and_index": "Anass accepts disclosure of missing runtime evidence; actual model, settings and index are not verified; reproducibility and inference identity cannot be claimed",
+      "independent_review": "benchmark, scoring and reviewers pending; no official score",
+      "partial_population": "Khalid accepted limited 13/7 only; no 20-case acceptance",
+      "analyst_context": "not submitted; observed log facts and analyst context must remain distinct; further agreement pending"
+    },
+    "hamza_team_confirmation": {
+      "author": "Hamza",
+      "source": "user statement relaying team discussion",
+      "statement": "The agreements necessary for the partial run have been given and the team asks Hamza to proceed.",
+      "limitations": "No individual signatures, GitHub comments or named approvals are inferred; technical evidence remains to be observed."
+    },
+    "khalid_budget": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7678525219",
+      "http_attempts_max": 13,
+      "attempts_per_eligible_case_max": 1,
+      "automatic_retries": 0,
+      "redirects": false,
+      "restart_or_replay": false,
+      "local_token_counts_per_request_max": 1,
+      "local_completions_per_request_max": 1,
+      "local_model_operations_max": 26,
+      "case_deadline_seconds": 360,
+      "nominal_deadline_seconds": 4680,
+      "error_policy": "retain each error and outcome and continue according to runner",
+      "dispatch_prerequisites": "signed receipt, exact runtime/asset identities, host approval, command/endpoint and remaining freeze checks; no remote fallback; any mismatch stops dispatch"
+    },
+    "preflight": {
+      "dispatch": "blocked before dispatch; no campaign started",
+      "local_operator": "historical inspection shell account hamza; selected operator is kadir on Abdelhak Linux PC",
+      "host": "historical inspection of Hamza local WSL only; selected campaign host is Abdelhak Linux PC and was not inspected here",
+      "docker": "daemon accessible; no running containers; no application or llama.cpp image found in inspected local image list",
+      "endpoint": "historical Hamza local inspection; selected Linux host endpoint and port remain unknown",
+      "assets": "expected WSL model and MiniLM paths absent; active index absent in audited checkout; no asset identities attested",
+      "signed_receipt": "not found or provided; team confirmation recorded without invented signature",
+      "runtime": "no running runtime, server/image/model settings unknown",
+      "calls": {
+        "http_attempts": 0,
+        "token_counts": 0,
+        "completions": 0
+      },
+      "mapping": "offline check: 20 planned, 13 eligible, 7 blocked"
+    },
+    "selected_host": {
+      "host": "Abdelhak Linux PC",
+      "operator": "kadir",
+      "selection_source": "team selection confirmed by Hamza in this session; runner loopback must run on this PC",
+      "dispatch_status": "not ready; explicit pre-dispatch prerequisites remain unmet",
+      "startup_report_source": "https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7678977117",
+      "startup_reported_by": "abdelhak-kadir",
+      "startup_code": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
+      "local_image_id": "sha256:2077a80f3bd05621dc2895a9608625dad2ad6437f8f9eedcad65dfa07553dab7",
+      "image_identity_note": "local image ID, not a registry digest",
+      "index": {
+        "name": "idx-17e1ba32b830ce09",
+        "vectors": 2035,
+        "smoke_queries_passed": "16/16",
+        "manifest_sha256": "caf66bfce30117cee3bea11603b8724460815704d21d79e232a50d699cb9c377"
+      },
+      "startup_settings_reported": {
+        "analysis_mode": "real",
+        "retriever": "dense",
+        "generation_strategy": "compact",
+        "prompt_version": "compact-0.6.4",
+        "context_tokens": 8192,
+        "output_tokens": 1200,
+        "temperature": 0,
+        "seed": 42,
+        "provider_timeout_seconds": 300,
+        "analysis_timeout_seconds": 330
+      },
+      "startup_scope": "isolated no published host endpoint, no warmup, no analysis or generation request; containers removed and scoped volumes retained; no inference peak from startup",
+      "assets": {
+        "qwen_expected_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+        "attack_expected_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+        "minilm": "Abdelhak reports model.onnx SHA-256 4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6; the other five files remain unidentified; no independent local verification.",
+        "verification": "reported by Abdelhak; private evidence unavailable here; no independent local hashing or host test"
+      },
+      "private_evidence": {
+        "location": "artifacts/alternative-host-649bcbf/ on Abdelhak PC, not locally accessible",
+        "sha256sums_sha256": "ab5f92bdbcbf2663be06d1a08418dc775e1cc2c984e3817dddcf50c00550af75"
+      },
+      "later_resource_test": {
+        "source": "https://github.com/nine11-tech/soc-rag-assistant/issues/64#issuecomment-7680757910",
+        "status": "reported separate single-request test; evidence not independently verified, no campaign request; host review and signed receipt remain pending",
+        "sample_count": 33,
+        "http_status": 200,
+        "min_host_available_gib": 3.679,
+        "llama_peak_gib": 2.98,
+        "api_peak_gib": 0.502,
+        "ui_peak_gib": 0.078,
+        "host_swap_baseline_gib": 3.1,
+        "host_swap_peak_gib": 3.243,
+        "limits": "peaks include startup and a single bounded request; not sustained or worst-case; swap increase disclosed",
+        "private_location": "artifacts/alt-resource-test-649bcbf-01/ on Abdelhak PC, not locally accessible",
+        "sha256sums_sha256": "eaa0a180e3f88042893126650ccf5b64c438b42c05a237d0a20d3bdc9bad9fd0",
+        "private_zip_sha256": "6c5f1f82300ec318ce040115c35abec7af5f274c56525238f3aecd784a4a9bbd",
+        "share_and_review_source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7681942464",
+        "private_share": "Abdelhak reports sending the ZIP privately to Khalid; this reviewer has not received or verified it.",
+        "host_suitability": "Abdelhak reports independent resource review supports retaining the host conditionally, with swap growth disclosed; not proof of sustained campaign suitability."
+      },
+      "final_server_revision": null,
+      "final_runner_revision": null,
+      "final_capture_revision": null,
+      "effective_loopback_endpoint": null,
+      "pending": "Chaoui to confirm final server, runner and capture combination; Abdelhak to provide remaining five MiniLM file identities, controlled evidence review and final effective configuration once chosen. Final receipt fields are preparatory until combination is available; do not request a signed final receipt before then.",
+      "manual_session": {
+        "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/134#issuecomment-7681942464",
+        "status": "reported by Abdelhak; not independently inspected; explicitly excluded from benchmark",
+        "operator": "kadir",
+        "host": "Abdelhak Linux PC",
+        "api": "http://127.0.0.1:8000",
+        "ui": "http://127.0.0.1:8501",
+        "server_revision": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
+        "ui_mounted_from_dev": "ed192564429095ca7721d1002527ec83a79eb0ac",
+        "capture_enabled": false,
+        "benchmark_use": "forbidden by operator",
+        "local_server_image_id": "sha256:2077a80f3bd05621dc2895a9608625dad2ad6437f8f9eedcad65dfa07553dab7",
+        "qwen_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+        "minilm_model_onnx_sha256": "4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6",
+        "minilm_other_files": "not provided; one model.onnx digest does not identify all six files",
+        "attack_v20_sha256": "2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278",
+        "index": "idx-17e1ba32b830ce09",
+        "index_manifest_sha256": "caf66bfce30117cee3bea11603b8724460815704d21d79e232a50d699cb9c377",
+        "sigma_revision": "f083329893e4f44869bf7d283c7aa001ad86a0cd",
+        "sigma_rule_count": 5,
+        "llama_registry_image": "ghcr.io/ggml-org/llama.cpp@sha256:7751a6c0dc3d019c231d42678abbb0fac1a13a24c17c956109ed27533139f280",
+        "configuration": {
+          "analysis_mode": "real",
+          "retriever": "dense",
+          "strategy": "compact-0.6.4",
+          "context_tokens": 8192,
+          "output_tokens": 1200,
+          "seed": 42,
+          "temperature": 0,
+          "provider_timeout_seconds": 300,
+          "analysis_timeout_seconds": 330
+        }
+      },
+      "integration_dependencies": {
+        "143": {
+          "head": "649bcbf54c97be629f4b23ba85089feae1ca1a0d",
+          "base": "dev",
+          "state": "open draft, reviewed code scope approved, not merged"
+        },
+        "162": {
+          "head": "4b72ac27c6084c784e548c3a858f0cc54e358340",
+          "base": "test/s6-10-final-e2e-verification",
+          "state": "open draft, Khalid approved operator correction only; earlier integration changes-requested review on prior head; not merged"
+        },
+        "final_combination": "pending Chaoui confirmation; do not equate manual session or stacked reviewed code with integrated capture-enabled campaign runtime"
+      }
+    },
+    "exploratory_run": {
+      "source": "https://github.com/nine11-tech/soc-rag-assistant/issues/43#issuecomment-7683088314",
+      "reporter": "aziz-benihya",
+      "run_id_reported": "s5-real-20261213",
+      "http_200_reported": 13,
+      "eligible_reports_abstained_reported": "13/13",
+      "blocked_reported": 7,
+      "interpretation": "Aziz attributes abstentions before the LLM to the retrieval evidence gate; underlying case artifacts and exact run server/runner revisions are not available here, so causality is not independently verified.",
+      "frozen_42_campaign": false,
+      "original_run_server_revision": null,
+      "original_run_runner_revision": null,
+      "original_run_index_identity": null,
+      "related_replay": {
+        "source": "https://github.com/nine11-tech/soc-rag-assistant/pull/165",
+        "pr_head_reported": "6b98cb618f969bcdbb2d24e041e684cef6eacd71",
+        "baseline_revision_reported": "12fc50253f24ef2aaa17286c41356ff70da86169",
+        "index_reported": "idx-17e1ba32b830ce09",
+        "note": "PR #165 reports a retrieval-only replay of the same 13 inputs; its baseline and index are not independently established as original-run identities."
+      }
+    },
+    "evidence_gate_requirement": {
+      "status": "pending",
+      "condition": "Before finalizing the campaign receipt, resolve the evidence-gate limitation or obtain documented acceptance of its consequences from the responsible owners and reviewers.",
+      "code_observation": "Sigma cannot establish support; an ATT&CK result, including a lower-ranked one, must independently meet the default 0.50 supported_score and relevance check.",
+      "interpretation": "Code behavior checked; link to the 13 reported abstentions is attributed to Aziz and has not been independently verified.",
+      "tracking_issue": "https://github.com/nine11-tech/soc-rag-assistant/issues/49",
+      "tracking_pr": "https://github.com/nine11-tech/soc-rag-assistant/pull/165",
+      "note": "PR #165 reports a narrow relevance fix with 13/13 still abstaining in retrieval-only replay; ranking and calibration remain open."
+    }
+  }
+}

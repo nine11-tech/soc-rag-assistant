@@ -30,14 +30,14 @@ import streamlit as st
 
 # Our modules come from the `ui` package: src/ is the single import root
 # (made importable once with `pip install -e .`).
-from ui import conversation, helpers, style
+from ui import conversation, helpers, notifications, style
 
 st.set_page_config(page_title="SOC Assistant", layout="wide")
-style.apply_style()
 
 state = st.session_state
 if "messages" not in state:
     conversation.reset(state)
+style.apply_style(str(state.get("appearance", "dark")))
 
 # One language at a time: every interface text comes from this dictionary.
 ui_language = state.get("ui_language", "fr")
@@ -164,63 +164,117 @@ def suggestion_language() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Sidebar: session history, then Settings and Technical details
+# Sidebar: session history, preferences and technical details
 # ---------------------------------------------------------------------------
 
-with st.sidebar:
+
+def render_history_card(item: dict[str, Any]) -> None:
+    entry = helpers.history_entry(item["messages"], L, ui_language)
+    if entry is None:
+        return
+    conversation_id = item["id"]
+    verdict = entry["verdict"]
+    selection = "selected" if item["active"] else "available"
+    with st.container(key=f"history-card-{verdict}-{selection}-{conversation_id}"):
+        st.button(
+            entry["id"],  # generated alert id
+            key=f"history-open-{conversation_id}",
+            on_click=on_open_conversation,
+            args=(conversation_id,),
+            width="stretch",
+            disabled=busy or item["active"],
+        )
+        st.text(entry["event"])
+        with st.container(key=f"history-host-{conversation_id}"):
+            st.text(entry["host"])  # alert data: plain text
+        with st.container(horizontal=True, gap="xsmall", vertical_alignment="center"):
+            with st.container(key=f"history-status-{verdict}-{conversation_id}", width="content"):
+                st.text(L[f"verdict_{verdict}"])
+            if item["active"]:
+                st.caption(L["history_selected"])
+
+
+def render_preferences() -> None:
+    with st.expander(L["preferences"], expanded=False):
+        st.radio(
+            L["language_label"],
+            options=["fr", "en"],
+            format_func=lambda code: {"fr": "Français", "en": "English"}[code],
+            horizontal=True,
+            key="ui_language",
+        )
+        st.selectbox(L["source"], ["sysmon", "json"], key="source")
+        st.radio(
+            L["report_language"],
+            options=["fr", "en", "both"],
+            index=["fr", "en", "both"].index(ui_language),
+            format_func=lambda code: L[f"lang_{code}"],
+            horizontal=True,
+            key="report_language",
+        )
+
+
+def render_technical_details() -> None:
+    with st.expander(L["technical_details"], expanded=False):
+        st.caption(L["conversation_id"])
+        st.code(state["conversation_id"], language=None)
+        st.caption(L["api_url"])
+        st.code(helpers.get_api_url(), language=None)
+        if version_data:
+            st.caption(L["pipeline_version"])
+            lines = [f"{name:<15}{value}" for name, value in version_data.items()]
+            st.code("\n".join(lines), language=None)
+        st.button(L["refresh"], width="stretch")  # any click re-runs the page
+
+
+def switch_theme(theme: str) -> None:
+    state["appearance"] = theme
+
+
+def render_theme_toggle(key: str) -> None:
+    """Icon-only theme toggle; the stylesheet draws the sun (Dark) or moon (Light).
+
+    The label stays as its accessible name and the same text is the tooltip.
+    Two copies with the same action: "theme-toggle" in the sidebar's top bar
+    (beside the collapse button) and "theme-toggle-collapsed" in the main area
+    (beside the expand control). The stylesheet shows only the one that fits
+    the sidebar state: a collapsed sidebar is moved off-screen by Streamlit, so
+    nothing inside it can be shown next to the expand control.
+    """
+    next_theme = "dark" if state.get("appearance") == "light" else "light"
     st.button(
-        L["new_triage"], type="primary", width="stretch", on_click=on_new_triage, disabled=busy
+        L[f"switch_to_{next_theme}"],
+        help=L[f"switch_to_{next_theme}"],
+        key=key,
+        on_click=switch_theme,
+        args=(next_theme,),
     )
 
-    section("history", L["history"])
-    items = conversation.history_list(state)
-    if not items:
-        with st.container(key="history-empty"):
-            st.text(L["history_empty"])
-    for number, item in enumerate(items):
-        entry = helpers.history_entry(item["messages"], L, ui_language)
-        if entry is None:
-            continue
-        active = "on" if item["active"] else "off"
-        with st.container(key=f"hist-{entry['verdict']}-{active}-{number}"):
-            # Label = our own words + generated alert id (never alert text).
-            st.button(
-                entry["title"],
-                key=f"hbtn-{number}",
-                on_click=on_open_conversation,
-                args=(item["id"],),
-                disabled=busy or item["active"],
-            )
-            st.text(entry["host"])  # alert data: plain text
 
-    with st.container(key="sidebar-bottom"):
-        with st.expander(L["settings"], expanded=False):
-            st.radio(
-                L["language_label"],
-                options=["fr", "en"],
-                format_func=lambda code: {"fr": "Français", "en": "English"}[code],
-                horizontal=True,
-                key="ui_language",
-            )
-            st.selectbox(L["source"], ["sysmon", "json"], key="source")
-            st.radio(
-                L["report_language"],
-                options=["fr", "en", "both"],
-                index=["fr", "en", "both"].index(ui_language),
-                format_func=lambda code: L[f"lang_{code}"],
-                horizontal=True,
-                key="report_language",
-            )
-        with st.expander(L["technical_details"], expanded=False):
-            st.caption(L["conversation_id"])
-            st.code(state["conversation_id"], language=None)
-            st.caption(L["api_url"])
-            st.code(helpers.get_api_url(), language=None)
-            if version_data:
-                st.caption(L["pipeline_version"])
-                lines = [f"{name:<15}{value}" for name, value in version_data.items()]
-                st.code("\n".join(lines), language=None)
-            st.button(L["refresh"], width="stretch")  # any click re-runs the page
+def render_sidebar() -> None:
+    with st.sidebar:
+        render_theme_toggle("theme-toggle")
+        st.button(
+            L["new_triage"],
+            key="new-triage",
+            type="primary",
+            width="stretch",
+            on_click=on_new_triage,
+            disabled=busy,
+        )
+        section("history", L["history"])
+        items = conversation.history_list(state)
+        if not items:
+            with st.container(key="history-empty"):
+                st.text(L["history_empty"])
+        for item in items:
+            render_history_card(item)
+        with st.container(key="sidebar-bottom"):
+            render_preferences()
+            render_technical_details()
+
+
+render_sidebar()
 
 # ---------------------------------------------------------------------------
 # Bottom: chat bar (attach inside it) + thin status bar
@@ -259,7 +313,12 @@ def render_alert(alert: dict[str, Any], origin: str | None, index: int | str) ->
                 st.text(origin)
     with st.expander(L["show_raw_json"]):
         # The alert is untrusted data: shown as code, never rendered.
-        st.code(json.dumps(alert, indent=2, ensure_ascii=False), language="json")
+        try:
+            raw_json = json.dumps(alert, indent=2, ensure_ascii=False)
+        except RecursionError:
+            # A high configured depth can exceed the pretty printer's recursion limit.
+            raw_json = json.dumps(alert, ensure_ascii=False)
+        st.code(raw_json, language="json")
 
 
 def render_header_card(report: dict[str, Any], index: int | str) -> None:
@@ -327,7 +386,8 @@ def render_report(
                 st.text(hypothesis["mitre_name"])
             with head_conf:
                 badge_label, badge_color = helpers.level_badge(hypothesis["confidence"], L)
-                st.badge(f"{L['confidence']}: {badge_label}", color=badge_color)
+                with st.container(key=f"report-confidence-{badge_color}-{index}-{number}"):
+                    st.badge(f"{L['confidence']}: {badge_label}", color=badge_color)
             st.caption(L["justification"])
             show_bilingual(hypothesis["justification"], lang)
             st.caption(L["evidence"])
@@ -419,6 +479,8 @@ def render_message(index: int | str, message: dict[str, Any], is_last: bool = Fa
             render_alert(message["alert"], None if chip else message.get("origin"), index)
         elif kind == "attachment":
             pass  # the chip above is the whole message; the error is in the reply
+        elif kind == "rejected_input":
+            st.text(message.get("text") or L["rejected_input"])
         elif kind == "question":
             st.text(message["text"])
         elif kind == "report":
@@ -431,12 +493,7 @@ def render_message(index: int | str, message: dict[str, Any], is_last: bool = Fa
                 with st.container(key=f"answer-sources-{index}"):
                     st.text(helpers.sources_line(message["sources"], L))
         elif kind == "notice":
-            if message.get("error"):
-                st.error(L[message["label"]], icon=None)
-            else:
-                st.text(L[message["label"]])
-            if message.get("details"):
-                st.code(message["details"], language=None)
+            notifications.render_notice(index, message, L)
 
         # Suggestions only under the latest assistant message (older ones are stale).
         if is_last and not is_analyst:
@@ -483,6 +540,11 @@ def render_queue() -> None:
 # Page: header, review notice, queue or conversation
 # ---------------------------------------------------------------------------
 
+
+# Collapsed-sidebar copy of the theme toggle, beside Streamlit's expand control
+# (see render_theme_toggle).
+render_theme_toggle("theme-toggle-collapsed")
+
 with st.container(
     key="topbar", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"
 ):
@@ -492,31 +554,62 @@ with st.container(
         with st.container(key="wordmark-name", width="content"):
             st.text(L["app_name"])
         with st.container(key="wordmark-tag", width="content"):
-            st.text(L["version_tag"])
+            st.text(helpers.runtime_tag(version_data, L))
     with st.container(key="api-ok" if online else "api-off", width="content"):
         st.text(L["api_connected"] if online else L["api_offline"])
 
 with st.container(key="review-notice"):
     st.text(L["review_notice"])
 
-if state["report"] is None and not busy:
-    render_queue()
 
-last_index = len(state["messages"]) - 1
-for index, message in enumerate(state["messages"]):
-    render_message(index, message, is_last=(index == last_index and not busy))
+class LoadingApi:
+    """Show a spinner at each API call while keeping the conversation logic UI-free."""
 
-# ---------------------------------------------------------------------------
-# Answer the pending request (if any), then redraw the page
-# ---------------------------------------------------------------------------
+    def analyze(self, alert: dict[str, Any], source: str, language: str) -> dict[str, Any]:
+        with st.spinner(L["working_analyze"]):
+            return helpers.analyze(alert, source, language)
 
-if busy:
+    def chat(
+        self,
+        conversation_id: str,
+        report: dict[str, Any],
+        question: str,
+        language: str,
+        history: list[dict[str, str]],
+    ) -> dict[str, Any]:
+        with st.spinner(L["working_chat"]):
+            return helpers.chat(conversation_id, report, question, language, history)
+
+
+def render_pending_request() -> None:
     pending = state["pending"]
-    # Show what the analyst sent right away, with a "working" bubble.
     render_message("pending", conversation.analyst_message(pending))
     with st.chat_message("assistant"):
         with st.container(key="role-assistant-pending"):
             st.text(L["role_assistant"])
-        with st.spinner(L["working"]):
-            conversation.process(state, helpers)
+        conversation.process(state, LoadingApi())
+
+
+def render_transcript() -> None:
+    messages = state["messages"]
+    # Streamlit pauses auto-scroll after the analyst scrolls back. Start a new
+    # scrollport for a submitted turn and its response, and keep it for reruns
+    # such as preference changes while the analyst is reading.
+    key = f"transcript-{state['conversation_id']}-{len(messages)}-{int(busy)}"
+    # Streamlit enables its scroll hook with a pixel height. The stylesheet
+    # sizes this scrollport to the space left by the header and composer.
+    with st.container(key=key, height=1, border=False, autoscroll=True):
+        if state["report"] is None:
+            render_queue()
+
+        last_index = len(messages) - 1
+        for index, message in enumerate(messages):
+            render_message(index, message, is_last=(index == last_index))
+
+        if busy:
+            render_pending_request()
+
+
+render_transcript()
+if busy:
     st.rerun()  # redraw with the answer, suggestions and enabled inputs

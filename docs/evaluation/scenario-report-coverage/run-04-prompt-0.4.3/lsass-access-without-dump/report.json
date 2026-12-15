@@ -1,0 +1,101 @@
+{
+  "report_id": "67d33957-1c74-49b0-93aa-16a9ad92a533",
+  "created_at": "2026-11-30T22:11:12.949537Z",
+  "input_hash": "906489507af6e1359b6848e6ee3b4e90322b172a36c81d7cc037716ca8e6472c",
+  "summary": {
+    "fr": "L'accès au processus lsass.exe a été effectué par l'utilisateur CORP\\jdoe via PowerShell, avec un accès autorisé de 0x1010 (PROCESS_VM_READ et PROCESS_QUERY_LIMITED_INFORMATION).",
+    "en": "An access to the lsass.exe process was made by user CORP\\jdoe via PowerShell, with granted access of 0x1010 (PROCESS_VM_READ and PROCESS_QUERY_LIMITED_INFORMATION)."
+  },
+  "observed_facts": [
+    {
+      "field": "EventID",
+      "value": "10"
+    },
+    {
+      "field": "SourceImage",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "TargetImage",
+      "value": "C:\\Windows\\System32\\lsass.exe"
+    },
+    {
+      "field": "GrantedAccess",
+      "value": "0x1010"
+    },
+    {
+      "field": "User",
+      "value": "CORP\\jdoe"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1003.001",
+      "mitre_name": "LSASS Memory",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'accès à lsass.exe avec 0x1010 suggère une tentative d'extraction de données de connexion.",
+        "en": "Access to lsass.exe with 0x1010 suggests a potential attempt to extract credential data."
+      },
+      "evidence": [
+        "GrantedAccess"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Si les données de connexion sont extraites de lsass.exe, cela pourrait permettre une mobilité latérale via l'authentification alternative. Cependant, l'efficacité de l'extraction et l'utilisation des données restent non confirmées.",
+    "en": "If credential data is extracted from lsass.exe, lateral movement via alternate authentication could be possible. However, the success of extraction and use of credentials remains unconfirmed."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier si une exécution de procdump ou d'un outil comme mimikatz a été effectuée sur le système pour extraire les données de lsass.",
+        "en": "Verify whether procdump or a tool like mimikatz was executed on the system to extract lsass data."
+      },
+      "priority": "high",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Analyser le contenu du processus lsass.exe pour vérifier si des données de connexion sont présentes dans la mémoire.",
+        "en": "Analyze the lsass.exe process memory to check for presence of credential data."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune dump de mémoire de lsass.exe n'a été observée. L'accès 0x1010 ne garantit pas une lecture ou une extraction réussie des données.",
+      "en": "No lsass.exe memory dump was observed. Access 0x1010 does not confirm successful reading or extraction of credential data."
+    },
+    {
+      "fr": "L'authentification de l'utilisateur CORP\\jdoe et son rôle administratif ne sont pas confirmés.",
+      "en": "The authentication of user CORP\\jdoe and their administrative role are not confirmed."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "Explication possible : L'accès à lsass.exe peut être une opération administrative normale, comme une vérification de configuration ou un diagnostic système.",
+      "en": "Possible explanation: Access to lsass.exe could be a normal administrative operation, such as system configuration verification or diagnostics."
+    },
+    {
+      "fr": "Explication possible : L'utilisateur CORP\\jdoe peut effectuer des tâches de maintenance ou de sécurité régulières sans nécessiter d'extractions de données.",
+      "en": "Possible explanation: User CORP\\jdoe may perform regular maintenance or security tasks without requiring credential extraction."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1003.001",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null,
+  "pipeline_version": {
+    "model": "qwen3-4b-instruct-2507-q4-k-m",
+    "prompt_version": "0.4.3",
+    "corpus_version": "20.0"
+  }
+}

@@ -11,9 +11,34 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from time import perf_counter_ns
-from typing import Literal
+from typing import Any, Literal
 
-Stage = Literal["analyze", "query_build", "retrieval"]
+from .errors import TraceableError
+
+Stage = Literal[
+    "analyze",
+    "pipeline",
+    "normalization",
+    "query_build",
+    "retrieval",
+    "generation",
+    "validation",
+    "serialization",
+    "initialization",
+]
+STAGES = frozenset(
+    {
+        "analyze",
+        "pipeline",
+        "normalization",
+        "query_build",
+        "retrieval",
+        "generation",
+        "validation",
+        "serialization",
+        "initialization",
+    }
+)
 FIELDS = frozenset(
     {
         "schema_version",
@@ -25,10 +50,21 @@ FIELDS = frozenset(
         "references",
         "versions",
         "error_code",
+        "abstained",
         "timestamp",
     }
 )
-VERSION_FIELDS = frozenset({"model", "prompt_version", "corpus_version", "attack_version"})
+VERSION_FIELDS = frozenset(
+    {
+        "model",
+        "prompt_version",
+        "corpus_version",
+        "attack_version",
+        "analysis_mode",
+        "index_version",
+        "code_revision",
+    }
+)
 LOGGER = logging.getLogger("soc_assistant.trace")
 
 
@@ -44,15 +80,30 @@ class Trace:
     Versions are SHA-256 fingerprints; resolve them using the deployment manifest.
     """
 
-    def __init__(self, versions: Mapping[str, str | None]) -> None:
+    def __init__(
+        self, versions: Mapping[str, str | None], *, events: list[dict[str, Any]] | None = None
+    ) -> None:
         self.correlation_id = str(uuid.uuid4())
         self.alert_id = str(uuid.uuid4())
-        self.versions = {
-            key: fingerprint(value)
+        self.versions: dict[str, str] = {}
+        self.set_versions(versions)
+        self.references: list[dict[str, str]] = []
+        self._events = events
+        self.intervals: list[tuple[str, int, int]] = []
+        self.abstained: bool | None = None
+
+    def set_versions(self, versions: Mapping[str, str | None]) -> None:
+        self.versions.update(
+            (key, fingerprint(value))
             for key, value in versions.items()
             if key in VERSION_FIELDS and value is not None
-        }
-        self.references: list[dict[str, str]] = []
+        )
+
+    def set_abstained(self, value: bool) -> None:
+        """Record only the validated report boolean, never its reason or content."""
+        if type(value) is not bool:
+            raise TypeError("abstained must be a boolean")
+        self.abstained = value
 
     def set_references(self, references: Sequence[tuple[str, str, str]]) -> None:
         """Keep only canonical ATT&CK IDs / Sigma UUIDs and version fingerprints."""
@@ -69,8 +120,19 @@ class Trace:
         self.references = safe
 
     @contextmanager
+    def interval(self, stage: Stage) -> Iterator[None]:
+        """Capture operation-local timing without adding a separate log event."""
+        if stage not in STAGES:
+            raise ValueError("Unknown trace stage")
+        start = perf_counter_ns()
+        try:
+            yield
+        finally:
+            self.intervals.append((stage, start, perf_counter_ns()))
+
+    @contextmanager
     def stage(self, stage: Stage) -> Iterator[None]:
-        if stage not in {"analyze", "query_build", "retrieval"}:
+        if stage not in STAGES:
             raise ValueError("Unknown trace stage")
         start = perf_counter_ns()
         status, error_code = "ok", None
@@ -78,9 +140,20 @@ class Trace:
             yield
         except BaseException as exc:
             status = "error"
-            error_code = "timeout" if isinstance(exc, TimeoutError) else "execution_error"
+            if isinstance(exc, TimeoutError):
+                error_code = "timeout"
+            elif isinstance(exc, TraceableError) and getattr(exc, "code", None) in (
+                "analysis_busy",
+                "analysis_unavailable",
+                "context_budget_exceeded",
+            ):
+                error_code = exc.code
+            else:
+                error_code = "execution_error"
             raise
         finally:
+            end = perf_counter_ns()
+            self.intervals.append((stage, start, end))
             event = {
                 "schema_version": 1,
                 "timestamp": datetime.now(UTC).isoformat(),
@@ -88,9 +161,13 @@ class Trace:
                 "alert_id": self.alert_id,
                 "stage": stage,
                 "status": status,
-                "duration_ms": (perf_counter_ns() - start) / 1_000_000,
+                "duration_ms": (end - start) / 1_000_000,
                 "references": self.references,
                 "versions": self.versions,
                 "error_code": error_code,
+                "abstained": self.abstained if stage == "analyze" and status == "ok" else None,
             }
-            LOGGER.info(json.dumps({key: event[key] for key in FIELDS}, sort_keys=True))
+            safe_event = {key: event[key] for key in FIELDS}
+            if self._events is not None:
+                self._events.append(safe_event)
+            LOGGER.info(json.dumps(safe_event, sort_keys=True))

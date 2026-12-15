@@ -31,6 +31,7 @@ RUN pip install -r requirements.txt -c constraints.txt
 COPY pyproject.toml README.md ./
 COPY .streamlit ./.streamlit
 COPY src ./src
+COPY scripts/real_prepare.py scripts/real_api_entrypoint.py scripts/real_ingress.py ./scripts/
 COPY data/samples ./data/samples
 
 # 3. Editable install, exactly like on a developer PC: the code stays in /app/src,

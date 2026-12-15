@@ -17,7 +17,7 @@ source:
 attack_tag_validation:
   corpus: "MITRE ATT&CK Enterprise STIX 2.1"
   corpus_version: "20.0"
-  corpus_sha256: 81113ba98afa2928f3dcff62022539f7ce30c315c32e14422f11ff95ce534352
+  corpus_sha256: 2339a3c36353d5ee2c07e98af3fafbf00761e0e3979ede06402657445b7b4278
   status: all_selected_technique_tags_exist_in_frozen_corpus
   warning: >-
     An ATT&CK tag is upstream rule metadata. It is not evidence that an alert

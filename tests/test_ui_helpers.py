@@ -254,9 +254,62 @@ def test_no_emojis_in_ui_files(path: Path) -> None:
 def test_css_loads_nothing_from_outside() -> None:
     from ui import style
 
-    css = style.CSS.lower()
-    for forbidden in ("http", "@import", "url(", "//fonts"):
-        assert forbidden not in css
+    for theme, css in style.STYLESHEETS.items():
+        # The only allowed url(...) is the theme toggle's own inline icon.
+        icon = style.TOGGLE_ICONS[theme]
+        assert css.count("url(") == css.count(icon) == 1
+        css = css.replace(icon, "")
+        for forbidden in ("http", "@import", "url(", "//fonts", "data:"):
+            assert forbidden not in css.lower()
+
+
+def test_theme_toggle_is_anchored_beside_the_sidebar_controls() -> None:
+    """Sidebar copy: anchored to the sidebar's right edge (follows a resize).
+    Collapsed copy: beside the expand control. Only one copy shows at a time."""
+    import re
+
+    from ui import style
+
+    def rule(selector: str) -> str:
+        match = re.search(re.escape(selector) + r" \{([^}]*)\}", style.CSS)
+        assert match, selector
+        return match.group(1)
+
+    sidebar = rule(".st-key-theme-toggle")
+    assert "position: absolute;" in sidebar and "right: 52px;" in sidebar
+    assert "left:" not in sidebar
+    collapsed = rule(".st-key-theme-toggle-collapsed")
+    assert "position: fixed;" in collapsed and "left: 50px;" in collapsed
+    hide = (
+        'body:has([data-testid="stSidebar"][data-collapsed="true"]) .st-key-theme-toggle,\n'
+        'body:not(:has([data-testid="stSidebar"][data-collapsed="true"])) '
+        ".st-key-theme-toggle-collapsed {\n    display: none;\n}"
+    )
+    assert hide in style.CSS
+
+
+def test_theme_toggle_icons_are_inline_lucide_svg_only() -> None:
+    """Sun in Dark (switch to light), moon in Light; inline SVG shapes, nothing fetched."""
+    import base64
+    import re
+
+    from ui import style
+
+    for theme, shapes in (("dark", style.LUCIDE_SUN), ("light", style.LUCIDE_MOON)):
+        url = style.TOGGLE_ICONS[theme]
+        match = re.fullmatch(r'url\("data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)"\)', url)
+        assert match, url
+        svg = base64.b64decode(match.group(1)).decode()
+        assert svg.startswith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"')
+        assert svg.endswith(f"{shapes}</svg>")
+        # Only the SVG namespace is a URL; no href, image, script, style or font.
+        assert svg.count("http") == 1
+        for forbidden in ("href", "<image", "<script", "<style", "url(", "@import", "<text"):
+            assert forbidden not in svg
+    # Accessible-name labels exist in both languages (the icon has no text).
+    for language in ("fr", "en"):
+        labels = helpers.load_labels(language)
+        assert labels["switch_to_light"] and labels["switch_to_dark"]
 
 
 # --- Talking to the API (the real FastAPI app, through TestClient) -------
@@ -671,8 +724,24 @@ def test_status_line_is_honest() -> None:
         == "Pipeline: simulé · Corpus ATT&CK: non chargé · Sigma: non chargé · 127.0.0.1"
     )
 
+    real = {
+        "analysis_mode": "real",
+        "model_alias": "qwen3-4b-instruct-2507-q4-k-m",
+        "corpus_version": "20.0",
+        "index_status": "active_full",
+        "retrieval_backend": "dense",
+    }
+    assert (
+        helpers.status_line(real, "http://127.0.0.1:8000", en)
+        == "Pipeline: qwen3-4b-instruct-2507-q4-k-m · ATT&CK corpus: 20.0 · "
+        "Sigma: not evaluated · 127.0.0.1"
+    )
+    assert helpers.runtime_tag(real, en) == en["version_tag_real"]
+    assert helpers.runtime_tag(version, en) == en["version_tag"]
+    assert helpers.runtime_tag(None, en) == en["version_tag_offline"]
 
-def test_history_entry_title_uses_only_our_words() -> None:
+
+def test_history_entry_keeps_alert_data_out_of_the_button_label() -> None:
     report = _sample_report("sysmon_lsass_access.json")
     alert = helpers.load_sample_alert("sysmon_lsass_access.json")
     alert_with_markup = dict(alert, Computer="[click](http://evil.example)")
@@ -683,10 +752,35 @@ def test_history_entry_title_uses_only_our_words() -> None:
     entry = helpers.history_entry(messages, helpers.load_labels("en"), "en")
     assert entry is not None
     assert entry["verdict"] == "investigate"
-    assert entry["title"] == f"{helpers.alert_id(alert_with_markup)} · Process access"
-    assert "evil" not in entry["title"]  # alert text never goes into the button label
+    assert entry["id"] == helpers.alert_id(alert_with_markup)
+    assert entry["event"] == helpers.event_label(alert, helpers.load_labels("en"), "en")
+    assert "evil" not in entry["id"]
     assert entry["host"] == "[click](http://evil.example)"  # shown as plain text only
     assert helpers.history_entry([], helpers.load_labels("en"), "en") is None
+
+
+def test_history_entry_keeps_successful_alert_after_second_alert_fails() -> None:
+    sample = "sysmon_lsass_access.json"
+    first = dict(helpers.load_sample_alert(sample), Computer="host-success")
+    second = {"EventID": 1, "Computer": "host-failed"}
+    report = _sample_report(sample)
+    messages: list[dict[str, Any]] = [
+        {"role": "analyst", "kind": "alert", "alert": first},
+        {"role": "assistant", "kind": "report", "report": report},
+        {"role": "analyst", "kind": "alert", "alert": second},
+        {"role": "assistant", "kind": "notice", "label": "error_invalid_alert"},
+    ]
+    labels = helpers.load_labels("en")
+    expected = helpers.history_entry(messages[:2], labels, "en")
+    assert expected is not None
+    assert expected["host"] == "host-success"
+    assert helpers.history_entry(messages, labels, "en") == expected
+
+    messages += [
+        {"role": "analyst", "kind": "question", "text": "Show the report again"},
+        {"role": "assistant", "kind": "report", "report": report, "replay": True},
+    ]
+    assert helpers.history_entry(messages, labels, "en") == expected
 
 
 def test_every_label_used_in_the_app_exists_in_both_languages() -> None:
@@ -696,9 +790,9 @@ def test_every_label_used_in_the_app_exists_in_both_languages() -> None:
     used = set(re.findall(r'L\["([a-z_]+)"\]', source)) | set(
         re.findall(r"L\['([a-z_]+)'\]", source)
     )
-    used |= {f"verdict_{v}" for v in helpers.VERDICTS} | {
-        f"card_{n}" for n in ("host", "process", "user", "time")
-    }
+    used |= {f"verdict_{v}" for v in helpers.VERDICTS}
+    used |= {f"card_{n}" for n in ("host", "process", "user", "time")}
+    used |= {"switch_to_dark", "switch_to_light"}
     for lang in ("fr", "en"):
         missing = used - set(helpers.load_labels(lang))
         assert not missing, f"{lang}: {missing}"
@@ -727,10 +821,11 @@ def test_palette_matches_streamlit_theme() -> None:
         "violetColor": "violet",
         "blueColor": "blue",
     }
+    dark_palette = style.PALETTE["dark"]
     for key, name in pairs.items():
-        assert theme[key].lower() == style.PALETTE[name].lower(), key
+        assert theme[key].lower() == dark_palette[name].lower(), key
     # Every colour written in [theme] (and [theme.sidebar]) must come from the palette.
-    palette = {c.lower() for c in style.PALETTE.values()}
+    palette = {c.lower() for c in dark_palette.values()}
     sidebar = theme.get("sidebar", {})
     for key, value in list(theme.items()) + list(sidebar.items()):
         if isinstance(value, str) and value.startswith("#"):
@@ -747,14 +842,18 @@ def test_every_verdict_has_a_severity_colour() -> None:
         "legitimate": "low",
         "insufficient": "unknown",
     }
-    assert all(name in style.PALETTE for name in style.VERDICT_COLORS.values())
+    for palette in style.PALETTE.values():
+        assert all(
+            name in palette and f"{name}_text" in palette for name in style.VERDICT_COLORS.values()
+        )
 
 
 def test_no_teal_left_in_the_css() -> None:
     from ui import style
 
-    assert "teal" not in style.PALETTE
-    assert "#2dd4bf" not in style.CSS.lower() and "45, 212, 191" not in style.CSS
+    for theme, css in style.STYLESHEETS.items():
+        assert "teal" not in style.PALETTE[theme]
+        assert "#2dd4bf" not in css.lower() and "45, 212, 191" not in css
 
 
 def test_css_uses_only_palette_colours() -> None:
@@ -763,8 +862,67 @@ def test_css_uses_only_palette_colours() -> None:
 
     from ui import style
 
-    hex_colours = {c.lower() for c in re.findall(r"#[0-9a-fA-F]{6}\b", style.CSS)}
-    assert hex_colours <= {c.lower() for c in style.PALETTE.values()}
+    assert style.PALETTE["light"].keys() == style.PALETTE["dark"].keys()
+    for theme, css in style.STYLESHEETS.items():
+        hex_colours = {c.lower() for c in re.findall(r"#[0-9a-fA-F]{6}\b", css)}
+        assert hex_colours == {c.lower() for c in style.PALETTE[theme].values()}
+
+
+def test_dark_palette_is_unchanged() -> None:
+    """Light-theme work must never change Dark: these are the reviewed Dark values."""
+    from ui import style
+
+    assert style.PALETTE["dark"] == {
+        "bg": "#0a0a0b",
+        "surface": "#111113",
+        "raised": "#18181b",
+        "border": "#26262b",
+        "input_border": "#686873",
+        "text": "#f4f4f5",
+        "muted": "#a1a1aa",
+        "pink": "#ec4899",
+        "violet": "#8b5cf6",
+        "blue": "#3b82f6",
+        "accent_text": "#c4b5fd",
+        "primary_bg": "#6d28d9",
+        "primary_text": "#ffffff",
+        "critical": "#ef4444",
+        "high": "#f97316",
+        "medium": "#f59e0b",
+        "low": "#22c55e",
+        "unknown": "#71717a",
+        "critical_text": "#fca5a5",
+        "medium_text": "#fcd34d",
+        "low_text": "#86efac",
+        "unknown_text": "#d4d4d8",
+        "error_bg": "#32191d",
+        "error_text": "#fecaca",
+        "card_shadow": "#000000",
+    }
+
+
+def test_light_palette_contrast() -> None:
+    """Light text is >= 4.5:1 and input borders >= 3:1 on both light surfaces."""
+    from ui import style
+
+    def luminance(colour: str) -> float:
+        channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def ratio(a: str, b: str) -> float:
+        high, low = sorted([luminance(a), luminance(b)], reverse=True)
+        return (high + 0.05) / (low + 0.05)
+
+    light = style.PALETTE["light"]
+    assert light["bg"] == "#f7f7fa" and light["surface"] == "#ffffff"
+    for background in (light["bg"], light["surface"]):
+        for name in ("text", "muted", "accent_text", "critical_text", "medium_text", "low_text"):
+            assert ratio(light[name], background) >= 4.5, name
+        assert ratio(light["unknown_text"], background) >= 4.5
+        assert ratio(light["input_border"], background) >= 3
+    assert ratio(light["primary_text"], light["primary_bg"]) >= 4.5
+    assert ratio(light["error_text"], light["error_bg"]) >= 4.5
 
 
 def test_file_chip() -> None:
@@ -817,6 +975,24 @@ def test_api_errors_come_back_as_codes(api_via_testclient: None) -> None:
         "code": "not_found",
         "status": 404,
     }
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_status"),
+    [("analysis_busy", 503), ("analysis_unavailable", 503), ("context_budget_exceeded", 413)],
+)
+def test_analysis_error_uses_the_localized_api_error_path(
+    monkeypatch: pytest.MonkeyPatch, code: str, expected_status: int
+) -> None:
+    from api.errors import ERRORS, error_body
+
+    status, fr, en = ERRORS[code]
+    response = httpx.Response(status, json=error_body(code))
+    monkeypatch.setattr(helpers.httpx, "request", lambda *args, **kwargs: response)
+    for language, message in (("fr", fr), ("en", en)):
+        result = helpers.analyze({"Image": "powershell.exe"}, "json", language)
+        assert result == {"ok": False, "error": "api", "code": code, "status": expected_status}
+        assert helpers.load_labels(language)[f"error_{result['code']}"] == message
 
 
 def test_sent_bytes_are_json_with_the_right_content_type(monkeypatch: pytest.MonkeyPatch) -> None:

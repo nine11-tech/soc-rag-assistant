@@ -1,0 +1,97 @@
+{
+  "summary": {
+    "fr": "Un événement de création de tâche planifiée a été détecté via schtasks.exe, exécuté par un utilisateur CORP\\a.user, avec une commande de démarrage à l'authentification utilisateur.",
+    "en": "A scheduled task creation event was detected via schtasks.exe, executed by user CORP\\a.user, with a trigger set to run on user logon."
+  },
+  "observed_facts": [
+    {
+      "field": "events.0.Event.System.Provider.@Name",
+      "value": "Microsoft-Windows-Sysmon"
+    },
+    {
+      "field": "events.0.Event.System.EventID.#text",
+      "value": "1"
+    },
+    {
+      "field": "events.0.Event.System.TimeCreated.@SystemTime",
+      "value": "2026-01-14T10:03:19Z"
+    },
+    {
+      "field": "events.0.Event.System.Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "events.0.Event.System.Computer",
+      "value": "WKS-4001"
+    },
+    {
+      "field": "events.0.Event.EventData.CommandLine",
+      "value": "schtasks /create /tn Update /tr C:\\Users\\Public\\upd.exe /sc onlogon"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1053.005",
+      "mitre_name": "Scheduled Task",
+      "confidence": "medium",
+      "justification": {
+        "fr": "L'utilisation de schtasks.exe pour créer une tâche planifiée avec un script d'exécution vers un fichier dans C:\\Users\\Public\\upd.exe, qui est un chemin suspect, correspond à une technique classique d'abuse du planificateur de tâches pour exécuter du code malveillant.",
+        "en": "The use of schtasks.exe to create a scheduled task with a command line pointing to a file in C:\\Users\\Public\\upd.exe, a suspicious path, aligns with the MITRE T1053.005 technique of abusing the Task Scheduler to execute malicious code."
+      },
+      "evidence": [
+        "events.0.Event.EventData.CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "Exécution potentielle d'un binaire malveillant (upd.exe) à chaque authentification utilisateur, ce qui peut permettre une exécution continue ou latérale.",
+    "en": "Potential execution of malicious binary (upd.exe) on every user login, enabling persistent or lateral execution."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier l'intégrité du fichier C:\\Users\\Public\\upd.exe via une analyse de signature ou de contenu.",
+        "en": "Verify the integrity of C:\\Users\\Public\\upd.exe via signature or content analysis."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier si d'autres tâches planifiées sont créées par l'utilisateur CORP\\a.user ou par des processus parents liés à PowerShell.",
+        "en": "Check if other scheduled tasks are created by user CORP\\a.user or by PowerShell-related parent processes."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Aucune preuve d'exécution réussie de la tâche ou de l'exécution du binaire upd.exe après l'authentification.",
+      "en": "No evidence of successful task execution or execution of the upd.exe binary after user authentication."
+    },
+    {
+      "fr": "Aucune information sur la signature ou le type du fichier C:\\Users\\Public\\upd.exe.",
+      "en": "No information on the signature or type of the file C:\\Users\\Public\\upd.exe."
+    },
+    {
+      "fr": "Aucune donnée sur les droits d'accès ou d'autorisation accordés à la tâche planifiée.",
+      "en": "No data on the access or authorization rights granted to the scheduled task."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'utilisateur CORP\\a.user peut exécuter une tâche planifiée pour une mise à jour automatique de logiciel légitime, comme un outil de maintenance.",
+      "en": "User CORP\\a.user may be running a scheduled task for legitimate software update or maintenance."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1053.005",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null
+}

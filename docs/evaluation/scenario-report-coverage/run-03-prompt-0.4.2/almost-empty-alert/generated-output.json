@@ -1,0 +1,57 @@
+{
+  "summary": {
+    "fr": "Un événement de type Sysmon (ID 1) a été enregistré à l'heure UTC 2026-11-20 08:14:03.118, mais aucun détail sur l'action observée ou les données associées n'est disponible.",
+    "en": "A Sysmon event (ID 1) was recorded at UTC time 2026-11-20 08:14:03.118, but no details about the observed action or associated data are available."
+  },
+  "observed_facts": [
+    {
+      "field": "EventID",
+      "value": "1"
+    },
+    {
+      "field": "Channel",
+      "value": "Microsoft-Windows-Sysmon/Operational"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-11-20 08:14:03.118"
+    }
+  ],
+  "hypotheses": [],
+  "potential_impact": {
+    "fr": "L'impact est inconnu car aucune action spécifique n'est observée dans les faits recueillis.",
+    "en": "Impact is unknown as no specific action is observed in the collected facts."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Vérifier les autres événements Sysmon pour identifier des comportements suspects ou des processus liés.",
+        "en": "Review other Sysmon events to identify suspicious behaviors or related processes."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "L'identité du processus ou de l'origine de l'événement n'est pas disponible.",
+      "en": "The process or origin of the event identity is not available."
+    },
+    {
+      "fr": "Les détails de l'action (ex. création de processus, accès à un fichier) sont absents.",
+      "en": "Details of the action (e.g., process creation, file access) are missing."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'événement peut correspondre à une opération normale de système (ex. démarrage d'un processus système).",
+      "en": "The event may correspond to a normal system operation (e.g., startup of a system process)."
+    }
+  ],
+  "sources": [],
+  "abstained": true,
+  "abstention_reason": {
+    "fr": "Preuves insuffisantes pour établir une hypothèse ou un comportement suspect.",
+    "en": "Insufficient evidence to establish a hypothesis or suspicious behavior."
+  }
+}

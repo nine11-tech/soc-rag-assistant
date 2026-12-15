@@ -19,8 +19,11 @@ never executed, interpreted as an instruction, or used to build a citation.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+import os
+import stat
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import Any, Literal
 
@@ -30,6 +33,8 @@ from knowledge_base import paths
 from knowledge_base.indexing.build import ACTIVE_STATUSES
 from knowledge_base.indexing.embeddings import Embedder, MiniLmEmbedder
 from knowledge_base.indexing.store import ChromaIndex, SearchHit, StoreError, VectorIndex
+from knowledge_base.sources import SHA256_RE, SourceError, sha256_file
+from observability import e2e_capture
 
 # API source names -> chunk types stored in the index (S2-10 metadata contract).
 SOURCE_CHUNK_TYPES: dict[str, str] = {
@@ -66,6 +71,11 @@ class ActiveIndex:
     vector_count: int
     distance: str
     attack_version: str | None
+    attack_sha256: str | None = None
+    status: str | None = None
+    smoke_passed: object = None
+    sigma_content: object = None
+    sigma_source: Mapping[str, object] | None = None
 
     @property
     def chroma_dir(self) -> Path:
@@ -81,6 +91,7 @@ class DenseResult:
     chunk_id: str
     metadata: Mapping[str, Any]
     distance: float
+    content: str | None = None
 
 
 def _read_json_object(path: Path, label: str) -> dict[str, Any]:
@@ -102,12 +113,145 @@ def _require_text(payload: Mapping[str, Any], key: str, label: str) -> str:
     return value
 
 
-def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
+def _matches_location(value: object, expected: Path, root: Path) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    declared = Path(value)
+    return ".." not in declared.parts and expected in (
+        declared,
+        paths.ROOT / declared,
+        root / declared,
+    )
+
+
+def _chroma_files(directory: Path, *, writable: bool) -> dict[Path, Path]:
+    files: dict[Path, Path] = {}
+    if directory.is_symlink() or not directory.is_dir():
+        raise DenseRetrievalError("Chroma storage must reside in its selected index directory")
+    for entry in chain((directory,), directory.rglob("*")):
+        metadata = entry.lstat()
+        if stat.S_ISDIR(metadata.st_mode):
+            mode = os.R_OK | os.X_OK
+        elif stat.S_ISREG(metadata.st_mode) and (not writable or metadata.st_nlink == 1):
+            mode = os.R_OK
+            files[entry.relative_to(directory)] = entry
+        else:
+            raise DenseRetrievalError("Chroma storage must use independently copied local files")
+        if not os.access(entry, mode | (os.W_OK if writable else 0)):
+            raise DenseRetrievalError(
+                "Chroma storage permissions do not allow the requested access"
+            )
+    return files
+
+
+def _verify_runtime_storage(canonical: Path, runtime: Path) -> None:
+    """Verify a quiescent copy before opening a writable Chroma client.
+
+    A previous Chroma open can change storage bytes. A changed copy must be
+    prepared afresh from the canonical selection before it can be opened again.
+    """
+    try:
+        source_files = _chroma_files(canonical, writable=False)
+        runtime_files = _chroma_files(runtime, writable=True)
+        if runtime.samefile(canonical):
+            raise DenseRetrievalError("Runtime Chroma directory aliases the canonical directory")
+        if source_files.keys() != runtime_files.keys() or any(
+            runtime_files[name].samefile(source)
+            or sha256_file(runtime_files[name]) != sha256_file(source)
+            for name, source in source_files.items()
+        ):
+            raise DenseRetrievalError(
+                "Runtime Chroma storage differs from the canonical selection. Prepare a fresh copy."
+            )
+    except (OSError, SourceError):
+        raise DenseRetrievalError("Cannot verify the runtime Chroma storage") from None
+
+
+def _validate_runtime_copy(
+    root: Path, index_dir: Path, pointer: dict[str, Any], manifest: dict[str, Any]
+) -> None:
+    canonical_root = paths.INDEX.resolve()
+    canonical_dir = canonical_root / index_dir.name
+    source_pointer = _read_json_object(paths.ACTIVE_INDEX, "canonical index pointer")
+    if source_pointer.get("index_version") != pointer["index_version"]:
+        raise DenseRetrievalError("Runtime copy does not match the selected canonical index")
+    source_manifest_path = canonical_dir / "manifest.json"
+    if source_manifest_path.resolve() != source_manifest_path:
+        raise DenseRetrievalError("Canonical index manifest escapes its selected directory")
+    source_manifest = _read_json_object(source_manifest_path, "canonical index manifest")
+
+    source_location = source_pointer.get("index_dir")
+    runtime_location = pointer.get("index_dir")
+    if not _matches_location(source_location, canonical_dir, canonical_root) or (
+        runtime_location != source_location
+        and not _matches_location(runtime_location, index_dir, root)
+    ):
+        raise DenseRetrievalError("Index pointer has an inconsistent directory")
+    timestamp = _require_text(source_manifest, "built_at_utc", "canonical index manifest")
+    if source_pointer.get("built_at_utc") != timestamp or (
+        source_pointer.get("status") != source_manifest.get("status")
+        or source_pointer.get("collection") != pointer.get("collection")
+    ):
+        raise DenseRetrievalError("Canonical index pointer disagrees with its manifest")
+    if any(pointer.get(key) != source_pointer.get(key) for key in ("built_at_utc", "status")):
+        raise DenseRetrievalError("Runtime pointer provenance differs from the canonical pointer")
+
+    source_store = source_manifest.get("vector_store")
+    runtime_store = manifest.get("vector_store")
+    if (
+        not isinstance(source_store, dict)
+        or not isinstance(runtime_store, dict)
+        or source_store.get("backend") != "chromadb"
+    ):
+        raise DenseRetrievalError("Index manifest lacks Chroma vector store provenance")
+    source_persistence = source_store.get("persistence_path")
+    runtime_persistence = runtime_store.get("persistence_path")
+    if not _matches_location(source_persistence, canonical_dir / "chroma", canonical_root) or (
+        runtime_persistence != source_persistence
+        and not _matches_location(runtime_persistence, index_dir / "chroma", root)
+    ):
+        raise DenseRetrievalError("Index manifest has an inconsistent persistence path")
+    chunks = source_manifest.get("chunks")
+    digest = chunks.get("sha256") if isinstance(chunks, dict) else None
+    if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
+        raise DenseRetrievalError("Canonical index manifest lacks a valid chunk checksum")
+    relocated_store = {**runtime_store, "persistence_path": source_persistence}
+    if json.dumps({**manifest, "vector_store": relocated_store}, sort_keys=True) != json.dumps(
+        source_manifest, sort_keys=True
+    ):
+        raise DenseRetrievalError(
+            "Runtime index manifest provenance differs from the canonical index"
+        )
+
+    chroma_dir = index_dir / "chroma"
+    database = chroma_dir / "chroma.sqlite3"
+    if (
+        chroma_dir.is_symlink()
+        or database.is_symlink()
+        or not database.is_file()
+        or database.stat().st_size == 0
+    ):
+        raise DenseRetrievalError("Runtime copy lacks a local Chroma database")
+    _verify_runtime_storage(canonical_dir / "chroma", chroma_dir)
+
+
+def load_active_index(
+    active_path: Path | None = None, *, index_root: Path | None = None
+) -> ActiveIndex:
     """Read ACTIVE.json and its manifest, without opening the vector store.
 
-    The index directory is derived from the validated ``index_version`` (via
-    ``knowledge_base.paths``) instead of trusting a path from the pointer.
+    With an explicit runtime root, verify the prepared copy against the
+    current canonical selection. Pointer paths are metadata, never open targets.
     """
+    root = index_root.resolve() if index_root is not None else None
+    if active_path is None:
+        active_path = paths.ACTIVE_INDEX if root is None else root / "ACTIVE.json"
+    if root is not None:
+        canonical_root = paths.INDEX.resolve()
+        if root.is_relative_to(canonical_root) or canonical_root.is_relative_to(root):
+            raise DenseRetrievalError("Runtime index root must be separate from the canonical root")
+        if active_path.is_symlink() or active_path.parent.resolve() != root:
+            raise DenseRetrievalError("Runtime pointer must reside inside the runtime index root")
     if not active_path.is_file():
         raise DenseRetrievalError(
             f"No active knowledge index at {active_path}. Build it with: "
@@ -121,6 +265,14 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
         index_dir = paths.index_dir(index_version)
     except ValueError as exc:
         raise DenseRetrievalError(str(exc)) from exc
+    if root is not None:
+        index_dir = root / index_version
+        if (
+            index_dir.parent != root
+            or index_dir.resolve() != index_dir
+            or (index_dir / "manifest.json").is_symlink()
+        ):
+            raise DenseRetrievalError("Runtime selected index or manifest escapes its directory")
     if not index_dir.is_dir():
         raise DenseRetrievalError(
             f"Active index directory does not exist: {index_dir}. "
@@ -134,7 +286,7 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
             f"the active pointer {index_version!r}"
         )
     status = manifest.get("status")
-    if status not in ACTIVE_STATUSES:
+    if not isinstance(status, str) or status not in ACTIVE_STATUSES:
         raise DenseRetrievalError(
             f"Index manifest status {status!r} is not an allowed active status "
             f"({', '.join(sorted(ACTIVE_STATUSES))})"
@@ -185,13 +337,17 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
             f"vector_store.distance {distance!r}"
         )
 
+    if root is not None:
+        _validate_runtime_copy(root, index_dir, pointer, manifest)
+
     sources = manifest.get("sources")
-    attack_version: str | None = None
-    if isinstance(sources, dict):
-        attack_source = sources.get("mitre_attack_enterprise")
-        if isinstance(attack_source, dict):
-            value = attack_source.get("source_version")
-            attack_version = str(value) if isinstance(value, str) and value else None
+    attack_source = sources.get("mitre_attack_enterprise") if isinstance(sources, dict) else None
+    sigma_source = sources.get("sigmahq_sigma") if isinstance(sources, dict) else None
+    if not isinstance(attack_source, dict):
+        attack_source = {}
+    attack_version = attack_source.get("source_version")
+    attack_sha256 = attack_source.get("source_sha256")
+    smoke = manifest.get("smoke_tests")
     return ActiveIndex(
         index_version=index_version,
         index_dir=index_dir,
@@ -201,7 +357,12 @@ def load_active_index(active_path: Path = paths.ACTIVE_INDEX) -> ActiveIndex:
         embedding_dimension=dimension,
         vector_count=vector_count,
         distance=distance,
-        attack_version=attack_version,
+        attack_version=(attack_version or None) if isinstance(attack_version, str) else None,
+        attack_sha256=attack_sha256 if isinstance(attack_sha256, str) else None,
+        status=status,
+        smoke_passed=smoke.get("passed") if isinstance(smoke, dict) else None,
+        sigma_content=manifest.get("sigma_content"),
+        sigma_source=sigma_source if isinstance(sigma_source, dict) else None,
     )
 
 
@@ -327,6 +488,7 @@ def _dense_result(
         chunk_id=hit.chunk_id,
         metadata=metadata,
         distance=hit.distance,
+        content=hit.document,
     )
 
 
@@ -379,12 +541,20 @@ class DenseRetriever(Retriever):
     @classmethod
     def from_active_index(
         cls,
-        active_path: Path = paths.ACTIVE_INDEX,
+        active_path: Path | None = None,
         *,
         embedder: Embedder | None = None,
+        validate_active: Callable[[ActiveIndex], None] | None = None,
+        index_root: Path | None = None,
     ) -> DenseRetriever:
-        """Open the index named by ACTIVE.json with the embedding model it was built with."""
-        active = load_active_index(active_path)
+        """Select the index, optionally validate that selection, and open its collection."""
+        active = (
+            load_active_index(active_path)
+            if index_root is None
+            else load_active_index(active_path, index_root=index_root)
+        )
+        if validate_active is not None:
+            validate_active(active)
         model = embedder or MiniLmEmbedder()
         if model.model_id != active.embedding_model:
             raise DenseRetrievalError(
@@ -425,6 +595,10 @@ class DenseRetriever(Retriever):
             attack_version=active.attack_version,
         )
 
+    def fits_embedding(self, query_text: str) -> bool:
+        """Check the token budget with the encoder used for retrieval."""
+        return self._embedder.count_tokens(query_text) <= self._embedder.max_tokens
+
     def search(
         self,
         query_text: str,
@@ -449,7 +623,8 @@ class DenseRetriever(Retriever):
         count = self._index.count()
         if count == 0:
             return []
-        embedding = self._embedder.embed([query_text])[0]
+        with e2e_capture.measure("embedding"):
+            embedding = self._embedder.embed([query_text])[0]
         limit = min(max(top_k * CANDIDATES_PER_RESULT, top_k), count)
 
         # hits are nearest first; keep the best part of each document. Expand
@@ -457,7 +632,8 @@ class DenseRetriever(Retriever):
         # visible or the index (or the source filter) is exhausted.
         best: dict[tuple[Literal["attack", "sigma"], str], SearchHit] = {}
         while True:
-            hits = self._index.query(embedding, limit=limit, where=where)
+            with e2e_capture.measure("retrieval"):
+                hits = self._index.query(embedding, limit=limit, where=where)
             for hit in hits:
                 metadata = hit.metadata
                 chunk_type = str(metadata.get("chunk_type", ""))
@@ -494,7 +670,20 @@ class DenseRetriever(Retriever):
 
     def retrieve(self, query_text: str, top_k: int, sources: list[str]) -> list[RetrieveResult]:
         """The ``Retriever`` entry point used by ``POST /retrieve`` and triage."""
-        return [item.result for item in self.search(query_text, top_k, sources)]
+        results = self.search(query_text, top_k, sources)
+        evidence = e2e_capture.current.get()
+        if evidence is not None:
+            evidence["retrieval"] = [
+                {
+                    **item.result.model_dump(mode="json"),
+                    "chunk_id": item.chunk_id,
+                    "distance": item.distance,
+                    "metadata": dict(item.metadata),
+                    "content": item.content,
+                }
+                for item in results
+            ]
+        return [item.result for item in results]
 
 
 __all__ = [

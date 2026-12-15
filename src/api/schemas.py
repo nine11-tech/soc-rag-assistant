@@ -112,6 +112,20 @@ class PipelineVersion(BaseModel):
     corpus_version: str
 
 
+class RealPipelineVersion(BaseModel):
+    """Configured runtime and validated corpus for real API activation."""
+
+    analysis_mode: Literal["real"] = "real"
+    model_alias: str
+    prompt_version: str
+    corpus_version: str
+    index_version: str
+    index_status: Literal["active_full", "active_partial"]
+    retrieval_backend: Literal["fake", "dense"]
+    chat_mode: Literal["deterministic"] = "deterministic"
+    sigma_coverage: BilingualText | None = None
+
+
 class IncidentReport(BaseModel):
     """Structured incident report returned by POST /analyze (contract v0.2)."""
 

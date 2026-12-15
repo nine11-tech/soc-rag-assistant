@@ -1,0 +1,15 @@
+\Liminaire{Résumé et abstract}
+\textbf{Résumé.} Ce projet étudie l'assistance au triage d'alertes dans un centre opérationnel de sécurité. Le prototype extrait les observations d'une alerte JSON ou Sysmon, recherche des références dans un corpus local ATT\&CK et Sigma, puis vérifie si elles peuvent étayer une hypothèse. Lorsque les preuves sont suffisantes, un modèle Qwen préentraîné peut générer un rapport bilingue et structuré. En cas d'appui insuffisant, le système produit un rapport déterministe qui conserve les faits et signale les informations manquantes. L'analyste conserve la décision d'investigation.
+
+Le corpus d'évaluation comprend vingt cas synthétiques. L'inventaire du chemin normalisé en classe treize comme éligibles et sept comme bloqués. Une préexécution a rapporté treize abstentions. Les essais de génération isolée et les tests logiciels étudient d'autres propriétés du système. Les résultats disponibles permettent de documenter les chemins d'exécution et certaines limites, mais la qualité du triage reste à établir par une campagne annotée.
+
+\textbf{Mots-clés} : SOC, Sysmon, RAG, ATT\&CK, provenance, abstention.
+
+\medskip
+\begin{otherlanguage}{english}
+\textbf{Abstract.} This project studies assisted alert triage for a security operations center. The prototype extracts observations from JSON or Sysmon alerts, retrieves references from a local ATT\&CK and Sigma corpus, and checks whether the evidence supports a hypothesis. With sufficient support, a pretrained Qwen model can generate a structured bilingual report. With insufficient support, the system produces a deterministic report that preserves observed facts and identifies missing information. The analyst retains responsibility for investigative decisions.
+
+The evaluation set contains twenty synthetic cases. Thirteen are eligible for the current normalized input path and seven are blocked. A preliminary run reported thirteen abstentions. Isolated generation probes and software tests examine different system properties. Current evidence explains runtime behavior and identifies limitations. Triage quality still requires an annotated evaluation campaign.
+
+\textbf{Keywords}: SOC, Sysmon, RAG, ATT\&CK, provenance, abstention.
+\end{otherlanguage}

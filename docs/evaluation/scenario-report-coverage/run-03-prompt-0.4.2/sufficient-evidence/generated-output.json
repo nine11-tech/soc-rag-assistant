@@ -1,0 +1,114 @@
+{
+  "summary": {
+    "fr": "Un processus PowerShell a été lancé via une commande encodée depuis cmd.exe, sous l'identité de l'account CORP\\svc_backup.",
+    "en": "A PowerShell process was invoked via an encoded command from cmd.exe, under the identity of account CORP\\svc_backup."
+  },
+  "observed_facts": [
+    {
+      "field": "EventID",
+      "value": "1"
+    },
+    {
+      "field": "UtcTime",
+      "value": "2026-11-20 10:21:07.004"
+    },
+    {
+      "field": "Image",
+      "value": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "field": "CommandLine",
+      "value": "powershell.exe -NoProfile -NonInteractive -EncodedCommand SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkALgBEAG8AdwBuAGwAbwBhAGQAUwB0AHIAaQBuAGcAKAAnAGgAdAB0AHAAOgAvAC8AMQA5ADIALgAwAC4AMgAuADEANQAvAHAAYQB5AGwAbwBhAGQAJwApAA=="
+    },
+    {
+      "field": "ParentImage",
+      "value": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "field": "User",
+      "value": "CORP\\svc_backup"
+    }
+  ],
+  "hypotheses": [
+    {
+      "mitre_id": "T1059.001",
+      "mitre_name": "PowerShell",
+      "confidence": "medium",
+      "justification": {
+        "fr": "La commande est exécutée via PowerShell, ce qui correspond à une technique de déclenchement de code via PowerShell.",
+        "en": "The command is executed via PowerShell, which aligns with the use of PowerShell for code execution."
+      },
+      "evidence": [
+        "CommandLine"
+      ]
+    },
+    {
+      "mitre_id": "T1027",
+      "mitre_name": "Obfuscated Files or Information",
+      "confidence": "low",
+      "justification": {
+        "fr": "La commande est encodée, ce qui peut indiquer une tentative d'obfuscation du contenu.",
+        "en": "The command is encoded, which may indicate an attempt to obfuscate the content."
+      },
+      "evidence": [
+        "CommandLine"
+      ]
+    }
+  ],
+  "potential_impact": {
+    "fr": "L'exécution d'un script PowerShell encodé peut permettre l'exécution de code non autorisé, notamment pour l'obtention de données ou la persistance. L'impact dépend de l'analyse du contenu décodé.",
+    "en": "Execution of an encoded PowerShell script may allow unauthorized code execution, such as data exfiltration or persistence. Impact depends on analysis of the decoded content."
+  },
+  "recommendations": [
+    {
+      "action": {
+        "fr": "Décoder la commande PowerShell pour identifier son contenu et son objectif.",
+        "en": "Decode the PowerShell command to identify its content and purpose."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    },
+    {
+      "action": {
+        "fr": "Vérifier si l'account CORP\\svc_backup a des autorisations élevées ou des accès à des ressources sensibles.",
+        "en": "Verify if the CORP\\svc_backup account has elevated privileges or access to sensitive resources."
+      },
+      "priority": "medium",
+      "requires_analyst_approval": true
+    }
+  ],
+  "missing_evidence": [
+    {
+      "fr": "Le contenu décodé de la commande PowerShell n'est pas disponible.",
+      "en": "The decoded content of the PowerShell command is not available."
+    },
+    {
+      "fr": "Aucune preuve de l'exécution réussie du script ou de l'interaction avec des ressources sensibles.",
+      "en": "No evidence of successful script execution or interaction with sensitive resources."
+    },
+    {
+      "fr": "Aucune information sur l'origine ou la source de la commande encodée.",
+      "en": "No information about the origin or source of the encoded command."
+    }
+  ],
+  "benign_alternatives": [
+    {
+      "fr": "L'account CORP\\svc_backup peut exécuter des tâches de sauvegarde automatique via PowerShell, ce qui est une fonctionnalité normale.",
+      "en": "The CORP\\svc_backup account may perform automated backup tasks via PowerShell, which is a normal functionality."
+    }
+  ],
+  "sources": [
+    {
+      "type": "attack",
+      "id": "T1059.001",
+      "version": "20.0"
+    },
+    {
+      "type": "attack",
+      "id": "T1027",
+      "version": "20.0"
+    }
+  ],
+  "abstained": false,
+  "abstention_reason": null
+}

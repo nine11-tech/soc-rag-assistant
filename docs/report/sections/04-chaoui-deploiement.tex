@@ -1,0 +1,30 @@
+% Auteur : Abderrahmane CHAOUI. Inclus dans technical/02-systeme.tex.
+\section{Contrat HTTP et orchestration}\label{sec:chaoui-api}
+FastAPI expose \texttt{POST /analyze} pour transformer une alerte JSON en rapport d'incident structuré. Avant l'analyse, un intergiciel vérifie le type de contenu, la taille et la profondeur du corps, puis FastAPI applique le schéma \texttt{AnalyzeRequest}. La route remet la requête validée à l'adaptateur simulé ou au service réel initialisé au démarrage. \texttt{GET /health} confirme que l'API répond. En mode réel, \texttt{GET /version} fournit notamment l'alias du modèle et les versions du prompt, du corpus et de l'index \cite{chaoui-contract,chaoui-http}.
+
+Le service réel construit la requête documentaire à partir des champs exploitables de l'alerte. La recherche dense travaille sur l'index Chroma local, puis un filtre sélectionne les références admissibles. Si ce filtre impose l'abstention, le service construit un rapport déterministe sans appel au modèle. Lorsque la génération est requise, l'adaptateur local vérifie le budget de jetons avant la complétion et valide la sortie structurée. L'orchestrateur contrôle ensuite la provenance des affirmations et des références avant de restituer le rapport \cite{analysis-code,gate-code,provider-code,generation-code}.
+
+\begin{samepage}
+\section{Erreurs, délais et capacité}\label{sec:chaoui-delais}
+L'API renvoie une enveloppe JSON avec un code stable et un message en français et en anglais, sans réafficher le contenu de la requête. Un JSON invalide donne un statut~400, une requête trop volumineuse ou un contexte hors budget un statut~413, un type de contenu non pris en charge un statut~415 et une alerte hors schéma un statut~422. En réel, une capacité occupée ou une dépendance indisponible donne un statut~503 avec des codes distincts. L'expiration du délai renvoie un statut~504 \cite{chaoui-http,analysis-code}.
+\par\end{samepage}
+
+Le mode simulé borne l'attente avec \texttt{ANALYZE\_TIMEOUT\_SECONDS}, à 30~s par défaut. Dans la composition réelle, \texttt{REAL\_ANALYZE\_TIMEOUT\_SECONDS} fixe le délai d'analyse à 330~s et \texttt{LLM\_TIMEOUT\_SECONDS} alloue 300~s au fournisseur pour le comptage et la complétion. Le service réel admet une seule analyse à la fois. Si la recherche se poursuit après l'expiration du délai, elle garde le créneau jusqu'à sa fin. Si une complétion a pu être envoyée et que sa fin reste incertaine, le service peut refuser les analyses suivantes jusqu'à son redémarrage \cite{chaoui-http,compose,analysis-code,provider-code}.
+
+\section{Reproduction locale et portée des vérifications}\label{sec:chaoui-reproduction}
+\textbf{Mode simulé.} À la révision \texttt{c717c8a}, copier \texttt{.env.example} vers \texttt{.env}, puis exécuter \texttt{docker compose up -d --build --wait} depuis la racine. \texttt{compose.yaml} réutilise la même image pour l'API et Streamlit. Après les contrôles de santé, ouvrir l'interface sur \texttt{127.0.0.1:8501} et soumettre une alerte synthétique de \texttt{data/samples/}. Les moteurs simulés par défaut permettent de vérifier le parcours de l'alerte au rapport et le contrat HTTP sans index dense ni modèle génératif \cite{chaoui-docker}.
+
+La figure~\ref{fig:chaoui-ui-simulee} suit la même alerte de la file d'accueil au rapport d'incident.
+
+\begin{figure}[p]\centering
+\includegraphics[width=\linewidth,height=0.43\textheight,keepaspectratio]{figures/chaoui/ui-alerte.png}\par\medskip
+\includegraphics[width=\linewidth,height=0.43\textheight,keepaspectratio]{figures/chaoui/ui-rapport.png}
+\caption[Interface Streamlit en mode simulé]{Interface Streamlit en mode simulé à la révision \texttt{c717c8a}. La file d'alertes synthétiques apparaît en haut et le rapport d'incident correspondant en bas (noms d'hôte, comptes et chemins masqués à l'affichage avant capture).}
+\label{fig:chaoui-ui-simulee}
+\end{figure}
+
+\textbf{Mode réel.} Sur l'hôte Linux décrit dans le guide de déploiement, préparer le corpus et l'index actif, le cache MiniLM extrait et le fichier GGUF dont le guide fixe l'empreinte. Suivre la chaîne du guide, qui construit l'image applicative, récupère l'image llama.cpp épinglée par empreinte et lance le projet avec \texttt{scripts/real\_runtime.sh}. Le service \texttt{prepare} vérifie les artefacts montés en lecture seule et produit une copie d'index pour l'exécution \cite{chaoui-runbook}.
+
+La composition réelle fixe un contexte de 8\,192 tokens et un seul créneau d'inférence simultanée. Les poids sont montés en lecture seule et llama.cpp fonctionne en mode hors ligne. L'API et Streamlit communiquent sur le réseau interne et l'ingress publie leurs ports sur la boucle locale \cite{compose,abdelhak-model}. Pour reproduire l'analyse, vérifier la santé et les versions, puis consigner la révision du code, la configuration de la machine, les empreintes des artefacts, les paramètres de recherche et de génération et l'alerte soumise \cite{chaoui-runbook}.
+
+L'en-tête \texttt{Server-Timing} expose la durée du pipeline côté serveur sur une réponse aboutie. Le client mesure séparément la durée de l'échange HTTP. Le banc d'essai peut envoyer chaque cas admissible une fois à l'API sur la boucle locale et conserver la réponse brute. En mode réel, l'opérateur peut activer une capture privée par requête pour documenter la recherche, le filtre de preuve et les tentatives d'appel au fournisseur. Les contrôles de santé attestent que les services répondent au moment du contrôle. La latence représentative de bout en bout et la qualité finale restent à mesurer sur une campagne documentée \cite{chaoui-observation,chaoui-runbook}.
