@@ -1,6 +1,8 @@
 {
   "app_name": "SOC Assistant",
   "version_tag": "v0.1 · mock pipeline",
+  "version_tag_real": "v0.1 · local RAG + model",
+  "version_tag_offline": "v0.1 · API offline",
   "api_connected": "API connected",
   "api_offline": "API offline",
   "review_notice": "Recommendations require analyst review. No automatic actions.",
@@ -42,6 +44,7 @@
   "status_sigma": "Sigma",
   "value_mock": "mock",
   "value_not_loaded": "not loaded",
+  "value_not_evaluated": "not evaluated",
   "value_offline": "API offline",
   "role_analyst": "ANALYST",
   "role_assistant": "ASSISTANT",

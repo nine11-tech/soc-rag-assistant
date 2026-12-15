@@ -554,7 +554,7 @@ with st.container(
         with st.container(key="wordmark-name", width="content"):
             st.text(L["app_name"])
         with st.container(key="wordmark-tag", width="content"):
-            st.text(L["version_tag"])
+            st.text(helpers.runtime_tag(version_data, L))
     with st.container(key="api-ok" if online else "api-off", width="content"):
         st.text(L["api_connected"] if online else L["api_offline"])
 

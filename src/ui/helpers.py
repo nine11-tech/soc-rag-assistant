@@ -813,22 +813,35 @@ def status_line(version: dict[str, Any] | None, api_url: str, labels: dict[str, 
 
     Example: 'Pipeline: mock · ATT&CK corpus: not loaded · Sigma: not loaded · 127.0.0.1'.
 
-    `version` is the /version result (None when the API is offline). A model
-    named 'none-*' is the mock pipeline; a corpus named 'fake-*' is not loaded.
+    `version` is the /version result (None when the API is offline). The fake
+    pipeline reports `model`; the real runtime reports `model_alias` and
+    `analysis_mode`. A corpus named 'fake-*' is not loaded.
     """
     host = api_url.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0] or "-"
     if not version:
         return f"{labels['status_pipeline']}: {labels['value_offline']} · {host}"
-    model = str(version.get("model", ""))
+    real_mode = version.get("analysis_mode") == "real"
+    model = str(version.get("model_alias" if real_mode else "model", ""))
     corpus = str(version.get("corpus_version", ""))
-    pipeline = labels["value_mock"] if model.startswith("none") else model[:40]
+    pipeline = labels["value_mock"] if not real_mode and model.startswith("none") else model[:40]
     loaded = not corpus.startswith("fake")
     corpus_text = corpus[:40] if loaded else labels["value_not_loaded"]
-    sigma_text = labels["value_not_loaded"]  # no Sigma rule set is selected or verified yet
+    sigma_text = (
+        labels["value_not_evaluated"] if real_mode else labels["value_not_loaded"]
+    )  # indexed rules are context; the app does not evaluate them against alerts
     return (
         f"{labels['status_pipeline']}: {pipeline} · {labels['status_attack']}: {corpus_text} · "
         f"{labels['status_sigma']}: {sigma_text} · {host}"
     )
+
+
+def runtime_tag(version: dict[str, Any] | None, labels: dict[str, str]) -> str:
+    """Describe the active runtime in the header, rather than implying mock mode."""
+    if not version:
+        return labels["version_tag_offline"]
+    if version.get("analysis_mode") == "real":
+        return labels["version_tag_real"]
+    return labels["version_tag"]
 
 
 def history_entry(

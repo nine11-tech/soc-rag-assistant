@@ -724,6 +724,22 @@ def test_status_line_is_honest() -> None:
         == "Pipeline: simulé · Corpus ATT&CK: non chargé · Sigma: non chargé · 127.0.0.1"
     )
 
+    real = {
+        "analysis_mode": "real",
+        "model_alias": "qwen3-4b-instruct-2507-q4-k-m",
+        "corpus_version": "20.0",
+        "index_status": "active_full",
+        "retrieval_backend": "dense",
+    }
+    assert (
+        helpers.status_line(real, "http://127.0.0.1:8000", en)
+        == "Pipeline: qwen3-4b-instruct-2507-q4-k-m · ATT&CK corpus: 20.0 · "
+        "Sigma: not evaluated · 127.0.0.1"
+    )
+    assert helpers.runtime_tag(real, en) == en["version_tag_real"]
+    assert helpers.runtime_tag(version, en) == en["version_tag"]
+    assert helpers.runtime_tag(None, en) == en["version_tag_offline"]
+
 
 def test_history_entry_keeps_alert_data_out_of_the_button_label() -> None:
     report = _sample_report("sysmon_lsass_access.json")
