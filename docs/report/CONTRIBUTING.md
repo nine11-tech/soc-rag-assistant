@@ -11,7 +11,7 @@ La PR #171 d'Anass conserve la responsabilité de `docs/release/` et `docs/demo/
 
 ## Propriétaires des fichiers
 
-Noms repris du plan S2-S6 fourni par Khalid ; les documents de rôles du dépôt utilisent surtout des diminutifs. L'orthographe « Mohamed ABHRY » reste à confirmer (compte GitHub Mo7-X, à ne pas confondre avec un état civil). Aucun accord individuel de répartition n'est encore enregistré.
+Les sept noms de couverture ont été confirmés par Khalid le 15 décembre 2026. Ce tableau conserve la répartition de contribution ; le périmètre final de remise est dans `DELIVERY.md`.
 
 | Auteur proposé | Fichier exclusif | Contenu et preuve attendus | Relecture proposée |
 | --- | --- | --- | --- |
@@ -19,7 +19,7 @@ Noms repris du plan S2-S6 fourni par Khalid ; les documents de rôles du dépôt
 | Anass LAKOUTI | `sections/02-anass-connaissances.tex` | État de l'art primaire, ATT&CK/Sigma, provenance, licences, citations ; articulation #171 | Khalid + Abdelhak |
 | Abdelhak Ait Kadir | `sections/03-abdelhak-rag.tex` | Chunk/index/embeddings/ranking, modèle/prompts, paramètres, matériel et notebook RAG authentique | Khalid + Hamza |
 | Abderrahmane CHAOUI | `sections/04-chaoui-deploiement.tex` | API, orchestration, erreurs, délais, Docker et reproduction | Hamza + Mohamed |
-| Mohamed ABHRY (à confirmer) | `sections/05-mohamed-interface.tex` | UI FR/EN, captures, parcours et tutoriel vidéo | Abderrahmane + Khalid |
+| Mohamed ABHRY | `sections/05-mohamed-interface.tex` | UI FR/EN, captures, parcours et tutoriel vidéo | Abderrahmane + Khalid |
 | Hamza LAHBAL | `sections/06-hamza-evaluation.tex` | Protocole, dénominateurs, mesures réelles, latence, monitoring et drift | Abdelaziz + Abderrahmane |
 | Abdelaziz Ait Ben Ihya | `sections/07-abdelaziz-securite.tex` | Dataset/gold, annotations, Red Team, faux positifs et validité | Hamza + Anass |
 

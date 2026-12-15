@@ -1,4 +1,18 @@
-# Validation historique du squelette académique
+# Validation du rapport académique
+
+## Contrôle final du 15 décembre 2026
+
+L'assemblage final inclut les sept contributions : sections SecOps et corpus, chapitre Data/ML, déploiement, captures FR/EN, évaluation et sécurité. Khalid a confirmé les noms et autorisé la finalisation sans attendre de nouvelles confirmations. Aucun code applicatif ou contrat n'est modifié.
+
+La compilation `./docs/report/build.sh` donne **24 pages physiques sur 30**, au format A4 : couverture, cinq pages liminaires et dix-huit pages de corps/bibliographie. Aucun débordement ni référence ou citation non résolue n'est signalé. `sh -n docs/report/build.sh` et `git diff --check` passent.
+
+Le PDF a été rendu avec Poppler et les 24 pages inspectées : couverture, sommaire, figures, tableaux, références et dégagement des pieds de page. Les deux pages de sécurité ont été contrôlées après conservation du paragraphe d'injection sur une même page. Les captures sont identifiées comme simulées. Vérification pypdf : 135 liens internes, 60 liens externes et 129 destinations nommées ; aucune destination interne manquante. Aucune disponibilité HTTP permanente des sources externes n'est garantie.
+
+Relecture éditoriale : suppression de la liste de tickets dans le récit Data/ML et de la discussion administrative sur un notebook futur. L'introduction est intitulée « Introduction et fondements », car elle présente les bases techniques plutôt qu'une comparaison exhaustive du marché. Aucun entraînement, résultat de campagne annotée, taux d'hallucination final ou équivalence FR/EN mesurée n'est inventé.
+
+La décision de remise concerne le document, pas le gel applicatif ni une autorisation de campagne. Le PDF et son empreinte sont exportés localement ; l'impression et le dépôt Classroom restent à effectuer par Khalid. Les résultats CI de la révision précédente ne sont pas présentés comme un test de la dernière révision.
+
+## Historique conservé
 
 Contrôles réalisés le 14 décembre 2026 sur le commit du rapport `273cf4e6505e4b06f6d882250e273afc76f60222`, construit depuis la base applicative `c717c8a2d90989ddd4faf1fdc36d637b8615c022`. Ce sont des résultats historiques du squelette, pas une validation de la branche partagée après les contributions des auteurs.
 

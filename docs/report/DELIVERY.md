@@ -1,36 +1,21 @@
-# Livraison : contrôles avant impression et Classroom
+# Livraison du rapport — 15 décembre 2026
 
-État initial : brouillon compilable, pas un rapport final. Une case vide reste une dépendance ouverte. Coordinateur proposé : Khalid ; aucune acceptation individuelle présumée.
+Khalid autorise la finalisation éditoriale et la remise immédiate sans attendre de nouvelles confirmations de l'équipe. Cette décision ne vaut ni validation d'une campagne réelle ni approbation des métriques non mesurées.
 
-## Rapport imprimé et PDF
+## Périmètre confirmé
 
-- [x] Encadrant confirmé : Aimad Qazdar.
-- [ ] Orthographe complète de Mohamed et sept noms confirmés.
-- [ ] Sept contributions relues ; état de l'art et bibliographie primaire complétés.
-- [ ] Chaque mesure reliée à un commit, un corpus et des artefacts ; faits/hypothèses/preuves absentes séparés.
-- [ ] Évaluation, citations, sécurité et démo décrites avec leur statut réel ; aucun taux final inventé.
-- [ ] Licences et droit de diffusion du modèle LaTeX, logos, corpus et captures confirmés.
-- [ ] Dernière compilation sans erreurs, références non résolues ni débordements ; chaque page rendue et vue, liens/citations vérifiés.
-- [ ] Maximum 30 pages physiques ; cible 28. PDF final nommé, empreinte SHA-256 et commit de source consignés.
-- [ ] Avis croisé Anass + QA/Integration reçu ; autorisation de fusion/publication finale consignée.
-- [ ] Nombre d'exemplaires/reliure confirmé ; exemplaire imprimé contrôlé avant remise mardi 15 décembre 2026 à partir de 10h Casablanca.
+- Les sept noms et l'encadrant sont confirmés par Khalid.
+- Aucun entraînement ni fine-tuning n'a été réalisé : aucun notebook d'entraînement n'existe et aucun notebook artificiel ne sera ajouté.
+- La vidéo est hors du périmètre de la remise immédiate, sur instruction de Khalid. Cette instruction ne constitue pas une confirmation de dispense par l'enseignant.
+- Les résultats restent bornés aux artefacts cités : 20 cas planifiés, 13 éligibles, 7 bloqués ; aucun taux final de qualité revendiqué.
+- Les captures simulées sont explicitement identifiées. Elles ne constituent pas une validation du modèle réel.
 
-## Paquet Classroom (consigne du professeur)
+## Livrables et limites
 
-| Livrable | Source / responsable proposé | À vérifier avant dépôt |
-| --- | --- | --- |
-| Rapport PDF final | Khalid, `docs/report/` | 30 pages max, noms, références, version, lisibilité |
-| Dataset | Abdelaziz + Anass, `data/benchmark/`, manifestes corpus | Public/synthétique seulement ; provenance, licences, références, séparations contexte/observations ; aucun poids ou index ajouté sans nécessité |
-| Notebook | Abdelhak avec Khalid | Aucun entraînement réalisé : notebook RAG authentique à créer et nommer correctement ; faire clarifier la demande du professeur, ne pas le présenter comme entraînement |
-| Code de déploiement | Abderrahmane, Docker/Compose et runbooks existants | Révision/tag approuvé, versions, commandes reproductibles ; pas de `.env`, secrets ou données privées |
-| Tutoriel vidéo | Mohamed | Démonstration de l'application et lancement ; mode réel/simulé indiqué ; son, texte, lien et accès testés ; repli annoncé |
+Le PDF est construit avec `./docs/report/build.sh`. Le bilan du contrôle final figure dans `VALIDATION.md`. Les sources LaTeX, figures et bibliographie restent dans cette branche partagée. Le PDF généré n'est pas ajouté à Git.
 
-- [ ] Inventaire commun avec noms de fichiers, commit, versions, licences et SHA-256.
-- [ ] Archive testée après extraction dans un répertoire neuf ; chemins et liens accessibles.
-- [ ] Le notebook livré correspond aux étapes réellement exécutées ; erreurs et résultats visibles, aucun résultat artificiel.
-- [ ] Vidéo exportée et relue ; aucune capture privée ni secret.
-- [ ] Khalid approuve le paquet et donne l'instruction de dépôt Classroom. Aucune heure limite de dépôt numérique n'a été fournie.
+Pour Classroom, joindre le rapport, les données synthétiques et le code de déploiement correspondant à la révision déclarée. Ne pas ajouter de `.env`, de poids, d'index ou d'archives privées. Conserver les notices du corpus ; les sources Sigma brutes ne sont pas redistribuées avec le rapport.
 
-## Points bloquants actuels
+Le modèle LaTeX fourni reste attribué à Euler Med. L'absence de licence explicite dans le ZIP d'origine est consignée dans `template-provenance.json` ; aucun droit de redistribution supplémentaire n'est revendiqué.
 
-Contributions et validations des auteurs ; références primaires ; notebook RAG encore à produire et équivalence pédagogique à clarifier ; PDF/captures/vidéo finaux ; licences des éléments graphiques ; résultats finaux ou déclaration explicite de leur absence ; validation impression. Les acceptations live de #64/#65 et le gel #42 sont des pistes séparées : cette tâche rapport n'autorise aucune inférence ou campagne.
+L'impression, la reliure et le dépôt Classroom sont à effectuer par Khalid. Aucun dépôt, aucune impression, aucune campagne et aucune inférence ne sont exécutés par cette finalisation documentaire. Les anciens plans et messages de coordination sont historiques, pas une nouvelle liste de blocages.

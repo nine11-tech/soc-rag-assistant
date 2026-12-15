@@ -18,11 +18,10 @@ la génération, les vérifications d'appui et les éléments nécessaires pour
 reproduire un essai. L'indexation, les sources et l'intégration API sont des
 composants construits et revus avec les autres membres de l'équipe.
 
-Concrètement, S4-01 relie l'application au modèle local ; S4-14 vise à réduire
-les affirmations non appuyées ; S5-08 améliore la recherche et les consignes ;
-S6-09 prépare les réglages et les limites d'utilisation. Ces travaux ne doivent
-pas être confondus avec une validation finale de la qualité : les campagnes et
-les accords de revue ont leurs propres conditions.
+Ces travaux relient l'application au modèle local, encadrent les affirmations
+produites et définissent les réglages d'exécution. Leur validation logicielle
+ne suffit pas à établir la qualité du triage : celle-ci demande une campagne
+de rapports annotés indépendamment.
 
 \section{Chercher avant de générer}
 \textbf{Préparer les connaissances.} Les documents sont découpés en petits
@@ -163,8 +162,8 @@ est encore une proposition de modification : elle ne vaut pas gel ni
 autorisation de campagne. Les résultats du benchmark ne doivent pas être
 remplacés par les résultats d'un test de ressources isolé.
 
-\textbf{État du livrable notebook.} L'équipe utilise des modèles préentraînés
-et n'a réalisé ni entraînement ni fine-tuning. Aucun notebook d'entraînement
-authentique n'est livré dans la révision examinée. Un notebook de préparation
-RAG ou d'évaluation, s'il est ajouté, doit être nommé et exécuté comme tel.
-Il ne remplace pas une consigne d'entraînement sans accord de l'encadrant.
+\textbf{Absence d'entraînement.} L'équipe utilise des modèles préentraînés et
+n'a réalisé ni entraînement ni fine-tuning. Il n'existe donc pas de notebook
+d'entraînement pour ce projet. Le travail porte sur l'indexation du corpus,
+la recherche documentaire, l'inférence et les contrôles du rapport, sans
+modification des poids des modèles.

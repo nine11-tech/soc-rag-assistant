@@ -17,8 +17,8 @@ Lecture du 14 décembre 2026. Base source : `c717c8a2d90989ddd4faf1fdc36d637b861
 | Répétitions UI | `docs/demo/runbook.md` à c717c8a | Mode simulé ; les temps et verdicts ne prouvent pas la qualité réelle |
 | Release/jury existants | PR #171, draft ouverte, head `1001d02953a362956fb0b20ec0f610caaa16b192` (vérifié sur GitHub le 14 décembre 2026) | Pin actualisé ; le contenu de cette nouvelle révision demande une relecture distincte, sans modification ici |
 | Encadrant : Aimad Qazdar | Confirmation directe de Khalid dans ce chat le 14 décembre 2026 | Confirmé par le coordinateur ; ne pas inventer titre académique |
-| Aucun modèle entraîné ; pas de notebook d'entraînement | Confirmation directe de Khalid ; aucun `.ipynb` dans c717c8a | Confirmé ; notebook RAG proposé, pas encore livré ; consigne pédagogique à clarifier |
-| Sept noms | Plan S2-S6 fourni, bloc roadmap-data ; `docs/cadrage/parties-prenantes-et-roles.md` utilise des diminutifs | Répartition proposée ; Mohamed ABHRY reste à confirmer |
+| Aucun modèle entraîné ; pas de notebook d'entraînement | Confirmation directe de Khalid, renouvelée le 15 décembre 2026 ; aucun `.ipynb` dans c717c8a | Indexation et inférence seulement ; aucun notebook d'entraînement à fabriquer |
+| Sept noms | Confirmation directe de Khalid le 15 décembre 2026 | Tous les noms de couverture confirmés |
 | Modèle et logos | `template-provenance.json`, `README.txt` d'origine | Empreintes originales conservées, attribution Euler Med ; licence explicite absente du ZIP, droits à vérifier |
 
 ## Règles de fermeture

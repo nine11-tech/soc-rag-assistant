@@ -1,13 +1,13 @@
 # Rapport académique SOC RAG Assistant
 
-**Version pour relecture.** Base : `dev` c717c8a, 14 décembre 2026. Filière SITCN, ENSA Agadir ; encadrant Aimad Qazdar confirmé par Khalid. Aucun modèle entraîné par l'équipe (confirmation de Khalid) : chaîne RAG sur modèles préentraînés.
+**Version finalisée pour remise, 15 décembre 2026.** Description applicative fondée sur `c717c8a`. Filière SITCN, ENSA Agadir ; noms et encadrant Aimad Qazdar confirmés par Khalid. Aucun modèle entraîné par l'équipe : chaîne RAG sur modèles préentraînés. La finalisation éditoriale ne transforme pas les résultats provisoires en métriques validées.
 
 - [Répartition et procédure anti-conflits](CONTRIBUTING.md)
 - [Plan, budget et échéances](PLAN.md)
 - [Registre des preuves](EVIDENCE.md)
 - [Checklist impression / Classroom](DELIVERY.md)
 - [Message prêt à partager, non envoyé](COORDINATION-MESSAGE.md)
-- [Contrôles du brouillon](VALIDATION.md)
+- [Contrôles de compilation et de rendu](VALIDATION.md)
 
 ## Compilation
 
@@ -31,4 +31,4 @@ Le document assemblé par `main.tex` utilise les chapitres de `technical/`, les 
 
 `ensa-a.sty`, `images/` et `README.txt` proviennent du ZIP fourni ; style **adapté de ensa-a d'Euler Med**. Le README d'origine est conservé. Les empreintes originales et l'absence de licence explicite dans le ZIP sont consignées dans [template-provenance.json](template-provenance.json). Les logos PDF sont des sources, pas des rapports générés. Garde et palette conservées ; structure modularisée, numérotation de sections et espacement adaptés sobrement sans réduire la police de 11pt ni les marges de 2 cm.
 
-La [PR #171 d'Anass](https://github.com/nine11-tech/soc-rag-assistant/pull/171) gère les supports release et jury. Cette branche ne les modifie pas. Le PDF final sera publié une seule fois après validation ; aucun PDF généré n'est commité par les auteurs.
+La [PR #171 d'Anass](https://github.com/nine11-tech/soc-rag-assistant/pull/171) gère les supports release et jury. Cette branche ne les modifie pas. Aucun PDF généré n'est commité par les auteurs. Le périmètre de remise confirmé par Khalid est consigné dans `DELIVERY.md`.

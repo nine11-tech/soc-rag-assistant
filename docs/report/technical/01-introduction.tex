@@ -1,10 +1,10 @@
-\chapter{Introduction et état de l'art}\label{ch:intro}
+\chapter{Introduction et fondements}\label{ch:intro}
 \section{Problématique}
 Un analyste SOC de niveau~1 doit décider quelles alertes méritent une enquête. Un nom de processus, une ligne de commande ou un accès à un service donnent des indices dont la portée dépend du contexte. L'interface doit préserver cette ambiguïté pour éviter qu'une hypothèse de travail soit lue comme un incident confirmé.
 
 \textbf{Question de recherche.} Comment combiner recherche documentaire et génération locale pour produire un rapport de triage dont les faits, les sources et les limites sont vérifiables par un analyste ?
 
-Le prototype traite des alertes individuelles dans cinq familles de scénarios, dont PowerShell, accès à LSASS, tâches planifiées, services distants et altération des défenses \cite{khalid-cadrage}. La décision d'investigation et les actions sur les systèmes appartiennent à l'analyste. Le projet contribue une chaîne intégrée de triage, une politique explicite d'abstention et des artefacts de test qui permettent d'examiner le comportement aux différentes étapes.
+Le prototype traite des alertes individuelles dans cinq familles de scénarios : PowerShell, accès à LSASS, tâches planifiées, services distants et altération des défenses \cite{khalid-cadrage}. La décision d'investigation et les actions sur les systèmes appartiennent à l'analyste. Le projet propose une chaîne intégrée de triage, une politique explicite d'abstention et des tests permettant d'examiner le comportement à chaque étape.
 
 \section{Fondements et choix de conception}
 La recherche lexicale privilégie les correspondances explicites, utiles pour des identifiants et noms d'outils. La recherche dense encode requêtes et documents dans un espace commun pour comparer leur proximité sémantique. MiniLM fournit ici un encodeur de phrases préentraîné de 384 dimensions \cite{minilm-paper,minilm-card}. Une similarité élevée renseigne sur la proximité des textes. Sa valeur ne représente pas une probabilité d'attaque.
