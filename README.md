@@ -19,6 +19,8 @@ The real analysis path is implemented, but its final report path has not passed 
 
 The release checklist also records the final five-scenario run, frozen benchmark metrics, citation audit, independent fresh-clone acceptance, and security sign-off as incomplete. The 20-case evaluation set currently has 13 eligible cases and 7 blocked cases. No final quality or hallucination rate is claimed. Use demo mode for a reproducible dashboard walkthrough; do not describe real-mode report quality as validated. See the [release checklist](docs/release/checklist.md) and [evaluation evidence](reports/quality-dashboard.md).
 
+**Scope of this release candidate:** the deterministic demo path only. The real-mode stack is available for technical inspection, but it is not accepted as a working analyst-report demonstration until the citation-validation failure is resolved and the real-mode acceptance gates pass.
+
 ## How the system works
 
 The diagram shows the real local analysis path. Demo mode uses deterministic sample logic in place of retrieval and model generation.
@@ -61,6 +63,7 @@ For an academic review, this reading path gives the design, implementation, evid
 | Run the local model and RAG | [Real deployment runbook](docs/runbooks/real-deployment.md) and [model/provider details](docs/generation/provider.md) |
 | Data provenance and indexing | [Source manifest](data/manifest.yml), [data setup](data/README.md), and [knowledge-base implementation](src/knowledge_base/README.md) |
 | Evaluation and security | [Evaluation protocol](docs/evaluation/protocole-evaluation.md), [LLM prompt evaluation](docs/evaluation/s4-02-prompt-evaluation.md), [quality dashboard](reports/quality-dashboard.md), [Red Team report](docs/reports/red-team-evaluation.md), and [release checklist](docs/release/checklist.md) |
+| Contribution and test rules | [Contributor guide](CONTRIBUTING.md) and [pull request template](.github/pull_request_template.md) |
 
 The report is a fixed submission snapshot and records the application revision it describes. The repository can continue to evolve independently; use the source revision and evidence cited by each report section when comparing report statements with current code. The rendered PDF is generated locally and is not stored in Git.
 
@@ -140,6 +143,7 @@ The equivalent containerized check sequence and GitHub Actions jobs are document
 | data/ | Synthetic sample alerts, manifests, and indexing configuration |
 | docs/ | Architecture, API, evaluation, deployment, and academic report sources |
 | reports/ | Evaluation and reproduction evidence |
+| CONTRIBUTING.md | UI safety, runtime boundaries, test requirements, and issue/PR rules |
 | tests/ | Unit, API, security, contract, integration, and deployment checks |
 
 ## Safety and limitations

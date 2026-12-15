@@ -75,4 +75,3 @@ retrieval arms above are not the paired before/after evaluation required by
 frozen manifest from #42, identical cases and scoring rules, record
 failed/abstained cases, and obtain independent relevance and claim annotations
 before reporting a quality improvement.
-

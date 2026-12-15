@@ -27,6 +27,7 @@ INFRA_README = ROOT / "infra" / "README.md"
 DOCS_WITH_COMMANDS = [
     INFRA_README,
     ROOT / "README.md",
+    ROOT / "CONTRIBUTING.md",
     ROOT / "tests" / "README.md",
 ]
 
@@ -213,7 +214,20 @@ def test_compose_workflow_has_an_analyze_smoke_step() -> None:
     assert sample and (ROOT / sample.group(1)).is_file()
 
 
+def test_compose_health_runs_on_prs_to_dev_and_main() -> None:
+    on = triggers(load(COMPOSE_WORKFLOW))
+    assert set(on["pull_request"]["branches"]) == {"dev", "main"}
+    assert on["push"]["branches"] == ["dev"]
+
+
 def test_pr_template_lists_the_process() -> None:
     text = PR_TEMPLATE.read_text(encoding="utf-8")
-    for expected in ("`dev`", "`main`", "quality", "secret-scan", "compose-health"):
+    for expected in (
+        "`dev`",
+        "`main`",
+        "CONTRIBUTING.md",
+        "quality",
+        "secret-scan",
+        "compose-health",
+    ):
         assert expected in text
