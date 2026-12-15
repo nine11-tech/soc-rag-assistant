@@ -1,0 +1,12 @@
+flowchart LR
+    S["Consignes<br/>système"] --> Q
+    J["Journaux<br/>Documents"] --> Q["Fournisseur<br/>+ Qwen"]
+    Q --> V["Contrôles<br/>Python"]
+    V --> R["Rapport<br/>FR / EN"]
+    R --> A["Analyste"]
+    classDef trusted fill:#eaf4f8,stroke:#1c90ac,color:#0b3255;
+    classDef untrusted fill:#fff2e7,stroke:#a3462a,color:#66321d;
+    classDef model fill:#f0ecf8,stroke:#50468c,color:#322b57;
+    class S,V,R,A trusted;
+    class J untrusted;
+    class Q model;

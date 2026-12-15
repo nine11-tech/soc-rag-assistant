@@ -1,0 +1,16 @@
+% Owner: Anass Lakouti. Included inside the RAG chapter.
+\paragraph{Provenance du corpus.}
+Le manifeste ATT\&CK fixe le lot Enterprise STIX~2.1 à la version 20.0, avec
+une empreinte SHA-256 du fichier source. L'ingestion active conserve les
+techniques et sous-techniques en écartant les entrées révoquées ou dépréciées.
+Le lot Sigma comprend cinq règles Windows, une par scénario, au commit
+\texttt{f083329}. Le manifeste Sigma fixe le chemin et l'empreinte de
+chaque règle, ainsi que sa source de journaux et ses champs attendus
+\cite{anass-corpus,anass-sigma-pin}.
+
+Les manifestes consignent également les conditions d'utilisation ATT\&CK et
+la licence DRL~1.1 du dépôt Sigma. Les notices et licences propres aux règles
+restent à vérifier avant redistribution. Les fichiers bruts sont récupérés
+séparément. Le gel de la campagne d'évaluation exige de rattacher l'index
+effectivement utilisé à ces sources et à la configuration d'exécution
+\cite{anass-corpus,hamza-freeze}.

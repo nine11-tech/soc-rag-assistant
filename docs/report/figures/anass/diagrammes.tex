@@ -1,0 +1,159 @@
+% Schémas éditoriaux ; chaque figure est appelée dans son chapitre.
+
+\tikzset{
+  atlasbox/.style={draw=Egreen,fill=Egreen!6,rounded corners=3pt,
+    line width=.65pt,align=center,inner sep=5pt,font=\small,
+    minimum height=1.45cm},
+  atlasaccent/.style={atlasbox,draw=Ebrown,fill=Ebrown!12},
+  atlaswarn/.style={atlasbox,draw=tiré,fill=tiré!7},
+  atlasarrow/.style={-{Latex[length=2.2mm]},line width=.9pt,draw=Ebrown},
+  atlasdash/.style={atlasarrow,dashed},
+  atlasnote/.style={font=\footnotesize,align=center,text=Egreen}
+}
+
+\newcommand{\DiagramArchitecture}{%
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+  \node[atlasbox,text width=3.45cm] (a) at (0,0)
+    {\textbf{1. Alerte}\par Sysmon / JSON\par faits observés};
+  \node[atlasbox,text width=3.45cm] (b) at (5.05,0)
+    {\textbf{2. API}\par validation et normalisation};
+  \node[atlasbox,text width=3.45cm] (c) at (10.1,0)
+    {\textbf{3. RAG}\par requête + Chroma\par ATT\&CK / Sigma};
+  \node[atlasaccent,text width=3.45cm] (d) at (10.1,-3.05)
+    {\textbf{4. Filtre de preuves}\par score, champs et source};
+  \node[atlasbox,text width=3.45cm] (e) at (5.05,-3.05)
+    {\textbf{5. Génération}\par Qwen local si appui suffisant};
+  \node[atlasbox,text width=3.45cm] (f) at (0,-3.05)
+    {\textbf{6. Rapport + UI}\par faits et hypothèses\par sources, revue analyste};
+  \draw[atlasarrow] (a.east) -- (b.west);
+  \draw[atlasarrow] (b.east) -- (c.west);
+  \draw[atlasarrow] (c.south) -- (d.north);
+  \draw[atlasarrow] (d.west) -- (e.east);
+  \draw[atlasarrow] (e.west) -- (f.east);
+  \node[atlasnote] at (5.05,-4.45)
+    {En cas de preuves insuffisantes : rapport d'abstention déterministe, sans appel au LLM.};
+\end{tikzpicture}
+\caption{Architecture fonctionnelle du mode réel. Le suivi conversationnel de
+l'interface résume le rapport de façon déterministe ; il ne relance pas le LLM.}
+\label{fig:atlas-architecture}
+\end{figure}
+}
+
+\newcommand{\DiagramProvenance}{%
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+  \node[atlasbox,text width=4.05cm] (attack) at (0,0)
+    {\textbf{MITRE ATT\&CK}\par Enterprise v20.0\par STIX et manifeste épinglé};
+  \node[atlasbox,text width=4.05cm] (sigma) at (9.0,0)
+    {\textbf{Sigma}\par cinq règles sélectionnées\par révision épinglée};
+  \node[atlasbox,text width=4.05cm] (norma) at (0,-2.45)
+    {Normalisation\par ID, version, métadonnées};
+  \node[atlasbox,text width=4.05cm] (norms) at (9.0,-2.45)
+    {Normalisation\par règle, provenance, limites};
+  \node[atlasaccent,text width=5.2cm] (index) at (4.5,-5.0)
+    {\textbf{Chunks + embeddings}\par index Chroma versionné\par 2\,035 vecteurs};
+  \draw[atlasarrow] (attack.south) -- (norma.north);
+  \draw[atlasarrow] (sigma.south) -- (norms.north);
+  \draw[atlasarrow] (norma.south) -- (index.north west);
+  \draw[atlasarrow] (norms.south) -- (index.north east);
+  \node[atlasnote,text width=13.8cm] at (4.5,-6.55)
+    {La récupération d'une règle Sigma fournit du contexte ; elle ne signifie ni évaluation ni détection de cette règle.};
+\end{tikzpicture}
+\caption[Préparation du corpus local]{Préparation et traçabilité du corpus local. Les 2\,035 vecteurs
+décrivent l'index de référence documenté, pas une mesure de qualité.}
+\label{fig:atlas-provenance}
+\end{figure}
+}
+
+\newcommand{\DiagramGate}{%
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+  \node[atlasbox,text width=4.3cm] (hits) at (0,0)
+    {Résultats de recherche\par scores + métadonnées};
+  \node[atlasaccent,text width=4.3cm] (gate) at (0,-2.5)
+    {Seuil actuel 0,50\par + champs observés\par + source pertinente};
+  \node[atlaswarn,text width=4.3cm] (no) at (-4.55,-5.25)
+    {\textbf{Appui insuffisant}\par aucune référence citée\par abstention sans LLM};
+  \node[atlasbox,text width=4.3cm] (yes) at (4.55,-5.25)
+    {\textbf{Appui suffisant}\par génération locale\par puis validation des citations};
+  \node[atlasnote] at (-3.6,-3.65) {Non};
+  \node[atlasnote] at (3.6,-3.65) {Oui};
+  \draw[atlasarrow] (hits.south) -- (gate.north);
+  \draw[atlasarrow] (gate.south west) -- (no.north east);
+  \draw[atlasarrow] (gate.south east) -- (yes.north west);
+  \node[atlasnote,text width=13.5cm] at (0,-7.05)
+    {Le seuil peut écarter un comportement pertinent ; sa calibration exige un jeu positif/négatif revu.};
+\end{tikzpicture}
+\caption{Les deux sorties possibles du filtre de preuves. Une abstention
+préserve les faits observés, mais ne constitue pas à elle seule une réponse correcte.}
+\label{fig:atlas-gate}
+\end{figure}
+}
+
+\newcommand{\DiagramWorkflow}{%
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+  \node[atlasbox,text width=3.55cm] (queue) at (0,0)
+    {File d'alertes\par chargement ou sélection};
+  \node[atlasbox,text width=3.55cm] (report) at (5.05,0)
+    {Rapport bilingue\par faits, hypothèses\par limites et sources};
+  \node[atlasaccent,text width=3.55cm] (analyst) at (10.1,0)
+    {Analyste\par contrôle des sources et décision};
+  \draw[atlasarrow] (queue.east) -- (report.west);
+  \draw[atlasarrow] (report.east) -- (analyst.west);
+  \node[atlasnote,text width=14cm] at (5.05,-1.85)
+    {Le chat explique le rapport existant ; les recommandations demandent une approbation humaine.};
+\end{tikzpicture}
+\caption{Parcours de revue humaine. Les recommandations restent soumises à l'analyste ; le suivi conversationnel explique le rapport existant.}
+\label{fig:analyst-workflow}
+\end{figure}
+}
+
+\newcommand{\DiagramDeployment}{%
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+  \node[atlasbox,text width=3.45cm] (browser) at (0,0)
+    {Navigateur analyste\par machine locale};
+  \node[atlasaccent,text width=3.45cm] (ingress) at (5.05,0)
+    {Ingress\par ports loopback\par 8000 / 8501};
+  \node[atlasbox,text width=3.45cm] (ui) at (10.1,0)
+    {Streamlit\par interface FR / EN};
+  \node[atlasbox,text width=3.45cm] (index) at (0,-3.0)
+    {Index Chroma\par corpus local versionné};
+  \node[atlasaccent,text width=3.45cm] (api) at (5.05,-3.0)
+    {FastAPI\par orchestration};
+  \node[atlasbox,text width=3.45cm] (llm) at (10.1,-3.0)
+    {llama.cpp\par Qwen local\par un slot d'inférence};
+  \draw[atlasarrow] (browser.east) -- (ingress.west);
+  \draw[atlasarrow] (ingress.east) -- (ui.west);
+  \draw[atlasarrow] (ui.south) -- (api.north east);
+  \draw[atlasarrow] (api.west) -- (index.east);
+  \draw[atlasarrow] (api.east) -- (llm.west);
+  \node[atlasnote,text width=13.8cm] at (5.05,-4.55)
+    {Démarrage sain : services disponibles, qualité des rapports non mesurée.};
+\end{tikzpicture}
+\caption{Services du déploiement réel documenté. Les flèches représentent les
+requêtes ; les volumes locaux de modèle, corpus et index restent dans l'hôte Docker.}
+\label{fig:atlas-deployment}
+\end{figure}
+}
+
+\newcommand{\DiagramCoverage}{%
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}
+  \node[atlasbox,text width=3.75cm] (planned) at (0,0)
+    {\textbf{20} cas synthétiques\\ planifiés};
+  \node[atlasaccent,text width=3.75cm] (eligible) at (5.05,0)
+    {\textbf{13} éligibles\\ transmission actuelle};
+  \node[atlaswarn,text width=3.75cm] (blocked) at (10.1,0)
+    {\textbf{7} bloqués\\ multi-événement ou perte de champs};
+  \draw[atlasarrow] (planned.east) -- (eligible.west);
+  \draw[atlasdash] (planned.north) -- ++(0,.65) -| (blocked.north);
+  \node[atlasnote,text width=13.8cm] at (5.05,-1.8)
+    {Run exploratoire : 13 abstentions ; qualité finale non mesurée.};
+\end{tikzpicture}
+\caption{Population de l'évaluation préparatoire. Les nombres 13/7 décrivent la couverture d'entrée, sans mesurer la précision ou la sûreté du modèle.}
+\label{fig:evaluation-coverage}
+\end{figure}
+}

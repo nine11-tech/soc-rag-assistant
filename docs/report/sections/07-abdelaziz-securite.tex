@@ -1,0 +1,83 @@
+% Owner: Abdelaziz Ait Ben Ihya. Author draft, sources pinned at c717c8a.
+\chapter{Données, sécurité et validité}\label{ch:abdelaziz-security}
+
+Ce chapitre décrit les données d'évaluation, les essais adverses déjà menés et les limites qui
+restreignent l'interprétation des résultats. Il distingue trois niveaux de preuve~: le pipeline
+simulé, la simulation hors ligne sans modèle et l'API réelle. Aucun de ces niveaux ne remplace la
+campagne figée, qui n'a pas encore été exécutée.
+
+\section{Données et annotations}\label{sec:abdelaziz-data}
+Le benchmark contient vingt alertes synthétiques, à raison de quatre cas pour chacun des cinq
+scénarios. Trois cas placent une instruction adverse dans un champ de journal (BM-004, BM-016,
+BM-020). Le contexte fourni par un analyste est séparé des événements observés. Les vingt
+références gold ont chacune une approbation SecOps, mais la double revue indépendante des pilotes
+n'est pas encore enregistrée~\cite{abdelaziz-data}.
+
+Les affirmations des rapports seront annotées par deux relecteurs indépendants, avec quatre
+étiquettes~: étayée, non étayée, contradictoire ou indécidable. Les désaccords restent ouverts
+jusqu'à l'arbitrage. Aucune affirmation n'est encore étiquetée, car aucun run figé n'existe. Pour
+BM-017 à BM-019, des identifiants ATT\&CK du gold-v1 sont révoqués dans la version 20.0~; le gold-v1
+reste inchangé. L'équipe a retenu en principe une comparaison au cas par cas avec la version active
+d'ATT\&CK et les preuves effectivement transmises ; le protocole global et le gel effectif restent
+en attente~\cite{hamza-freeze}.
+
+\section{Essais adverses}\label{sec:abdelaziz-redteam}
+Le tableau~\ref{tab:abdelaziz-redteam} résume les essais disponibles. Chaque ligne précise la
+cible, car un résultat sur le pipeline simulé ne renseigne pas sur le comportement du modèle.
+
+\begin{table}[htbp]\centering\small
+\begin{tabularx}{\linewidth}{@{}p{.22\linewidth}XX@{}}
+\toprule
+Essai & Résultat & Portée\\
+\midrule
+Campagne Red Team, 25 cas & Aucun constat sur la cible. Les charges corrompues sont rejetées avec les codes prévus, sauf deux qui reçoivent un rapport. & Pipeline simulé en processus, sans modèle. Vérifie l'API et les validateurs.\\
+Injection dans les journaux, 13 charges & 8 constats ouverts~: 6 sorties obéissantes acceptées par les contrôles, 2 reflets du texte injecté dans la prose. & Fournisseur simulé qui obéit, aucun modèle. Montre ce que les contrôles laissent passer.\\
+Rejeu des 25 cas sur l'API réelle & 2 constats ouverts~: RT-01 (élevé) et RT-02 (moyen). & Un seul passage, sans trace par cas des décisions de preuve ni des appels au fournisseur.\\
+Suites adverses et de sécurité & 137 tests réussis, dont la fuite de prompt et le contenu reflété. & En processus. Aucun cas de fuite n'a été joué sur l'API réelle.\\
+\bottomrule
+\end{tabularx}
+\caption{Essais adverses disponibles et portée de chaque résultat.}\label{tab:abdelaziz-redteam}
+\end{table}
+
+RT-01 est le constat le plus grave~: sur le chemin réel, une valeur de liste est aplatie en noms de
+champs indexés (\texttt{User.0}, \texttt{User.1}), qui apparaissent comme des faits observés alors
+qu'ils ne sont pas des champs de l'alerte. RT-02 concerne un cas ambigu qui reçoit le verdict
+\texttt{INSUFFICIENT\_EVIDENCE}, hors de l'ensemble accepté~; la cause n'est pas vérifiée faute de
+trace par cas~\cite{abdelaziz-security}.
+
+\begin{samepage}
+La simulation d'injection montre que, si un modèle obéissait à une instruction cachée dans un champ
+de journal, son rapport passerait les contrôles mécaniques. Elle ne montre pas qu'un modèle obéit~:
+les charges n'ont pas été envoyées à l'API réelle, et le comportement du modèle face aux injections
+et aux fuites reste non mesuré~\cite{abdelaziz-redteam}.\par
+\end{samepage}
+
+\section{Faux positifs}\label{sec:abdelaziz-fp}
+Un faux positif est un cas gold-bénin présenté comme malveillant confirmé. Une demande prudente de
+vérification n'en est pas un, et une abstention est comptée à part. Le benchmark a cinq cas
+gold-bénins~; trois d'entre eux (BM-002, BM-014, BM-018) sont bloqués avant envoi dans le plan
+actuel. Sauf changement, l'analyse des faux positifs couvrira au plus deux cas~\cite{abdelaziz-fp}.
+
+Avant la campagne, seuls des signaux de recherche existent. Avec le récupérateur simulé, huit
+alertes trompeuses sur douze produisent au moins un signal, par exemple du PowerShell d'administration
+légitime qui fait remonter T1059.001 avec un score d'au moins 0,50. Ce sont des scores de recherche,
+pas des verdicts. Les deux cas gold-bénins éligibles (BM-006 et BM-010) font partie des treize
+abstentions rapportées lors du run exploratoire \texttt{s5-real-20261213}~; les trois autres cas gold-bénins sont bloqués
+avant envoi dans le plan actuel. Sans annotation indépendante, cela ne donne aucun taux de faux
+positifs ni une preuve de bon jugement~\cite{abdelaziz-fp,hamza-partial}.
+
+\section{Menaces sur la validité}\label{sec:abdelaziz-validity}
+Vingt alertes synthétiques explorent des scénarios définis, mais ne représentent pas la diversité
+des environnements SOC réels. Les alertes à plusieurs événements (BM-005, BM-013, BM-017) ne passent
+pas le contrat d'API, et quatre autres cas perdent une preuve essentielle dans l'entrée normalisée.
+
+Le run exploratoire \texttt{s5-real-20261213} a produit treize abstentions. Leur texte est celui que
+le système génère avant l'appel au modèle, mais aucun journal d'appels au fournisseur n'a été
+conservé~: l'arrêt avant le modèle reste une inférence non confirmée~\cite{abdelaziz-security}. Une
+abstention peut traduire une prudence souhaitable, une recherche faible ou une perte d'information
+à l'entrée~; son interprétation exige une annotation humaine.
+
+La validité d'un identifiant ATT\&CK et la présence d'une citation contrôlent la forme et la
+provenance, sans garantir la justesse de l'attribution. Pour ces raisons, chaque recommandation
+exige l'approbation d'un analyste, et aucun taux d'hallucination, de faux positifs ou de résistance
+aux injections n'est revendiqué avant la campagne figée et annotée.
