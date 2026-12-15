@@ -1,75 +1,106 @@
 # SOC RAG Assistant
 
-**Academic research prototype · ENSA Agadir · SITCN · Subject 2.1: GenAI & SOC Automation**
+**Evidence-grounded alert review for a Level 1 Security Operations Center**
 
-SOC RAG Assistant is a local research prototype for helping a Level 1 Security Operations Center (SOC) analyst examine synthetic Windows/Sysmon alerts. It retrieves context from MITRE ATT&CK and Sigma, applies evidence and provenance checks, and can produce a structured French or English incident report for analyst review.
+*Academic project · ENSA Agadir · SITCN · Subject 2.1: GenAI & SOC Automation*
 
-The system is an aid to investigation. It does not establish malicious intent, execute response actions, or replace analyst judgment.
+## Abstract
 
-## Project status
+SOC RAG Assistant is a local research prototype for helping an analyst review synthetic Windows and Sysmon alerts. It combines a bilingual Streamlit interface, a FastAPI service, retrieval over MITRE ATT&CK and Sigma references, and a locally hosted language model in the optional real-analysis path. Reports are structured to show observed facts, evidence, uncertainty, benign alternatives, and analyst-reviewed recommendations.
 
-Two execution modes are provided:
+The project studies how retrieval and provenance checks can support an investigation while keeping decisions with a human analyst. It does not determine malicious intent, execute response actions, or replace security expertise.
 
-| Mode | What it demonstrates | What it does not demonstrate |
+## Research scope and current status
+
+The repository contains two distinct execution paths. Their results must not be conflated.
+
+| Path | What it demonstrates | Current acceptance |
 | --- | --- | --- |
-| **Demo mode** ([default Compose stack](compose.yaml)) | The dashboard, API, deterministic sample triage, report display, and report follow-up chat. | The local RAG index or language model. Results are rule-based and illustrative. |
-| **Real local analysis** ([real Compose stack](compose.real.yaml)) | Dense retrieval from the locally built ATT&CK/Sigma index and Qwen inference through llama.cpp for report generation. | Production readiness or validated final accuracy. Follow-up chat remains deterministic and explains the current report. |
+| **Deterministic demo** — default Compose configuration | Dashboard, API, synthetic alert triage, report display, and follow-up questions based on report fields. | Suitable for a reproducible interface walkthrough. It does not load the RAG index or call an LLM. |
+| **Real local analysis** — opt-in Compose configuration | Dense retrieval from a locally prepared ATT&CK/Sigma index and Qwen inference through llama.cpp. | Implementation is available for technical inspection. Real report generation is not accepted as successful. |
 
-The real analysis path is implemented, but its final report path has not passed end-to-end verification. On 2026-12-15, the synthetic LSASS sample retrieved `T1003.001` and reached Qwen; the generated citation then failed final validation (`invalid_citation`), so the API returned no report. This confirms model invocation, not successful real-mode triage. The known prompt and grounding limitation is recorded in the [prompt evaluation](docs/evaluation/s4-02-prompt-evaluation.md).
+In the tested real-mode LSASS scenario on **15 December 2026**, retrieval returned ATT&CK technique T1003.001 and the request reached Qwen. The generated citation failed strict final validation with `invalid_citation`, so the API returned no report. The validator remains enabled. This result verifies retrieval and model invocation for that case; it does not verify a complete real-mode analysis.
 
-The release checklist also records the final five-scenario run, frozen benchmark metrics, citation audit, independent fresh-clone acceptance, and security sign-off as incomplete. The 20-case evaluation set currently has 13 eligible cases and 7 blocked cases. No final quality or hallucination rate is claimed. Use demo mode for a reproducible dashboard walkthrough; do not describe real-mode report quality as validated. See the [release checklist](docs/release/checklist.md) and [evaluation evidence](reports/quality-dashboard.md).
+The 20-case evaluation set currently contains 13 eligible cases and 7 blocked cases. The final benchmark, citation audit, independent clean-machine acceptance, and security sign-off remain incomplete. No final accuracy or hallucination rate is claimed. See the [release checklist](docs/release/checklist.md), [evaluation protocol](docs/evaluation/protocole-evaluation.md), and [quality evidence](reports/quality-dashboard.md).
 
-**Scope of this release candidate:** the deterministic demo path only. The real-mode stack is available for technical inspection, but it is not accepted as a working analyst-report demonstration until the citation-validation failure is resolved and the real-mode acceptance gates pass.
+## System architecture
 
-## How the system works
-
-The diagram shows the real local analysis path. Demo mode uses deterministic sample logic in place of retrieval and model generation.
+The analyst submits a synthetic alert through the dashboard. The API validates and normalizes it. Demo mode follows deterministic sample logic; real mode retrieves local references and may invoke Qwen. Both paths produce an output for human review. Follow-up chat explains report fields deterministically.
 
 ~~~mermaid
 flowchart LR
-  subgraph Sources[Knowledge preparation]
-    A[MITRE ATT&CK and Sigma sources] --> B[Verify and normalize]
-    B --> C[Chunk and embed with MiniLM]
-    C --> D[(Versioned local ChromaDB index)]
-  end
-
-  U[Analyst in Streamlit] -->|Synthetic alert JSON| API[FastAPI validation and orchestration]
-  API --> N[Normalize alert and extract evidence]
-  N --> R[Retrieve related ATT&CK and Sigma context]
-  D --> R
-  R --> G{Evidence sufficient?}
-  G -->|Yes| P[Build evidence-grounded prompt]
-  P --> L[Local Qwen model through llama.cpp]
-  L --> V[Validate report schema and structured provenance]
-  G -->|No| X[Abstain and list missing evidence]
-  V --> O[Structured French or English report]
+  A["Synthetic Windows / Sysmon alert"] --> UI["Streamlit dashboard"]
+  UI --> API["FastAPI validation and orchestration"]
+  API --> N["Normalize alert and extract evidence"]
+  N --> MODE{"Execution mode"}
+  MODE -->|"Demo"| D["Deterministic sample triage"]
+  MODE -->|"Real local"| R["Retrieve ATT&CK and Sigma context"]
+  IDX[("Versioned local ChromaDB index")] --> R
+  R --> G{"Evidence sufficient?"}
+  G -->|"Yes"| P["Build grounded prompt"]
+  P --> Q["Local Qwen through llama.cpp"]
+  Q --> V["Validate schema and structured provenance"]
+  G -->|"No"| X["Abstain and state missing evidence"]
+  D --> O["French or English structured report"]
+  V --> O
   X --> O
-  O --> U
-  U --> H[Human analyst review]
-  U -. Follow-up questions use deterministic report chat .-> CHAT[Explain report fields; no LLM call]
-  CHAT --> U
+  O --> H["Human analyst review"]
+  H --> C["Deterministic report follow-up chat"]
 ~~~
 
-ATT&CK and Sigma search results provide context; they are not proof that an attack or rule match occurred. The report records evidence gaps and benign alternatives, and recommendations require analyst approval.
+### Retrieval-augmented generation flow
 
-## Inspect the project
+![Diagram of the local RAG flow from alert through the corpus and evidence sufficiency decision to Qwen or abstention, followed by validation and analyst review](docs/report/figures/abdelhak/abdelhak-rag.png)
 
-For an academic review, this reading path gives the design, implementation, evidence, and limits in that order.
+*Figure 1. Evidence selection and abstention path. This pedagogical diagram uses synthetic inputs and illustrates the intended design; it is not an evaluation result.*
 
-| Review focus | Start here |
-| --- | --- |
-| Academic report in French | [Report source](docs/report/main.tex), [build instructions](docs/report/README.md), and [render and validation record](docs/report/VALIDATION.md) |
-| System design and API | [Architecture notes](docs/report/technical/02-systeme.tex), [RAG chapter](docs/report/technical/03-rag.tex), [LLM chapter](docs/report/technical/04-llm.tex), and [API contract](docs/contracts/triage-api.md) |
-| Run the local model and RAG | [Real deployment runbook](docs/runbooks/real-deployment.md) and [model/provider details](docs/generation/provider.md) |
-| Data provenance and indexing | [Source manifest](data/manifest.yml), [data setup](data/README.md), and [knowledge-base implementation](src/knowledge_base/README.md) |
-| Evaluation and security | [Evaluation protocol](docs/evaluation/protocole-evaluation.md), [LLM prompt evaluation](docs/evaluation/s4-02-prompt-evaluation.md), [quality dashboard](reports/quality-dashboard.md), [Red Team report](docs/reports/red-team-evaluation.md), and [release checklist](docs/release/checklist.md) |
-| Contribution and test rules | [Contributor guide](CONTRIBUTING.md) and [pull request template](.github/pull_request_template.md) |
+### Model and report flow
 
-The report is a fixed submission snapshot and records the application revision it describes. The repository can continue to evolve independently; use the source revision and evidence cited by each report section when comparing report statements with current code. The rendered PDF is generated locally and is not stored in Git.
+![Diagram of the system prompt and alert documents entering the Qwen provider, passing Python controls, producing a bilingual report for analyst review](docs/report/figures/abdelhak/abdelhak-canaux.png)
 
-## Run the dashboard in demo mode
+*Figure 2. Conceptual model-to-report flow, authored for the academic report. The real-mode citation failure described above remains part of the current result.*
 
-This is the shortest way to inspect the interface. It uses Docker Compose and synthetic sample alerts; it does not download model weights or create a RAG index.
+The diagrams are by Abdelhak Ait Kadir; their source and export details are recorded in the [figure provenance notes](docs/report/figures/abdelhak/README.md).
+
+## Interface
+
+The following captures show the deterministic demo using synthetic data. They document the interface and report presentation; they are not outputs from Qwen or the real RAG path.
+
+![Streamlit dashboard showing the synthetic alert queue in French](docs/report/figures/chaoui/ui-alerte.png)
+
+*Figure 3. Synthetic alert inbox in demo mode. Captured 14 December 2026; the input is `sysmon_network_unknown.json`.*
+
+![Streamlit dashboard showing the French incident report for a synthetic alert](docs/report/figures/chaoui/ui-rapport.png)
+
+*Figure 4. Example simulated report with an explicit evidence-limited outcome. Captured 14 December 2026; identifiers were masked in the displayed interface. See the [screenshot provenance note](docs/report/figures/chaoui/README.md).*
+
+## Academic review guide
+
+For a structured review of the project, follow this sequence:
+
+1. **Read the submitted report.** Start with the [report source](docs/report/main.tex), [build instructions](docs/report/README.md), and [render validation record](docs/report/VALIDATION.md). From the repository root, build it with `./docs/report/build.sh`; the PDF is written to `docs/report/build/main.pdf`. The report is a fixed submission snapshot and identifies the source revision it describes.
+2. **Inspect the system design.** Read the [system chapter](docs/report/technical/02-systeme.tex), [RAG chapter](docs/report/technical/03-rag.tex), and [LLM chapter](docs/report/technical/04-llm.tex), then compare them with the [API contract](docs/contracts/triage-api.md).
+3. **Trace the data.** Review the [source manifest](data/manifest.yml), [data preparation guide](data/README.md), and [index implementation](src/knowledge_base/README.md).
+4. **Assess the evidence and limitations.** Read the [prompt evaluation](docs/evaluation/s4-02-prompt-evaluation.md), [evaluation protocol](docs/evaluation/protocole-evaluation.md), [quality dashboard](reports/quality-dashboard.md), [Red Team report](docs/reports/red-team-evaluation.md), and [release checklist](docs/release/checklist.md).
+5. **Inspect implementation and tests.** The source map below identifies the application layers. Test and contribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The report PDF is generated locally and is not stored in Git. Its conclusions should be compared with the exact application revision and evidence identified in the report rather than assumed to describe every later repository change.
+
+## Technology stack
+
+| Layer | Technology | Role |
+| --- | --- | --- |
+| Analyst interface | Streamlit | Bilingual dashboard, alert input, report display, and deterministic follow-up chat |
+| API | FastAPI and Pydantic | Request validation, analysis routes, response schemas, and runtime metadata |
+| Knowledge sources | MITRE ATT&CK and Sigma | Versioned public references used as retrieval context |
+| Embeddings and index | MiniLM and ChromaDB | Local vector representation and dense retrieval in real mode |
+| Language model | Qwen GGUF served by llama.cpp | Optional local report generation in real mode |
+| Runtime | Docker Compose | Isolated dashboard, API, index, and optional model services |
+| Quality and reproducibility | pytest, Ruff, mypy, manifests, and evaluation records | Regression checks, static analysis, data provenance, and experiment traceability |
+
+Retrieved ATT&CK or Sigma references are context, not proof of an attack or a rule match. A valid ATT&CK identifier does not establish that behavior occurred.
+
+## Reproduce the deterministic demo
 
 **Requirements:** Docker Engine or Docker Desktop with Docker Compose 2.24 or newer.
 
@@ -80,11 +111,9 @@ cp .env.example .env
 docker compose up -d --build --wait
 ~~~
 
-Open the [Streamlit dashboard](http://127.0.0.1:8501). The API is at [http://127.0.0.1:8000](http://127.0.0.1:8000), with interactive documentation at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+Open the [dashboard](http://127.0.0.1:8501). The API is available at [http://127.0.0.1:8000](http://127.0.0.1:8000), with interactive documentation at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
-In the dashboard, choose one of the bundled synthetic alerts, inspect its report, then ask a follow-up question such as “What evidence is missing?”. Demo-mode responses are deterministic. The chat in both modes is also deterministic and only explains fields already present in the current report.
-
-Check service health and stop the demo:
+Choose a bundled synthetic alert, inspect the report, and ask a follow-up question such as “What evidence is missing?”. The demo results are deterministic. Ports are bound to loopback.
 
 ~~~bash
 curl --fail http://127.0.0.1:8000/health
@@ -92,64 +121,45 @@ curl --fail http://127.0.0.1:8501/_stcore/health
 docker compose down
 ~~~
 
-Compose publishes the UI and API on loopback only. The default stack uses fake analysis and retrieval engines; it is intentionally not the full model demonstration.
+## Inspect the real local-analysis path
 
-## Run local RAG and model inference
+The real deployment is opt-in and documented for Linux with Docker. It requires the locally prepared knowledge index, MiniLM assets, the pinned Qwen GGUF model (approximately 2.5 GB), and the pinned llama.cpp image. The runbook allocates six CPU cores and 5 GiB of memory to the model, in addition to resources for the API, index, and dashboard. Reserve disk for model weights, source data, the index, caches, and container images.
 
-The real mode is an opt-in, Linux Docker deployment. It requires a built local knowledge index, the MiniLM embedding cache, the pinned Qwen GGUF model (approximately 2.5 GB), and the pinned llama.cpp image. The documented runtime allocates six CPU cores and 5 GiB of memory to the model, in addition to resources for the API, index, and dashboard. Reserve additional disk for the corpus, index, caches, and container images.
+Use the complete [real deployment runbook](docs/runbooks/real-deployment.md), which covers host preparation, source and index setup, checksums, startup, health checks, and recovery. Do not mix the default and real Compose configurations manually. After startup, inspect `GET /version` for the selected model, prompt, corpus, index, and retrieval backend.
 
-Start with the [real deployment runbook](docs/runbooks/real-deployment.md). It documents the supported host, source and index preparation, model checksum, provisioning sequence, startup, health checks, and recovery. Follow its complete provisioning chain; do not start the services by manually mixing the default and real Compose files.
+The real stack is available for implementation inspection. Its report-generation path remains outside the accepted demonstration scope until the citation-validation failure is resolved and the real-mode acceptance gates pass.
 
-After startup, inspect the GET /version response to verify the selected model, prompt, corpus, index, and retrieval backend. The UI remains available at port 8501. Model weights and generated indexes are not committed to the repository.
+## API surface
 
-## API
-
-| Endpoint | Purpose |
+| Endpoint | Function |
 | --- | --- |
-| GET /health | Liveness check |
-| GET /version | Mode and active pipeline version information |
-| POST /analyze | Turn a validated alert into a bilingual structured incident report |
-| POST /chat | Explain the current report using deterministic report-field logic |
-| POST /retrieve | Search ATT&CK/Sigma references; results are context, not a rule verdict |
+| `GET /health` | Service health |
+| `GET /version` | Active mode and pipeline version information |
+| `POST /analyze` | Validate an alert and return a structured incident report |
+| `POST /retrieve` | Search ATT&CK and Sigma context |
+| `POST /chat` | Explain fields in the current report using deterministic logic |
 
-All recommendations require human approval. The API has no capability to isolate hosts, stop processes, or execute commands. Input limits, error handling, report fields, and examples are specified in the [triage API contract](docs/contracts/triage-api.md).
-
-## Data, evaluation, and reproducibility
-
-The source manifest records versions, checksums, provenance, and licensing information for the public knowledge sources. A fresh clone does not contain the downloaded corpus or active vector index. Build those assets using the steps in [data setup](data/README.md); the index pointer and local model files remain outside Git.
-
-The evaluation materials distinguish planned, eligible, and blocked cases and record what the available evidence supports. In particular, multi-event inputs are outside the current alert contract, and some cases lack evidence that can be passed through that contract. The frozen final campaign, final citation audit, and independent real-mode reproduction have not been completed. These limits are part of the result and should be preserved when presenting metrics.
-
-Run the automated checks in a Python 3.12 environment with the pinned development dependencies installed:
-
-~~~bash
-python -m pytest -q
-ruff check src tests scripts
-ruff format --check
-mypy src tests
-~~~
-
-The equivalent containerized check sequence and GitHub Actions jobs are documented in [infrastructure checks](infra/README.md). Report generation is separate from application testing; follow the [LaTeX build instructions](docs/report/README.md).
+Recommendations are advisory and require analyst approval. The service does not isolate hosts, stop processes, or execute commands.
 
 ## Repository map
 
-| Path | Contents |
+| Location | Contents |
 | --- | --- |
-| src/api/ | FastAPI routes, request validation, fake and real analysis orchestration |
-| src/ui/ | Streamlit dashboard and French/English interface |
-| src/ingestion/ | Sysmon parsing and normalized alert models |
-| src/knowledge_base/ | Source verification, normalization, chunking, embeddings, and index building |
-| src/retrieval/, src/generation/, src/guardrails/ | Dense search, local model provider, evidence and provenance validation |
-| data/ | Synthetic sample alerts, manifests, and indexing configuration |
-| docs/ | Architecture, API, evaluation, deployment, and academic report sources |
-| reports/ | Evaluation and reproduction evidence |
-| CONTRIBUTING.md | UI safety, runtime boundaries, test requirements, and issue/PR rules |
-| tests/ | Unit, API, security, contract, integration, and deployment checks |
+| `src/api/` | FastAPI routes, validation, and real/demo orchestration |
+| `src/ui/` | Streamlit interface and French/English locales |
+| `src/ingestion/` | Sysmon parsing and normalized alert models |
+| `src/knowledge_base/` | Source verification, normalization, chunking, embeddings, and index building |
+| `src/retrieval/`, `src/generation/`, `src/guardrails/` | Search, local provider, report generation, evidence and provenance validation |
+| `data/` | Synthetic samples, source manifests, and indexing configuration |
+| `docs/` | Architecture, API, evaluation, deployment, and report sources |
+| `reports/` | Evaluation results and reproduction evidence |
+| `tests/` | Unit, API, contract, security, integration, and deployment tests |
 
 ## Safety and limitations
 
-- Use only the bundled synthetic alerts for demonstrations. Do not submit personal, organizational, or production telemetry.
-- The model and retrieval system may produce incomplete or unsupported results. Verify cited evidence and report provenance before relying on a conclusion.
-- A valid MITRE ATT&CK identifier does not establish that an event is malicious. A Sigma reference is not a rule execution or detection.
-- The project is an academic prototype, not a production SOC service or an autonomous response system.
-- The report documents generated illustrative artwork and the third-party template and data sources. Consult the [third-party notices register](docs/release/third-party-notices.md) before redistributing project assets.
+- Use synthetic alerts for demonstrations. Do not submit personal, organizational, or production telemetry.
+- Treat generated reports as investigation aids. Verify sources and provenance before relying on any claim.
+- The system may abstain or return incomplete results when evidence is insufficient.
+- Recommendations require human review; no automated containment or response action is implemented.
+- This is an academic prototype, not a production SOC service.
+- Review the [third-party notices register](docs/release/third-party-notices.md) before redistributing report assets.
